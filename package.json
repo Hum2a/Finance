@@ -30,6 +30,7 @@
     "secrets:sync": "npm run build -w @finance/web -w @finance/shared -w @finance/db && tsx scripts/sync-worker-secrets.ts",
     "secrets:rotate-auth": "npm run build -w @finance/web -w @finance/shared -w @finance/db && tsx scripts/rotate-auth-secret.ts",
     "agents:sync": "node scripts/agents-sync.mjs",
+    "web:icons": "node scripts/pwa-icons.mjs",
     "agents:check": "node scripts/agents-check.mjs"
   },
   "devDependencies": {

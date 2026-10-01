@@ -75,7 +75,7 @@ export function accountOverviewFigures(input: {
   contributionDates: readonly string[];
 }): AccountOverviewFigures {
   const byDay = new Map<string, number>();
-  for (const row of input.snapshots) byDay.set(row.recordedOn, row.balancePence);
+  for (const row of input.snapshots) if (row.recordedOn <= input.today) byDay.set(row.recordedOn, row.balancePence);
   const days = [...byDay.entries()].sort((left, right) => (left[0] < right[0] ? -1 : 1));
   const latest = days.at(-1);
   const previous = days.at(-2);

@@ -22,6 +22,7 @@ const Dashboard = lazy(() =>
 const AuditPage = lazy(() =>
   import('./audit/AuditPage').then((module) => ({ default: module.AuditPage }))
 );
+const ActivityPage = lazy(() => import('./activity/ActivityPage').then((module) => ({ default: module.ActivityPage })));
 
 const root = document.getElementById('root');
 if (!root) {
@@ -41,6 +42,7 @@ createRoot(root).render(
         >
           <Routes>
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/activity" element={<RequireAuth><ActivityPage /></RequireAuth>} />
             <Route
               path="/"
               element={

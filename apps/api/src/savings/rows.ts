@@ -1,4 +1,5 @@
 import type { accounts, balanceSnapshots, contributions, providers, rateHistory } from '@finance/db';
+import { contributionSchema } from '@finance/shared';
 
 type ProviderRow = typeof providers.$inferSelect;
 type AccountRow = typeof accounts.$inferSelect;
@@ -101,7 +102,7 @@ export function rateWrite(row: RateRow) {
 }
 
 export function contributionJson(row: ContributionRow) {
-  return {
+  return contributionSchema.parse({
     id: row.id,
     userId: row.userId,
     accountId: row.accountId,
@@ -110,7 +111,12 @@ export function contributionJson(row: ContributionRow) {
     taxYear: row.taxYear,
     isIsaSubscription: row.isIsaSubscription,
     note: row.note,
-  };
+    kind: row.kind,
+    affectsBalance: row.affectsBalance,
+    isPlanned: row.isPlanned,
+    transferId: row.transferId,
+    isaTreatment: row.isaTreatment,
+  });
 }
 
 export function contributionWrite(row: ContributionRow) {
@@ -122,6 +128,11 @@ export function contributionWrite(row: ContributionRow) {
     taxYear: json.taxYear,
     isIsaSubscription: json.isIsaSubscription,
     note: json.note,
+    kind: json.kind,
+    affectsBalance: json.affectsBalance,
+    isPlanned: json.isPlanned,
+    transferId: json.transferId,
+    isaTreatment: json.isaTreatment,
   };
 }
 

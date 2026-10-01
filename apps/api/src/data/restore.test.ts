@@ -1,23 +1,16 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { accounts, schema, user } from '@finance/db';
-import type { Backup } from '@finance/shared';
+import { contributionSchema, type Backup } from '@finance/shared';
 import { drizzle } from 'drizzle-orm/pglite';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HttpError } from '../savings/http';
-import { replaceUserData } from './restore';
-
-const sql = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '../../../../packages/db/migrations/0000_init.sql'),
-  'utf8',
-).replaceAll('--> statement-breakpoint', '');
+import { assertBackupGraph, replaceUserData } from './restore';
+import { migrationSql } from '../../../../scripts/migrations.mjs';
 
 async function open() {
   const client = new PGlite();
-  await client.exec(sql);
+  await client.exec(migrationSql());
   return drizzle(client, { schema });
 }
 
@@ -104,5 +97,44 @@ describe('replaceUserData', () => {
     await expect(replaceUserData(db as never, 'user-1', backup)).rejects.toBeInstanceOf(HttpError);
     const left = await db.select().from(accounts).where(eq(accounts.userId, 'user-1'));
     expect(left.map((row) => row.name)).toEqual(['Saver']);
+  });
+  it('rejects incomplete transfers and preserves the linked fields in a valid backup', async () => {
+    const backup = accountBackup('Saver');
+    backup.accounts.push({ ...backup.accounts[0]!, id: 'destination', name: 'Destination' });
+    const sent = contributionSchema.parse({
+      id: 'sent',
+      accountId: 'account-1',
+      userId: 'someone-else',
+      amountPence: -1000,
+      contributedOn: '2026-09-01',
+      taxYear: '2026/27',
+      kind: 'transfer_out',
+      transferId: 'linked',
+      affectsBalance: true,
+      isPlanned: false,
+      isIsaSubscription: false,
+      note: 'Bank transfer',
+    });
+    backup.contributions = [sent];
+    expect(() => assertBackupGraph(backup)).toThrow('linked transfer');
+    const received = contributionSchema.parse({
+      ...sent,
+      id: 'received',
+      accountId: 'destination',
+      kind: 'transfer_in',
+      amountPence: 1000,
+    });
+    backup.contributions.push(received);
+    expect(() => assertBackupGraph(backup)).not.toThrow();
+    await replaceUserData(db as never, 'user-1', backup);
+    const saved = await db.query.contributions.findMany();
+    expect(saved).toHaveLength(2);
+    expect(
+      saved.every(
+        (entry) => entry.transferId === 'linked' && entry.affectsBalance && !entry.isPlanned
+      )
+    ).toBe(true);
+    backup.contributions[1] = { ...received, amountPence: 999 };
+    expect(() => assertBackupGraph(backup)).toThrow('linked transfer');
   });
 });

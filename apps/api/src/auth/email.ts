@@ -175,7 +175,7 @@ function htmlBody(input: {
                 <tr>
                   <td align="center" style="padding:26px 16px 24px;">
                     <p style="margin:0 0 18px;font-family:${FONT};font-size:11px;line-height:1.4;font-weight:700;letter-spacing:0.22em;color:#8eaa98;">YOUR CODE</p>
-                    ${input.otp ? digitRow(input.otp) : `<p style="margin:0;font-family:${FONT};font-size:16px;color:#f4fff6;">${safeOtp || 'Use the link below.'}</p>`}
+                    ${input.otp ? digitRow(input.otp) : `<p style="margin:0;font-family:${FONT};font-size:16px;color:#f4fff6;">Use the link below.</p>`}
                     <p style="margin:18px 0 0;">
                       <span style="display:inline-block;padding:7px 12px;border-radius:999px;background-color:#163024;background-image:linear-gradient(#163024,#163024);font-family:${FONT};font-size:11px;line-height:1;font-weight:700;letter-spacing:0.12em;color:#c5e0cf;">EXPIRES IN 10 MINUTES</span>
                     </p>

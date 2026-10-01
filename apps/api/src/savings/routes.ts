@@ -5,6 +5,7 @@ import {
   providers,
   rateHistory,
   upsertBalanceSnapshot,
+  latestBalancesForUser,
   type FinanceAuthDb,
 } from '@finance/db';
 import {
@@ -12,12 +13,14 @@ import {
   accountCreateSchema,
   accountOverviewFigures,
   accountUpdateSchema,
+  activityBalances,
+  activityEntrySchema,
+  activityIsaSubscriptions,
+  addCalendarDays,
   balanceBulkSchema,
   balanceHistoryQuerySchema,
-  carryForwardBalances,
   contributionCreateSchema,
   contributionUpdateSchema,
-  daysInCalendarMonth,
   isaAllowanceQuerySchema,
   londonDate,
   providerCreateSchema,
@@ -34,6 +37,7 @@ import type { ApiEnv } from '../app';
 import { recordAudit } from '../audit';
 import { clientIp } from '../auth/rate-limit';
 import { HttpError, actor, defined, parseInput, readJson, write } from './http';
+import { validateActivityAccount } from './activity-routes';
 import {
   accountJson,
   accountWrite,
@@ -64,7 +68,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       db
         .insert(providers)
         .values({ id: crypto.randomUUID(), userId, ...input })
-        .returning(),
+        .returning()
     );
     if (!row) throw new Error('Insert returned no row');
     return c.json(providerJson(row), 201);
@@ -90,7 +94,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
           ...(archivedAt !== undefined ? { archivedAt: asDate(archivedAt) } : {}),
         })
         .where(and(eq(providers.id, id), eq(providers.userId, userId)))
-        .returning(),
+        .returning()
     );
     if (!row) throw new HttpError(404, 'Provider not found');
     return c.json(providerJson(row));
@@ -101,7 +105,11 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
     const id = c.req.param('id');
     const where = and(eq(providers.id, id), eq(providers.userId, userId));
     if (c.req.query('confirm') !== 'true') {
-      const [row] = await db.update(providers).set({ archivedAt: new Date() }).where(where).returning();
+      const [row] = await db
+        .update(providers)
+        .set({ archivedAt: new Date() })
+        .where(where)
+        .returning();
       if (!row) throw new HttpError(404, 'Provider not found');
       await recordAudit(db, {
         userId,
@@ -113,7 +121,36 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       });
       return c.json(providerJson(row));
     }
-    const [row] = await write(() => db.delete(providers).where(where).returning({ id: providers.id }));
+    const [row] = await write(() =>
+      db.transaction(async (tx) => {
+        const owned = await tx
+          .select({ id: accounts.id })
+          .from(accounts)
+          .where(and(eq(accounts.userId, userId), eq(accounts.providerId, id)));
+        if (owned.length) {
+          const linked = await tx
+            .select({ id: contributions.id })
+            .from(contributions)
+            .where(
+              and(
+                eq(contributions.userId, userId),
+                inArray(
+                  contributions.accountId,
+                  owned.map((account) => account.id)
+                ),
+                isNotNull(contributions.transferId)
+              )
+            )
+            .limit(1);
+          if (linked.length)
+            throw new HttpError(
+              409,
+              'Remove linked transfers before permanently deleting this provider. Archiving preserves the history.'
+            );
+        }
+        return tx.delete(providers).where(where).returning({ id: providers.id });
+      })
+    );
     if (!row) throw new HttpError(404, 'Provider not found');
     await recordAudit(db, {
       userId,
@@ -138,17 +175,23 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
           eq(accounts.userId, userId),
           eq(providers.userId, userId),
           eq(accounts.status, 'active'),
-          isNull(accounts.archivedAt),
-        ),
+          isNull(accounts.archivedAt)
+        )
       )
       .orderBy(asc(accounts.sortOrder), asc(accounts.name));
 
     const accountIds = rows.map((row) => row.account.id);
+    const latest = await latestBalancesForUser(db, userId, today);
     const snapshots = accountIds.length
       ? await db
           .select()
           .from(balanceSnapshots)
-          .where(and(eq(balanceSnapshots.userId, userId), inArray(balanceSnapshots.accountId, accountIds)))
+          .where(
+            and(
+              eq(balanceSnapshots.userId, userId),
+              inArray(balanceSnapshots.accountId, accountIds)
+            )
+          )
       : [];
     const rates = accountIds.length
       ? await db
@@ -156,14 +199,18 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
           .from(rateHistory)
           .where(and(eq(rateHistory.userId, userId), inArray(rateHistory.accountId, accountIds)))
       : [];
-    const regularIds = rows.filter((row) => row.account.type === 'regular_saver').map((row) => row.account.id);
+    const regularIds = rows
+      .filter((row) => row.account.type === 'regular_saver')
+      .map((row) => row.account.id);
     const month = today.slice(0, 7);
-    const monthEnd = `${month}-${String(daysInCalendarMonth(today)).padStart(2, '0')}`;
     const monthContributions = regularIds.length
       ? await db
           .select({
             accountId: contributions.accountId,
             contributedOn: contributions.contributedOn,
+            kind: contributions.kind,
+            amountPence: contributions.amountPence,
+            isPlanned: contributions.isPlanned,
           })
           .from(contributions)
           .where(
@@ -171,37 +218,63 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
               eq(contributions.userId, userId),
               inArray(contributions.accountId, regularIds),
               gte(contributions.contributedOn, `${month}-01`),
-              lte(contributions.contributedOn, monthEnd),
-            ),
+              lte(contributions.contributedOn, today)
+            )
           )
       : [];
 
+    const movements = accountIds.length
+      ? await db
+          .select()
+          .from(contributions)
+          .where(
+            and(
+              eq(contributions.userId, userId),
+              inArray(contributions.accountId, accountIds),
+              lte(contributions.contributedOn, today)
+            )
+          )
+      : [];
+    const calculated = activityBalances({
+      from: today,
+      to: today,
+      snapshots: latest,
+      entries: movements.map(contributionJson),
+      accountIds,
+    });
+
     return c.json({
       asOf: today,
-      accounts: rows.map((row) => ({
-        account: accountJson(row.account),
-        provider: providerJson(row.provider),
-        ...accountOverviewFigures({
+      accounts: rows.map((row) => {
+        const figures = accountOverviewFigures({
           today,
           type: row.account.type,
           maturesOn: row.account.maturesOn,
           depositDay: row.account.depositDay,
-          snapshots: snapshots
-            .filter((item) => item.accountId === row.account.id)
-            .map((item) => ({ recordedOn: item.recordedOn, balancePence: item.balancePence })),
-          rates: rates
-            .filter((item) => item.accountId === row.account.id)
-            .map((item) => ({
-              aerBps: item.aerBps,
-              effectiveFrom: item.effectiveFrom,
-              isBonus: item.isBonus,
-              bonusEndsOn: item.bonusEndsOn,
-            })),
+          snapshots: snapshots.filter((item) => item.accountId === row.account.id),
+          rates: rates.filter((item) => item.accountId === row.account.id),
           contributionDates: monthContributions
-            .filter((item) => item.accountId === row.account.id)
+            .filter(
+              (item) =>
+                item.accountId === row.account.id &&
+                !item.isPlanned &&
+                item.amountPence > 0 &&
+                (item.kind === 'deposit' || item.kind === 'transfer_in')
+            )
             .map((item) => item.contributedOn),
-        }),
-      })),
+        });
+        const latestBalancePence = calculated.byAccount[row.account.id]?.[0]?.balancePence ?? null;
+        return {
+          account: accountJson(row.account),
+          provider: providerJson(row.provider),
+          ...figures,
+          latestBalancePence,
+          deltaPence:
+            latestBalancePence != null && figures.previousBalancePence != null
+              ? latestBalancePence - figures.previousBalancePence
+              : null,
+        };
+      }),
     });
   });
 
@@ -228,7 +301,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
           ...input,
           archivedAt: asDate(input.archivedAt),
         })
-        .returning(),
+        .returning()
     );
     if (!row) throw new Error('Insert returned no row');
     return c.json(accountJson(row), 201);
@@ -247,14 +320,17 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
     const existing = await findAccount(db, userId, id);
     if (!existing) throw new HttpError(404, 'Account not found');
     const patch = parseInput(accountUpdateSchema, await readJson(c));
-    const merged = parseInput(accountCreateSchema, { ...accountWrite(existing), ...defined(patch) });
+    const merged = parseInput(accountCreateSchema, {
+      ...accountWrite(existing),
+      ...defined(patch),
+    });
     if (patch.providerId !== undefined) await requireProvider(db, userId, merged.providerId);
     const [row] = await write(() =>
       db
         .update(accounts)
         .set({ ...merged, archivedAt: asDate(merged.archivedAt) })
         .where(and(eq(accounts.id, id), eq(accounts.userId, userId)))
-        .returning(),
+        .returning()
     );
     if (!row) throw new HttpError(404, 'Account not found');
     return c.json(accountJson(row));
@@ -265,7 +341,11 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
     const id = c.req.param('id');
     const where = and(eq(accounts.id, id), eq(accounts.userId, userId));
     if (c.req.query('confirm') !== 'true') {
-      const [row] = await db.update(accounts).set({ archivedAt: new Date() }).where(where).returning();
+      const [row] = await db
+        .update(accounts)
+        .set({ archivedAt: new Date() })
+        .where(where)
+        .returning();
       if (!row) throw new HttpError(404, 'Account not found');
       await recordAudit(db, {
         userId,
@@ -277,7 +357,27 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       });
       return c.json(accountJson(row));
     }
-    const [row] = await write(() => db.delete(accounts).where(where).returning({ id: accounts.id }));
+    const [row] = await write(() =>
+      db.transaction(async (tx) => {
+        const linked = await tx
+          .select({ id: contributions.id })
+          .from(contributions)
+          .where(
+            and(
+              eq(contributions.userId, userId),
+              eq(contributions.accountId, id),
+              isNotNull(contributions.transferId)
+            )
+          )
+          .limit(1);
+        if (linked.length)
+          throw new HttpError(
+            409,
+            'Remove linked transfers before permanently deleting this account. Archiving preserves the history.'
+          );
+        return tx.delete(accounts).where(where).returning({ id: accounts.id });
+      })
+    );
     if (!row) throw new HttpError(404, 'Account not found');
     await recordAudit(db, {
       userId,
@@ -296,12 +396,28 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
     const accountIds = [...new Set(items.map((item) => item.account_id))];
     const saved = await db.transaction(async (tx) => {
       const owned = await tx
-        .select({ id: accounts.id })
+        .select({ id: accounts.id, openedOn: accounts.openedOn, archivedAt: accounts.archivedAt })
         .from(accounts)
         .where(and(eq(accounts.userId, userId), inArray(accounts.id, accountIds)));
       if (owned.length !== accountIds.length) throw new HttpError(404, 'Account not found');
       const rows: (typeof balanceSnapshots.$inferSelect)[] = [];
       for (const item of items) {
+        const account = owned.find((row) => row.id === item.account_id)!;
+        if (account.archivedAt)
+          throw new HttpError(400, 'Restore this account before changing its activity.');
+        if (
+          item.recorded_on > londonDate() ||
+          item.recorded_on < addCalendarDays(account.openedOn, -1)
+        )
+          throw new HttpError(
+            400,
+            'Choose a statement date from the day before opening through today.'
+          );
+        if (
+          !Number.isSafeInteger(item.balance_pence) ||
+          Math.abs(item.balance_pence) > 2_147_483_647
+        )
+          throw new HttpError(400, 'Balance is outside the supported range.');
         const [row] = await upsertBalanceSnapshot(
           tx,
           {
@@ -312,7 +428,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
             recordedOn: item.recorded_on,
             note: null,
           },
-          { keepNote: true },
+          { keepNote: true }
         ).returning();
         if (!row) throw new Error('Insert returned no row');
         rows.push(row);
@@ -360,29 +476,59 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
             and(
               eq(balanceSnapshots.userId, userId),
               inArray(balanceSnapshots.accountId, ids),
-              lte(balanceSnapshots.recordedOn, query.to),
-            ),
+              lte(balanceSnapshots.recordedOn, query.to)
+            )
           )
       : [];
-    const series = carryForwardBalances({
+    const entries = ids.length
+      ? await db
+          .select()
+          .from(contributions)
+          .where(
+            and(
+              eq(contributions.userId, userId),
+              inArray(contributions.accountId, ids),
+              lte(contributions.contributedOn, query.to)
+            )
+          )
+      : [];
+    const calculated = activityBalances({
       from: query.from,
       to: query.to,
       snapshots,
-      totalAccountIds,
-      ...(query.account_id ? { accountId: query.account_id } : {}),
+      entries: entries.map(contributionJson),
+      accountIds: ids,
     });
+    const overall = activityBalances({
+      from: query.from,
+      to: query.to,
+      snapshots,
+      entries: entries.map(contributionJson),
+      accountIds: totalAccountIds,
+    });
+    const series = {
+      account: query.account_id ? (calculated.byAccount[query.account_id] ?? []) : null,
+      total: overall.total,
+    };
     const byType: Record<string, typeof series.total> = {};
     const active = owned.filter((row) => row.archivedAt == null);
     for (const type of [...new Set(active.map((row) => row.type))]) {
       const typeIds = active.filter((row) => row.type === type).map((row) => row.id);
-      byType[type] = carryForwardBalances({
+      byType[type] = activityBalances({
         from: query.from,
         to: query.to,
         snapshots,
-        totalAccountIds: typeIds,
+        entries: entries.map(contributionJson),
+        accountIds: typeIds,
       }).total;
     }
-    return c.json({ from: query.from, to: query.to, accountId: query.account_id ?? null, ...series, byType });
+    return c.json({
+      from: query.from,
+      to: query.to,
+      accountId: query.account_id ?? null,
+      ...series,
+      byType,
+    });
   });
 
   app.get('/api/rates', async (c) => {
@@ -394,8 +540,8 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       .where(
         and(
           eq(rateHistory.userId, userId),
-          query.account_id ? eq(rateHistory.accountId, query.account_id) : undefined,
-        ),
+          query.account_id ? eq(rateHistory.accountId, query.account_id) : undefined
+        )
       )
       .orderBy(desc(rateHistory.effectiveFrom));
     return c.json(rows.map(rateJson));
@@ -404,12 +550,13 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
   app.post('/api/rates', async (c) => {
     const { db, userId } = actor(c);
     const input = parseInput(rateHistoryCreateSchema, await readJson(c));
-    if (!(await findAccount(db, userId, input.accountId))) throw new HttpError(404, 'Account not found');
+    if (!(await findAccount(db, userId, input.accountId)))
+      throw new HttpError(404, 'Account not found');
     const [row] = await write(() =>
       db
         .insert(rateHistory)
         .values({ id: crypto.randomUUID(), userId, ...input })
-        .returning(),
+        .returning()
     );
     if (!row) throw new Error('Insert returned no row');
     return c.json(rateJson(row), 201);
@@ -428,14 +575,18 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
     const existing = await findRate(db, userId, id);
     if (!existing) throw new HttpError(404, 'Rate not found');
     const patch = parseInput(rateHistoryUpdateSchema, await readJson(c));
-    const merged = parseInput(rateHistoryCreateSchema, { ...rateWrite(existing), ...defined(patch) });
-    if (!(await findAccount(db, userId, merged.accountId))) throw new HttpError(404, 'Account not found');
+    const merged = parseInput(rateHistoryCreateSchema, {
+      ...rateWrite(existing),
+      ...defined(patch),
+    });
+    if (!(await findAccount(db, userId, merged.accountId)))
+      throw new HttpError(404, 'Account not found');
     const [row] = await write(() =>
       db
         .update(rateHistory)
         .set(merged)
         .where(and(eq(rateHistory.id, id), eq(rateHistory.userId, userId)))
-        .returning(),
+        .returning()
     );
     if (!row) throw new HttpError(404, 'Rate not found');
     return c.json(rateJson(row));
@@ -469,8 +620,8 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
         and(
           eq(contributions.userId, userId),
           query.account_id ? eq(contributions.accountId, query.account_id) : undefined,
-          query.tax_year ? eq(contributions.taxYear, query.tax_year) : undefined,
-        ),
+          query.tax_year ? eq(contributions.taxYear, query.tax_year) : undefined
+        )
       )
       .orderBy(desc(contributions.contributedOn));
     return c.json(rows.map(contributionJson));
@@ -478,13 +629,20 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
 
   app.post('/api/contributions', async (c) => {
     const { db, userId } = actor(c);
-    const input = parseInput(contributionCreateSchema, await readJson(c));
-    if (!(await findAccount(db, userId, input.accountId))) throw new HttpError(404, 'Account not found');
+    const input = parseInput(activityEntrySchema, await readJson(c));
+    if (input.transferId || input.kind.startsWith('transfer_'))
+      throw new HttpError(400, 'Use the linked transfer form.');
+    await validateActivityAccount(db, userId, input);
     const [row] = await write(() =>
       db
         .insert(contributions)
-        .values({ id: crypto.randomUUID(), userId, ...input })
-        .returning(),
+        .values({
+          id: crypto.randomUUID(),
+          userId,
+          ...input,
+          isIsaSubscription: input.isaTreatment === 'subscription',
+        })
+        .returning()
     );
     if (!row) throw new Error('Insert returned no row');
     return c.json(contributionJson(row), 201);
@@ -502,19 +660,23 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
     const id = c.req.param('id');
     const existing = await findContribution(db, userId, id);
     if (!existing) throw new HttpError(404, 'Contribution not found');
+    if (existing.transferId)
+      throw new HttpError(400, 'Edit both sides using the linked transfer form.');
     const patch = parseInput(contributionUpdateSchema, await readJson(c));
     const draft = { ...contributionWrite(existing), ...defined(patch) };
     if (patch.contributedOn !== undefined && patch.taxYear === undefined) {
       draft.taxYear = ukTaxYear(patch.contributedOn);
     }
-    const merged = parseInput(contributionCreateSchema, draft);
-    if (!(await findAccount(db, userId, merged.accountId))) throw new HttpError(404, 'Account not found');
+    const merged = parseInput(activityEntrySchema, draft);
+    if (merged.transferId || merged.kind.startsWith('transfer_'))
+      throw new HttpError(400, 'Use the linked transfer form.');
+    await validateActivityAccount(db, userId, merged, id);
     const [row] = await write(() =>
       db
         .update(contributions)
-        .set(merged)
+        .set({ ...merged, isIsaSubscription: merged.isaTreatment === 'subscription' })
         .where(and(eq(contributions.id, id), eq(contributions.userId, userId)))
-        .returning(),
+        .returning()
     );
     if (!row) throw new HttpError(404, 'Contribution not found');
     return c.json(contributionJson(row));
@@ -522,6 +684,9 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
 
   app.delete('/api/contributions/:id', async (c) => {
     const { db, userId } = actor(c);
+    const existing = await findContribution(db, userId, c.req.param('id'));
+    if (existing?.transferId)
+      throw new HttpError(400, 'Remove both sides using the linked transfer form.');
     const [row] = await db
       .delete(contributions)
       .where(and(eq(contributions.id, c.req.param('id')), eq(contributions.userId, userId)))
@@ -543,25 +708,21 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
     const taxYearParam = c.req.query('tax_year');
     const query = parseInput(
       isaAllowanceQuerySchema,
-      taxYearParam === undefined ? {} : { tax_year: taxYearParam },
+      taxYearParam === undefined ? {} : { tax_year: taxYearParam }
     );
     const taxYear = query.tax_year ?? ukTaxYear(londonDate());
-    const rows = await db
-      .select({ isaType: accounts.isaType, amountPence: contributions.amountPence })
-      .from(contributions)
-      .innerJoin(accounts, eq(contributions.accountId, accounts.id))
-      .where(
-        and(
-          eq(contributions.userId, userId),
-          eq(accounts.userId, userId),
-          eq(contributions.taxYear, taxYear),
-          eq(contributions.isIsaSubscription, true),
-          eq(accounts.isIsa, true),
-          isNotNull(accounts.isaType),
-        ),
-      );
-    const subscriptions = rows.flatMap((row) =>
-      row.isaType ? [{ isaType: row.isaType, amountPence: row.amountPence }] : [],
+    const [owned, entries] = await Promise.all([
+      db.select().from(accounts).where(eq(accounts.userId, userId)),
+      db
+        .select()
+        .from(contributions)
+        .where(and(eq(contributions.userId, userId), eq(contributions.taxYear, taxYear))),
+    ]);
+    const subscriptions = activityIsaSubscriptions(
+      owned,
+      entries.map(contributionJson),
+      taxYear,
+      londonDate()
     );
     return c.json({
       taxYear,
@@ -583,11 +744,15 @@ function listQuery(c: { req: { query: (name: string) => string | undefined } }) 
 }
 
 function providerScope(userId: string, includeArchived: boolean) {
-  return includeArchived ? eq(providers.userId, userId) : and(eq(providers.userId, userId), isNull(providers.archivedAt));
+  return includeArchived
+    ? eq(providers.userId, userId)
+    : and(eq(providers.userId, userId), isNull(providers.archivedAt));
 }
 
 function accountScope(userId: string, includeArchived: boolean) {
-  return includeArchived ? eq(accounts.userId, userId) : and(eq(accounts.userId, userId), isNull(accounts.archivedAt));
+  return includeArchived
+    ? eq(accounts.userId, userId)
+    : and(eq(accounts.userId, userId), isNull(accounts.archivedAt));
 }
 
 async function findProvider(db: FinanceAuthDb, userId: string, id: string) {

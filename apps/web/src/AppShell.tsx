@@ -27,6 +27,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    // The installed app's status bar follows the chosen theme, not just the OS.
+    const bar = theme === 'dark' ? '#101914' : '#f6f8f5';
+    document
+      .querySelectorAll('meta[name="theme-color"]')
+      .forEach((meta) => meta.setAttribute('content', bar));
     try {
       localStorage.setItem('finance.theme', theme);
     } catch {

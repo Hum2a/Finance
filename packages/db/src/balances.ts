@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, lte } from 'drizzle-orm';
 import type { TablesRelationalConfig } from 'drizzle-orm/relations';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { balanceSnapshots } from './schema/savings';
@@ -23,13 +23,13 @@ export function latestBalancesForUser<
   TQueryResult extends PgQueryResultHKT,
   TFullSchema extends Record<string, unknown>,
   TSchema extends TablesRelationalConfig,
->(db: Database<TQueryResult, TFullSchema, TSchema>, userId: string) {
+>(db: Database<TQueryResult, TFullSchema, TSchema>, userId: string, asOf?: string) {
   requireUserId(userId);
 
   return db
     .selectDistinctOn([balanceSnapshots.accountId])
     .from(balanceSnapshots)
-    .where(eq(balanceSnapshots.userId, userId))
+    .where(and(eq(balanceSnapshots.userId, userId), asOf ? lte(balanceSnapshots.recordedOn, asOf) : undefined))
     .orderBy(
       balanceSnapshots.accountId,
       desc(balanceSnapshots.recordedOn),

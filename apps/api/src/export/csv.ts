@@ -50,6 +50,11 @@ export const CONTRIBUTION_COLUMNS = [
   'contributedOn',
   'taxYear',
   'isIsaSubscription',
+  'kind',
+  'affectsBalance',
+  'isPlanned',
+  'transferId',
+  'isaTreatment',
   'note',
 ] as const;
 export const AUDIT_COLUMNS = ['id', 'userId', 'action', 'entity', 'entityId', 'detail', 'ip', 'createdAt'] as const;

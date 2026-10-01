@@ -23,6 +23,7 @@ import { readTestOtp, rememberTestOtp, testOtpHookEnabled } from './auth/test-ot
 import { registerDataRoutes } from './data/routes';
 import { HttpError } from './savings/http';
 import { registerSavingsRoutes } from './savings/routes';
+import { registerActivityRoutes } from './savings/activity-routes';
 
 export type ApiBindings = {
   DATABASE_URL: string;
@@ -185,6 +186,7 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
   });
 
   registerSavingsRoutes(app);
+  registerActivityRoutes(app);
   registerDataRoutes(app);
 
   app.onError((error, c) => {

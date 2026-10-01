@@ -16,7 +16,8 @@ import {
   type Row,
 } from '@tanstack/react-table';
 import { formatBps, formatPence, isBalanceStale, type AccountOverviewRow } from '@finance/shared';
-import { Pencil } from 'lucide-react';
+import { History, Pencil } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { BankLogo } from '../components/bank-logo';
 import { Button } from '../components/ui/button';
@@ -244,6 +245,7 @@ function EditableCell({ row, column, col }: { row: AccountOverviewRow; column: S
           >
             <Pencil />
           </Button>
+          <Button variant="ghost" size="icon" asChild><Link to={`/activity?account=${encodeURIComponent(id)}`} aria-label={`Payment history for ${row.account.name}`}><History size={15} /></Link></Button>
         </div>
       ) : null}
       <input

@@ -1,5 +1,6 @@
 import { formatPence, isBalanceStale, type AccountOverviewRow } from '@finance/shared';
-import { Pencil } from 'lucide-react';
+import { History, Pencil } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { BankLogo } from '../components/bank-logo';
 import { Button } from '../components/ui/button';
@@ -50,6 +51,7 @@ function Card({ row }: { row: AccountOverviewRow }) {
           {row.provider.name}
         </span>
         <strong>{row.account.name}</strong>
+        <Button variant="ghost" size="icon" asChild><Link to={`/activity?account=${encodeURIComponent(row.account.id)}`} aria-label={`Payment history for ${row.account.name}`}><History size={15} /></Link></Button>
         {stale ? (
           <span className="stale" data-testid={`stale-${row.account.id}`}>
             30d+

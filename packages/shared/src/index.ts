@@ -1,4 +1,6 @@
 import { z } from 'zod';
+export * from './activity';
+export * from './activity-ledger';
 
 export { APP_TIMEZONE, MONEY_MINOR_UNIT, RATE_UNIT } from './constants';
 export { daysUntilTaxYearEnd, londonDate, taxYearEndDate, ukTaxYear } from './tax-year';

@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, Wallet, ShieldCheck } from 'lucide-react';
+import { LayoutDashboard, Wallet, ShieldCheck, ArrowLeftRight } from 'lucide-react';
 import { motion } from 'motion/react';
 
 export const NAV_ITEMS = [
@@ -10,6 +10,7 @@ export const NAV_ITEMS = [
     icon: LayoutDashboard,
   },
   { to: '/', label: 'Accounts', id: 'accounts', icon: Wallet },
+  { to: '/activity', label: 'Payments', id: 'payments', icon: ArrowLeftRight },
   { to: '/audit', label: 'Activity & backups', id: 'audit', icon: ShieldCheck },
 ] as const;
 

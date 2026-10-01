@@ -167,9 +167,14 @@ const contributionFields = z.object({
   taxYear: taxYearSchema,
   isIsaSubscription: z.boolean(),
   note: z.string().nullable(),
+  kind: z.enum(['deposit', 'withdrawal', 'interest', 'fee', 'transfer_in', 'transfer_out', 'adjustment']).optional(),
+  affectsBalance: z.boolean().default(false),
+  isPlanned: z.boolean().default(false),
+  transferId: z.string().nullable().default(null),
+  isaTreatment: z.enum(['none', 'subscription', 'flexible_withdrawal', 'flexible_replacement']).optional(),
 });
 
-export const contributionSchema = contributionFields.superRefine(refineTaxYear);
+export const contributionSchema = contributionFields.superRefine(refineTaxYear).transform((value) => ({ ...value, ...normaliseContribution(value) }));
 
 export const contributionCreateSchema = contributionFields
   .omit({ id: true, userId: true })
@@ -177,12 +182,16 @@ export const contributionCreateSchema = contributionFields
     isIsaSubscription: z.boolean().default(false),
     note: z.string().nullable().default(null),
   })
-  .superRefine(refineTaxYear);
+  .superRefine(refineTaxYear).transform((value) => ({ ...value, ...normaliseContribution(value) }));
 
 export const contributionUpdateSchema = contributionFields
   .omit({ id: true, userId: true })
   .partial()
   .refine(hasUpdate, { message: 'No fields to update' });
+
+function normaliseContribution(value: { amountPence: number; kind?: 'deposit' | 'withdrawal' | 'interest' | 'fee' | 'transfer_in' | 'transfer_out' | 'adjustment' | undefined; isIsaSubscription: boolean; isaTreatment?: 'none' | 'subscription' | 'flexible_withdrawal' | 'flexible_replacement' | undefined }) {
+  return { kind: value.kind ?? (value.amountPence < 0 ? 'withdrawal' as const : 'deposit' as const), isaTreatment: value.isaTreatment ?? (value.isIsaSubscription ? (value.amountPence < 0 ? 'flexible_withdrawal' as const : 'subscription' as const) : 'none' as const) };
+}
 
 function hasUpdate(value: Record<string, unknown>): boolean {
   return Object.values(value).some((item) => item !== undefined);
@@ -267,6 +276,7 @@ function refineTaxYear(
   value: { contributedOn: string; taxYear: string },
   ctx: z.RefinementCtx,
 ) {
+  if (!calendarDateSchema.safeParse(value.contributedOn).success) return;
   if (value.taxYear !== ukTaxYear(value.contributedOn)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,

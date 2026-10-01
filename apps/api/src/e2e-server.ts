@@ -1,15 +1,17 @@
-import { createServer, type IncomingHttpHeaders, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import {
+  createServer,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
 import { PGlite } from '@electric-sql/pglite';
 import { schema } from '@finance/db';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createApp } from './app';
 import { memoryRateLimitStore } from './auth/rate-limit';
+import { migrationSql } from '../../../scripts/migrations.mjs';
 
-const sqlPath = join(dirname(fileURLToPath(import.meta.url)), '../../../packages/db/migrations/0000_init.sql');
-const sql = readFileSync(sqlPath, 'utf8').replaceAll('--> statement-breakpoint', '');
+const sql = migrationSql();
 const client = new PGlite();
 await client.exec(sql);
 const db = drizzle(client, { schema });
