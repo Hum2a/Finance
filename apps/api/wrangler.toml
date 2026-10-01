@@ -1,26 +1,43 @@
-name = "finance-api"
+name = "finance"
 main = "src/index.ts"
 compatibility_date = "2026-09-30"
 compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
 
-# More specific than the Pages hostname, so /api/* hits this Worker.
-# Cookies on finance.humza.website stay first-party. Do not add CORS for the web app.
+# The site and /api/* are this Worker. Vite's build is the asset directory.
+# /api/* runs the Worker first. Every other path is a static asset, with
+# index.html for client routes. Cookies stay first-party. Do not add CORS.
 routes = [
-  { pattern = "finance.humza.website/api/*", zone_name = "humza.website" }
+  { pattern = "finance.humza.website/*", zone_name = "humza.website" }
 ]
+
+[assets]
+directory = "../web/dist"
+not_found_handling = "single-page-application"
+run_worker_first = [ "/api/*" ]
 
 [vars]
 ALLOWED_EMAIL = ""
 WEB_ORIGIN = "https://finance.humza.website"
 # Do not set OTP_TEST_HOOK here. The dev hook lives in .dev.vars and is ignored on https.
 
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 1
+
 # OTP request counters. Replace id after `wrangler kv namespace create finance-rate-limit`.
 [[kv_namespaces]]
 binding = "RATE_LIMIT"
 id = "00000000000000000000000000000000"
 
-# Secrets: set with `wrangler secret put <NAME>`. Values stay out of git.
-# Local copies go in .dev.vars (see .dev.vars.example).
-# DATABASE_URL
-# RESEND_API_KEY
-# BETTER_AUTH_SECRET
+# Secrets stay out of this file. `npm run secrets:sync` deploys this Worker
+# with DATABASE_URL, RESEND_API_KEY, and BETTER_AUTH_SECRET from .env
+# after `neon env pull`. Local copies live in .dev.vars.

@@ -7,8 +7,8 @@ Money is integer pence. Interest rates are integer basis points (5.25% AER is 52
 ## Stack
 
 - npm workspaces + Turborepo
-- `apps/web`: React 19 + Vite + TypeScript, Cloudflare Pages at `finance.humza.website`
-- `apps/api`: Hono on Cloudflare Workers, route `finance.humza.website/api/*` (same origin, no CORS)
+- `apps/web`: React 19 + Vite + TypeScript, served as static assets from the Worker
+- `apps/api`: Hono on the same Cloudflare Worker at `finance.humza.website` (same origin, no CORS)
 - `packages/db`: Drizzle ORM + Neon Postgres
 - `packages/shared`: Zod schemas and types
 - Vitest and Playwright
@@ -37,7 +37,7 @@ Fill in `.env` and `apps/api/.dev.vars`:
 
 | Name | Where | Notes |
 | --- | --- | --- |
-| `DATABASE_URL` | `.env` and `.dev.vars` | Neon connection string. Drizzle reads `.env`. The Worker reads `.dev.vars`. |
+| `DATABASE_URL` | `.env` and `.dev.vars` | Neon connection string. `neon env pull` writes it into `.env`. Drizzle reads `.env`. The Worker reads `.dev.vars` locally and a Worker secret in production. |
 | `RESEND_API_KEY` | `.dev.vars` | Resend API key. Worker secret in production. |
 | `BETTER_AUTH_SECRET` | `.dev.vars` | At least 32 characters. Worker secret in production. |
 | `ALLOWED_EMAIL` | `.dev.vars` and `wrangler.toml` `[vars]` | The only address that can sign in. Not a secret. |
@@ -66,9 +66,10 @@ Open http://127.0.0.1:5173. `db:seed` replaces savings rows for `SEED_USER_ID` (
 
 The zone is `humza.website` on Cloudflare.
 
-1. Create a Pages project named `finance` and attach the custom domain `finance.humza.website`.
-2. Deploy the Worker with route `finance.humza.website/api/*` on that zone (`apps/api/wrangler.toml`). The Worker route is more specific than the Pages hostname, so `/api/*` reaches Hono and the rest of the site stays on Pages.
-3. Leave cookies first-party. Do not add CORS for the web app.
+1. Point `finance.humza.website` at Cloudflare (proxied) on the `humza.website` zone.
+2. Deploy the Worker `finance`. Its route is `finance.humza.website/*` (`apps/api/wrangler.toml`). That one Worker serves the Vite build and `/api/*`.
+3. Remove any older Pages project or `finance.humza.website/api/*` route so they do not also answer the hostname.
+4. Leave cookies first-party. Do not add CORS for the web app.
 
 ## Resend
 
@@ -87,13 +88,13 @@ The Audit page is `/audit`.
 
 ## Security headers
 
-Pages (`apps/web/public/_headers`) and the Worker send the same set from `SECURITY_HEADERS` in `@finance/shared`: a strict CSP (`script-src 'self'`, no third-party script hosts), HSTS, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`. `style-src` allows `'unsafe-inline'` because the UI sets React `style` attributes.
+Static assets (`apps/web/public/_headers`, copied into the Vite build) and Worker responses send the same set from `SECURITY_HEADERS` in `@finance/shared`: a strict CSP (`script-src 'self'`, no third-party script hosts), HSTS, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`. `style-src` allows `'unsafe-inline'` because the UI sets React `style` attributes.
 
 ## Tests and CI
 
 `npm run test:e2e` starts `apps/api/src/e2e-server.ts` (the real Hono app on PGlite, with the OTP hook on) and Vite. The flow test reads the code from `GET /api/auth/test/otp`, adds an account, saves a balance, and checks the total. It does not run when `PLAYWRIGHT_NO_SERVER=1`.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests, and e2e on every push and pull request. On `main`, the `migrate` job then runs `npm run db:migrate`, and `deploy` runs `deploy:api` and `deploy:web`. Both jobs use the GitHub environment `production`. Add required reviewers on that environment so migrate and deploy wait for approval. Secrets for those jobs: `DATABASE_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
+GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests, and e2e on every push and pull request. On `main`, the `migrate` job then runs `npm run db:migrate`, and `deploy` runs `deploy:worker` and `secrets:sync`. Both jobs use the GitHub environment `production`. Add required reviewers on that environment so migrate and deploy wait for approval. Secrets for those jobs: `DATABASE_URL`, `RESEND_API_KEY`, `BETTER_AUTH_SECRET`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
 
 ## Scripts
 
@@ -110,25 +111,28 @@ GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests, an
 | `npm run db:seed` | Replace one user's savings rows with fake accounts |
 | `npm run test:unit` | Vitest |
 | `npm run test:e2e` | Playwright (mobile + desktop), plus the desktop OTP flow |
-| `npm run deploy:web` | Build web and `wrangler pages deploy` |
-| `npm run deploy:api` | `wrangler deploy` the Worker |
-| `npm run rules:sync` | Regenerate agent rule files from `AGENTS.md` |
-| `npm run ignore:sync` | Regenerate ignore files |
+| `npm run deploy:worker` | Build the site and deploy the one Worker |
+| `npm run secrets:sync` | Pull Neon env, then upload Worker secrets |
+| `npm run secrets:rotate-auth` | Generate a new `BETTER_AUTH_SECRET` and upload it |
+| `npm run agents:sync` | Regenerate agent instructions, ignore files, and project skills |
+| `npm run agents:check` | Fail if those generated files drift |
 
 ## Deploy
 
-`deploy:web` publishes the Pages project `finance`. `deploy:api` publishes the Worker.
+`npm run deploy:worker` builds the Vite app and publishes Worker `finance` with that build as its assets. The hostname route is `finance.humza.website/*`. `workers.dev` is off. There is no second Worker.
 
-Set production secrets with Wrangler from `apps/api`, not in git:
+Put `DATABASE_URL`, `RESEND_API_KEY`, and `BETTER_AUTH_SECRET` in `.env` (Neon writes `DATABASE_URL` on `neon env pull`). Then:
 
 ```bash
-npx wrangler secret put DATABASE_URL
-npx wrangler secret put RESEND_API_KEY
-npx wrangler secret put BETTER_AUTH_SECRET
+npm run secrets:sync
 ```
+
+That refreshes `.env` from the linked Neon branch, copies those three values into `apps/api/.dev.vars`, and deploys Worker `finance` with those secrets. It does not upload `DATABASE_URL_UNPOOLED`, `NEON_BRANCH`, or `OTP_TEST_HOOK`. A missing name fails the command and is printed without its value.
+
+`npm run secrets:rotate-auth` generates a new `BETTER_AUTH_SECRET`, writes it to `.env` and `apps/api/.dev.vars`, and deploys that same Worker with the new secret. Other Worker secrets stay as they are. Sessions signed with the previous secret stop working.
 
 `ALLOWED_EMAIL` is a plain var in `apps/api/wrangler.toml`.
 
-## Agent rules
+## Agents
 
-Edit [AGENTS.md](AGENTS.md) only, then run `npm run rules:sync`. `npm run rules:check` fails if the generated files drift. Ignore files come from `scripts/ignore-base.mjs` via `npm run ignore:sync`.
+Edit [AGENTS.md](AGENTS.md), `scripts/ignore-base.mjs`, or `skills-lock.json`, then run `npm run agents:sync`. `npm run agents:check` fails if the generated files drift.

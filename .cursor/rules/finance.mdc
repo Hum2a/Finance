@@ -8,11 +8,11 @@ alwaysApply: true
 
 # Finance - Agent Instructions
 
-> Single source of truth for AI coding agents. Run `npm run rules:sync` after edits. Generated files carry a "do not edit" banner. If they drift, `npm run rules:check` fails.
+> Single source of truth for AI coding agents. Run `npm run agents:sync` after edits. Generated files carry a "do not edit" banner. If they drift, `npm run agents:check` fails.
 
 ## Project
 
-**Finance** is a single-user personal finance tracker. TypeScript monorepo: React 19 + Vite web on Cloudflare Pages (`finance.humza.website`), Hono on Cloudflare Workers at `finance.humza.website/api/*`, Neon Postgres + Drizzle, npm workspaces + Turborepo.
+**Finance** is a single-user personal finance tracker. TypeScript monorepo: React 19 + Vite and Hono on one Cloudflare Worker at `finance.humza.website` (the site and `/api/*`), Neon Postgres + Drizzle, npm workspaces + Turborepo.
 
 The signed-in app is the savings sheet and dashboard. `GET /api/health` stays public. Sign-in is passwordless Better Auth (email OTP and magic link).
 
@@ -22,7 +22,7 @@ The signed-in app is the savings sheet and dashboard. `GET /api/health` stays pu
 2. Calendar dates and "today" use `Europe/London`. `APP_TIMEZONE` in `@finance/shared` is that zone. Do not use the server's local zone or UTC as the user's calendar day.
 3. npm workspaces only. Never pnpm or yarn. Scripts are `<domain>:<action>`. Bare names are only the aggregates `dev`, `build`, and `typecheck`.
 4. On Workers, create the database and Better Auth inside the request (`createDb` / `createAuthDb` with `c.env.DATABASE_URL`). Never a module-scope database or auth client. Never read `process.env` at module load. Bindings exist only per request.
-5. The web app and API share one origin. `/api/*` is a Worker route on `finance.humza.website`. Cookies are first-party. Do not add CORS for the web app.
+5. The web app and API share one origin on one Worker. The route is `finance.humza.website/*`. `/api/*` runs the Worker; other paths are static assets. Cookies are first-party. Do not add CORS for the web app.
 6. Secrets stay out of git, out of the client bundle, and out of Cursor context. `DATABASE_URL`, `RESEND_API_KEY`, and `BETTER_AUTH_SECRET` are Worker secrets. `ALLOWED_EMAIL` is a non-secret var.
 7. Auth is passwordless. Only `ALLOWED_EMAIL` may receive a code or sign in. Every other address gets the same generic response and no email. The first successful login creates the user. There is no sign-up screen.
 8. Sessions last 90 days, refresh on use, and use an httpOnly, Secure, SameSite=Lax cookie. Secure is on when `WEB_ORIGIN` is https, so local http dev can still store the cookie.
@@ -34,8 +34,8 @@ The signed-in app is the savings sheet and dashboard. `GET /api/health` stays pu
 ## Stack
 
 - npm workspaces + Turborepo
-- `apps/web`: React 19 + Vite + TypeScript, Cloudflare Pages
-- `apps/api`: Hono on Cloudflare Workers
+- `apps/web`: React 19 + Vite + TypeScript, built into the Worker's static assets
+- `apps/api`: Hono on that same Cloudflare Worker
 - `packages/db`: Drizzle ORM + `@neondatabase/serverless` (`drizzle-orm/neon-http`). Migrations via drizzle-kit (`db:generate`, `db:migrate`)
 - `packages/shared`: Zod schemas and types used by web and api
 - Vitest (`test:unit`), Playwright (`test:e2e`, mobile and desktop projects)
@@ -46,13 +46,14 @@ The signed-in app is the savings sheet and dashboard. `GET /api/health` stays pu
 
 - Shared contracts live in `packages/shared`. Web and API import them. Do not duplicate Zod schemas in either app.
 - `packages/db` exports `createDb` (Neon HTTP) and `createAuthDb` (pooled, for Better Auth). Both are per-request and include the savings schema. Callers pass the URL in. Better Auth still receives only `authSchema` (its `account` table is not a savings account).
-- `AGENTS.md` is the only file to edit for agent rules. `rules:sync` writes `.cursor/rules/finance.mdc`, `CLAUDE.md`, `.windsurfrules`, `.github/copilot-instructions.md`, and `.aider.conf.yml`.
-- Ignore files are generated from `scripts/ignore-base.mjs` by `ignore:sync`.
+- `AGENTS.md` is the only file to edit for agent instructions. `agents:sync` writes `.cursor/rules/finance.mdc`, `CLAUDE.md`, `.windsurfrules`, `.github/copilot-instructions.md`, and `.aider.conf.yml`.
+- Ignore files are generated from `scripts/ignore-base.mjs` by the same command: `.gitignore`, `.cursorignore`, `.cursorindexingignore`, and `.aiderignore`.
+- Project skills are listed in `skills-lock.json`. The same command installs them into `.agents/skills` and copies them to `.claude/skills` and `.windsurf/skills`.
 
 ## When editing
 
 1. Match surrounding code style.
 2. Keep diffs focused. Do not add product features unless asked.
 3. New logic needs a Vitest test. User-visible behaviour needs a Playwright test.
-4. Run `rules:sync` after changing this file. Run `ignore:sync` after changing `scripts/ignore-base.mjs`.
+4. Run `agents:sync` after changing this file, `scripts/ignore-base.mjs`, or `skills-lock.json`.
 5. Never commit `.env`, `.dev.vars`, or secret values.

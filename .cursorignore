@@ -39,6 +39,9 @@ playwright/.cache/
 *.tsbuildinfo
 **/*.tsbuildinfo
 
+# Neon
+.neon
+
 # Secrets & environment
 .env
 .env.*

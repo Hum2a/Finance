@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { cloudflareHeadersFile } from '@finance/shared';
 
-describe('Pages _headers', () => {
+describe('asset _headers', () => {
   it('matches the shared security header set', () => {
     const path = join(dirname(fileURLToPath(import.meta.url)), '../public/_headers');
     const file = readFileSync(path, 'utf8').replaceAll('\r\n', '\n');

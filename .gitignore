@@ -39,3 +39,6 @@ playwright/.cache/
 
 *.tsbuildinfo
 **/*.tsbuildinfo
+
+# Neon
+.neon

@@ -25,14 +25,15 @@
     "db:seed": "tsx packages/db/seed.ts",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
-    "deploy:web": "npm run build -w @finance/web && npm exec -w @finance/web -- wrangler pages deploy ./dist --project-name finance",
-    "deploy:api": "npm run deploy -w @finance/api",
-    "rules:sync": "node scripts/rules-sync.mjs",
-    "rules:check": "node scripts/rules-check.mjs",
-    "ignore:sync": "node scripts/ignore-sync.mjs",
-    "ignore:check": "node scripts/ignore-check.mjs"
+    "deploy:worker": "npm run build -w @finance/web && npm run deploy -w @finance/api",
+    "secrets:sync": "npm run build -w @finance/web -w @finance/shared -w @finance/db && tsx scripts/sync-worker-secrets.ts",
+    "secrets:rotate-auth": "npm run build -w @finance/web -w @finance/shared -w @finance/db && tsx scripts/rotate-auth-secret.ts",
+    "agents:sync": "node scripts/agents-sync.mjs",
+    "agents:check": "node scripts/agents-check.mjs"
   },
   "devDependencies": {
+    "@neon/config": "^1.8.3",
+    "@neon/env": "^1.4.8",
     "@changesets/cli": "^2.29.7",
     "@playwright/test": "^1.55.1",
     "concurrently": "^9.2.1",

@@ -16,6 +16,19 @@ const policy = headers.split('\n').find((line) => line.includes('Content-Securit
 if (policy && /https?:\/\//.test(policy)) failures.push('CSP must not name a third-party origin');
 if (/<script[^>]+src=["']https?:/i.test(html)) failures.push('index.html loads a third-party script');
 
+if (!/^name\s*=\s*"finance"$/m.test(wrangler)) failures.push('Worker name must be finance');
+if (!wrangler.includes('pattern = "finance.humza.website/*"')) {
+  failures.push('Worker route must be finance.humza.website/*');
+}
+if (!wrangler.includes('directory = "../web/dist"')) failures.push('Worker assets must be the Vite build');
+if (!wrangler.includes('not_found_handling = "single-page-application"')) {
+  failures.push('Worker assets must use SPA fallback');
+}
+if (!wrangler.includes('run_worker_first = [ "/api/*" ]')) {
+  failures.push('Worker must run first for /api/*');
+}
+if (!/^workers_dev\s*=\s*false/m.test(wrangler)) failures.push('workers.dev must be off');
+
 for (const line of wrangler.split('\n')) {
   const trimmed = line.trim();
   if (trimmed.startsWith('#')) continue;

@@ -1,4 +1,4 @@
-/** Shared ignore patterns for ignore:sync */
+/** Shared ignore patterns for agents:sync */
 
 export const BANNER = '# do not edit — generated from scripts/ignore-base.mjs';
 
@@ -43,6 +43,9 @@ export const GITIGNORE = [
   '',
   '*.tsbuildinfo',
   '**/*.tsbuildinfo',
+  '',
+  '# Neon',
+  '.neon',
 ];
 
 /** Extra hard-excludes for Cursor (secrets, build, large media) */
@@ -102,4 +105,5 @@ export const AIDERIGNORE = [
   'package-lock.json',
   'test-results/',
   'playwright-report/',
+  '.neon',
 ];

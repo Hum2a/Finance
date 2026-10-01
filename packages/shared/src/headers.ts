@@ -1,5 +1,5 @@
 /**
- * Shared by the Worker and Cloudflare Pages (`apps/web/public/_headers`).
+ * Shared by Worker responses and the static asset `_headers` file (`apps/web/public/_headers`).
  * `style-src 'unsafe-inline'` is required for React `style` attributes.
  * Scripts stay same-origin: no third-party script hosts.
  */
