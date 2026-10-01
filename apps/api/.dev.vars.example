@@ -1,0 +1,11 @@
+# Copy to .dev.vars for `wrangler dev`. Never commit .dev.vars.
+
+DATABASE_URL=
+RESEND_API_KEY=
+BETTER_AUTH_SECRET=
+ALLOWED_EMAIL=
+WEB_ORIGIN=http://127.0.0.1:5173
+
+# Dev only. Ignored unless WEB_ORIGIN is http:// and is not finance.humza.website.
+# Never set this in production wrangler.toml.
+OTP_TEST_HOOK=1

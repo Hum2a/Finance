@@ -1,0 +1,24 @@
+import { z } from 'zod';
+
+export const AUDIT_ACTIONS = ['login', 'otp_requested', 'bulk_update', 'delete', 'restore'] as const;
+
+export const auditActionSchema = z.enum(AUDIT_ACTIONS);
+
+export const auditEventSchema = z.object({
+  id: z.string(),
+  userId: z.string().nullable(),
+  action: auditActionSchema,
+  entity: z.string().nullable(),
+  entityId: z.string().nullable(),
+  detail: z.record(z.string(), z.unknown()).nullable(),
+  ip: z.string().nullable(),
+  createdAt: z.string().datetime(),
+});
+
+export type AuditEvent = z.infer<typeof auditEventSchema>;
+
+export const auditListSchema = z.object({
+  events: z.array(auditEventSchema),
+});
+
+export type AuditList = z.infer<typeof auditListSchema>;

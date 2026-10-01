@@ -1,0 +1,25 @@
+{
+  "name": "@finance/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm run build -w @finance/shared -w @finance/db && wrangler dev --ip 127.0.0.1 --port 8787",
+    "build": "tsc -b",
+    "deploy": "npm run build -w @finance/shared -w @finance/db && wrangler deploy",
+    "typecheck": "tsc -b --pretty"
+  },
+  "dependencies": {
+    "@better-auth/drizzle-adapter": "^1.6.25",
+    "@finance/db": "*",
+    "@finance/shared": "*",
+    "better-auth": "^1.6.25",
+    "hono": "^4.9.9"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260930.2",
+    "@electric-sql/pglite": "^0.3.14",
+    "typescript": "^5.9.2",
+    "wrangler": "^4.40.0"
+  }
+}

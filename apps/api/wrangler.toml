@@ -1,0 +1,26 @@
+name = "finance-api"
+main = "src/index.ts"
+compatibility_date = "2026-09-30"
+compatibility_flags = ["nodejs_compat"]
+
+# More specific than the Pages hostname, so /api/* hits this Worker.
+# Cookies on finance.humza.website stay first-party. Do not add CORS for the web app.
+routes = [
+  { pattern = "finance.humza.website/api/*", zone_name = "humza.website" }
+]
+
+[vars]
+ALLOWED_EMAIL = ""
+WEB_ORIGIN = "https://finance.humza.website"
+# Do not set OTP_TEST_HOOK here. The dev hook lives in .dev.vars and is ignored on https.
+
+# OTP request counters. Replace id after `wrangler kv namespace create finance-rate-limit`.
+[[kv_namespaces]]
+binding = "RATE_LIMIT"
+id = "00000000000000000000000000000000"
+
+# Secrets: set with `wrangler secret put <NAME>`. Values stay out of git.
+# Local copies go in .dev.vars (see .dev.vars.example).
+# DATABASE_URL
+# RESEND_API_KEY
+# BETTER_AUTH_SECRET

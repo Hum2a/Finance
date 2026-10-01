@@ -1,0 +1,45 @@
+{
+  "name": "finance",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Single-user personal finance tracker",
+  "packageManager": "npm@11.19.1",
+  "engines": {
+    "node": ">=22.0.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n web,api -c cyan,magenta \"npm run dev:web\" \"npm run dev:api\"",
+    "dev:web": "npm run dev -w @finance/web",
+    "dev:api": "npm run dev -w @finance/api",
+    "build": "turbo run build",
+    "typecheck": "tsc -b --pretty",
+    "lint": "node scripts/lint.mjs",
+    "db:generate": "drizzle-kit generate --config packages/db/drizzle.config.ts",
+    "db:migrate": "drizzle-kit migrate --config packages/db/drizzle.config.ts",
+    "db:seed": "tsx packages/db/seed.ts",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test",
+    "deploy:web": "npm run build -w @finance/web && npm exec -w @finance/web -- wrangler pages deploy ./dist --project-name finance",
+    "deploy:api": "npm run deploy -w @finance/api",
+    "rules:sync": "node scripts/rules-sync.mjs",
+    "rules:check": "node scripts/rules-check.mjs",
+    "ignore:sync": "node scripts/ignore-sync.mjs",
+    "ignore:check": "node scripts/ignore-check.mjs"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.29.7",
+    "@playwright/test": "^1.55.1",
+    "concurrently": "^9.2.1",
+    "drizzle-kit": "^0.31.5",
+    "turbo": "^2.5.8",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  }
+}

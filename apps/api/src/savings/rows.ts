@@ -1,0 +1,134 @@
+import type { accounts, balanceSnapshots, contributions, providers, rateHistory } from '@finance/db';
+
+type ProviderRow = typeof providers.$inferSelect;
+type AccountRow = typeof accounts.$inferSelect;
+type SnapshotRow = typeof balanceSnapshots.$inferSelect;
+type RateRow = typeof rateHistory.$inferSelect;
+type ContributionRow = typeof contributions.$inferSelect;
+
+export function providerJson(row: ProviderRow) {
+  return {
+    id: row.id,
+    userId: row.userId,
+    name: row.name,
+    colour: row.colour,
+    notes: row.notes,
+    archivedAt: timestamp(row.archivedAt),
+  };
+}
+
+export function accountJson(row: AccountRow) {
+  return {
+    id: row.id,
+    userId: row.userId,
+    providerId: row.providerId,
+    name: row.name,
+    type: row.type,
+    isIsa: row.isIsa,
+    isaType: row.isaType,
+    isFlexibleIsa: row.isFlexibleIsa,
+    openedOn: row.openedOn,
+    maturesOn: row.maturesOn,
+    noticeDays: row.noticeDays,
+    monthlyLimitPence: row.monthlyLimitPence,
+    depositDay: row.depositDay,
+    status: row.status,
+    source: row.source,
+    externalId: row.externalId,
+    sortOrder: row.sortOrder,
+    notes: row.notes,
+    createdAt: row.createdAt.toISOString(),
+    archivedAt: timestamp(row.archivedAt),
+  };
+}
+
+export function accountWrite(row: AccountRow) {
+  const json = accountJson(row);
+  return {
+    providerId: json.providerId,
+    name: json.name,
+    type: json.type,
+    isIsa: json.isIsa,
+    isaType: json.isaType,
+    isFlexibleIsa: json.isFlexibleIsa,
+    openedOn: json.openedOn,
+    maturesOn: json.maturesOn,
+    noticeDays: json.noticeDays,
+    monthlyLimitPence: json.monthlyLimitPence,
+    depositDay: json.depositDay,
+    status: json.status,
+    source: json.source,
+    externalId: json.externalId,
+    sortOrder: json.sortOrder,
+    notes: json.notes,
+    archivedAt: json.archivedAt,
+  };
+}
+
+export function snapshotJson(row: SnapshotRow) {
+  return {
+    id: row.id,
+    userId: row.userId,
+    accountId: row.accountId,
+    balancePence: row.balancePence,
+    recordedOn: row.recordedOn,
+    note: row.note,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function rateJson(row: RateRow) {
+  return {
+    id: row.id,
+    userId: row.userId,
+    accountId: row.accountId,
+    aerBps: row.aerBps,
+    effectiveFrom: row.effectiveFrom,
+    isBonus: row.isBonus,
+    bonusEndsOn: row.bonusEndsOn,
+  };
+}
+
+export function rateWrite(row: RateRow) {
+  const json = rateJson(row);
+  return {
+    accountId: json.accountId,
+    aerBps: json.aerBps,
+    effectiveFrom: json.effectiveFrom,
+    isBonus: json.isBonus,
+    bonusEndsOn: json.bonusEndsOn,
+  };
+}
+
+export function contributionJson(row: ContributionRow) {
+  return {
+    id: row.id,
+    userId: row.userId,
+    accountId: row.accountId,
+    amountPence: row.amountPence,
+    contributedOn: row.contributedOn,
+    taxYear: row.taxYear,
+    isIsaSubscription: row.isIsaSubscription,
+    note: row.note,
+  };
+}
+
+export function contributionWrite(row: ContributionRow) {
+  const json = contributionJson(row);
+  return {
+    accountId: json.accountId,
+    amountPence: json.amountPence,
+    contributedOn: json.contributedOn,
+    taxYear: json.taxYear,
+    isIsaSubscription: json.isIsaSubscription,
+    note: json.note,
+  };
+}
+
+export function asDate(value: string | null): Date | null {
+  return value ? new Date(value) : null;
+}
+
+function timestamp(value: Date | null): string | null {
+  return value ? value.toISOString() : null;
+}

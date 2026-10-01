@@ -1,0 +1,299 @@
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import {
+  flexRender,
+  getCoreRowModel,
+  useReactTable,
+  type ColumnDef,
+  type Row,
+} from '@tanstack/react-table';
+import { formatBps, formatPence, isBalanceStale, type AccountOverviewRow } from '@finance/shared';
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useSheet } from './context';
+import {
+  SHEET_COLUMNS,
+  TYPE_LABELS,
+  depositLabel,
+  formatMaturity,
+  rowBalance,
+  rowChange,
+  summariseBalances,
+  type SheetColumn,
+} from './model';
+
+const columns: ColumnDef<AccountOverviewRow>[] = [
+  { id: 'provider', header: 'Provider' },
+  { id: 'account', header: 'Account' },
+  { id: 'type', header: 'Type' },
+  { id: 'aer', header: 'AER' },
+  { id: 'last', header: 'Last balance' },
+  { id: 'balance', header: 'New balance' },
+  { id: 'change', header: 'Change' },
+  { id: 'updated', header: 'Last updated' },
+  { id: 'matures', header: 'Matures' },
+  { id: 'month', header: 'This month' },
+];
+
+export function Grid() {
+  const sheet = useSheet();
+  const data = useMemo(() => sheet.groups.flatMap((group) => group.rows), [sheet.groups]);
+  const table = useReactTable({
+    data,
+    columns,
+    getCoreRowModel: getCoreRowModel(),
+    getRowId: (row) => row.account.id,
+  });
+  const rowById = new Map(table.getRowModel().rows.map((row) => [row.id, row]));
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+
+  function onDragEnd(event: DragEndEvent) {
+    const overId = event.over?.id;
+    if (!overId || event.active.id === overId) return;
+    sheet.reorder(String(event.active.id), String(overId));
+  }
+
+  return (
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <div className="grid-scroll">
+        <table className="grid" data-testid="account-grid">
+          <thead>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <tr key={headerGroup.id}>
+                <th className="handle-col" />
+                {headerGroup.headers.map((header) => (
+                  <th key={header.id} className={numeric(header.column.id) ? 'num' : undefined}>
+                    {flexRender(header.column.columnDef.header, header.getContext())}
+                  </th>
+                ))}
+              </tr>
+            ))}
+          </thead>
+          {sheet.groups.map((group) => {
+            const subtotal = summariseBalances(
+              group.rows.map((row) => ({
+                balancePence: rowBalance(row.latestBalancePence, sheet.drafts[row.account.id]),
+                isIsa: row.account.isIsa,
+                isRegularSaver: row.account.type === 'regular_saver',
+                changePence: null,
+              })),
+            );
+            const open = !sheet.collapsed[group.key];
+            return (
+              <tbody key={group.key}>
+                <tr className="group-row">
+                  <td colSpan={SHEET_COLUMNS.length + 1}>
+                    <button
+                      type="button"
+                      className="group-button"
+                      aria-expanded={open}
+                      data-testid={`group-${group.key}`}
+                      onClick={() => sheet.toggleGroup(group.key)}
+                    >
+                      <span aria-hidden="true">{open ? '▾' : '▸'}</span>
+                      {group.colour ? (
+                        <i className="swatch" style={{ background: group.colour }} />
+                      ) : (
+                        <i className="swatch muted-swatch" />
+                      )}
+                      <span>{group.label}</span>
+                      <span className="count">{group.rows.length}</span>
+                      <span className="num subtotal">
+                        {subtotal.totalPence == null ? '—' : formatPence(subtotal.totalPence)}
+                      </span>
+                    </button>
+                  </td>
+                </tr>
+                {open ? (
+                  <SortableContext
+                    items={group.rows.map((row) => row.account.id)}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    {group.rows.map((row) => {
+                      const tableRow = rowById.get(row.account.id);
+                      return tableRow ? <DataRow key={row.account.id} row={tableRow} /> : null;
+                    })}
+                  </SortableContext>
+                ) : null}
+              </tbody>
+            );
+          })}
+        </table>
+      </div>
+    </DndContext>
+  );
+}
+
+function DataRow({ row }: { row: Row<AccountOverviewRow> }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: row.original.account.id,
+  });
+  const stale = isBalanceStale(row.original.latestRecordedOn, useSheet().asOf);
+  return (
+    <tr
+      ref={setNodeRef}
+      className={isDragging ? 'dragging' : undefined}
+      data-stale={stale ? 'true' : 'false'}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+    >
+      <td className="handle-col">
+        <button
+          type="button"
+          className="drag"
+          aria-label={`Reorder ${row.original.account.name}`}
+          {...attributes}
+          {...listeners}
+          tabIndex={-1}
+        >
+          ⋮⋮
+        </button>
+      </td>
+      {SHEET_COLUMNS.map((column, col) => (
+        <Cell key={column} row={row.original} column={column} col={col} />
+      ))}
+    </tr>
+  );
+}
+
+function Cell({ row, column, col }: { row: AccountOverviewRow; column: SheetColumn; col: number }) {
+  if (column === 'balance' || column === 'aer' || column === 'account') {
+    return <EditableCell row={row} column={column} col={col} />;
+  }
+  return <ReadCell row={row} column={column} col={col} />;
+}
+
+function ReadCell({ row, column, col }: { row: AccountOverviewRow; column: SheetColumn; col: number }) {
+  const sheet = useSheet();
+  const id = row.account.id;
+  const focused = sheet.focus != null && sheet.focus.accountId === id && sheet.focus.col === col;
+  return (
+    <td
+      className={numeric(column) ? 'num' : undefined}
+      tabIndex={focused ? 0 : -1}
+      data-cell={`${id}:${col}`}
+      onFocus={() => sheet.focusCell(id, col)}
+      onKeyDown={(event) => sheet.onCellKeyDown(event, id, col)}
+    >
+      <ReadValue row={row} column={column} />
+    </td>
+  );
+}
+
+function EditableCell({ row, column, col }: { row: AccountOverviewRow; column: SheetColumn; col: number }) {
+  const sheet = useSheet();
+  const id = row.account.id;
+  const field = column === 'account' ? 'notes' : column === 'aer' ? 'aer' : 'balance';
+  const inputRef = useRef<HTMLInputElement>(null);
+  const wasEditing = useRef(false);
+  const editing =
+    sheet.editing != null && sheet.editing.accountId === id && sheet.editing.field === field
+      ? sheet.editing
+      : null;
+  useLayoutEffect(() => {
+    const node = inputRef.current;
+    const active = editing != null;
+    if (node && active && !wasEditing.current) {
+      node.setSelectionRange(node.value.length, node.value.length);
+    }
+    wasEditing.current = active;
+  }, [editing]);
+  const draft = sheet.drafts[id];
+  const focused = sheet.focus != null && sheet.focus.accountId === id && sheet.focus.col === col;
+  const shown = editing
+    ? editing.value
+    : field === 'balance'
+      ? draft !== undefined
+        ? formatPence(draft)
+        : ''
+      : field === 'aer'
+        ? row.aerBps == null
+          ? ''
+          : formatBps(row.aerBps)
+        : (row.account.notes ?? '');
+  const stale = isBalanceStale(row.latestRecordedOn, sheet.asOf);
+  return (
+    <td className={`${numeric(column) ? 'num' : 'text'}${draft !== undefined && field === 'balance' ? ' edited' : ''}`}>
+      {field === 'notes' ? (
+        <div className="account-cell">
+          <span className="name">
+            {row.account.name}
+            {stale ? (
+              <span className="stale" data-testid={`stale-${id}`}>
+                30d+
+              </span>
+            ) : null}
+          </span>
+        </div>
+      ) : null}
+      <input
+        ref={inputRef}
+        className={field === 'notes' ? 'notes-input' : 'cell-input'}
+        data-cell={`${id}:${col}`}
+        data-testid={field === 'balance' ? `balance-cell-${id}` : field === 'aer' ? `aer-cell-${id}` : `notes-cell-${id}`}
+        aria-label={
+          field === 'balance' ? `New balance for ${row.account.name}` : field === 'aer' ? `AER for ${row.account.name}` : `Notes for ${row.account.name}`
+        }
+        inputMode={field === 'notes' ? 'text' : 'decimal'}
+        readOnly={editing == null}
+        tabIndex={focused || (sheet.focus == null && sheet.visibleIds[0] === id && field === 'balance') ? 0 : -1}
+        value={shown}
+        placeholder={field === 'balance' ? 'New' : field === 'aer' ? 'AER' : 'Notes'}
+        onFocus={() => sheet.focusCell(id, col)}
+        onPaste={(event) => {
+          if (editing || field === 'notes') return;
+          event.preventDefault();
+          sheet.startEdit(id, field, event.clipboardData.getData('text'));
+        }}
+        onChange={(event) => {
+          if (editing) sheet.onEditValue(event.target.value);
+        }}
+        onKeyDown={(event) => sheet.onCellKeyDown(event, id, col)}
+      />
+    </td>
+  );
+}
+
+function ReadValue({ row, column }: { row: AccountOverviewRow; column: SheetColumn }) {
+  const sheet = useSheet();
+  const draft = sheet.drafts[row.account.id];
+  if (column === 'provider') {
+    return (
+      <span className="provider-cell">
+        <i className="swatch" style={{ background: row.provider.colour }} />
+        {row.provider.name}
+      </span>
+    );
+  }
+  if (column === 'type') return TYPE_LABELS[row.account.type];
+  if (column === 'last') return row.latestBalancePence == null ? '—' : formatPence(row.latestBalancePence);
+  if (column === 'change') {
+    const change = rowChange(row.latestBalancePence, row.deltaPence, draft);
+    if (change == null) return '—';
+    const tone = change > 0 ? 'up' : change < 0 ? 'down' : 'flat';
+    return <span className={tone}>{change > 0 ? `+${formatPence(change)}` : formatPence(change)}</span>;
+  }
+  if (column === 'updated') return row.latestRecordedOn ?? 'Never';
+  if (column === 'matures') return formatMaturity(row.account.maturesOn, row.daysToMaturity);
+  if (column === 'month') {
+    if (row.account.type !== 'regular_saver') return '—';
+    const limit = row.account.monthlyLimitPence == null ? 'No limit' : formatPence(row.account.monthlyLimitPence);
+    return (
+      <span>
+        {limit}
+        <span className={`status status-${row.regularSaverDeposit ?? 'none'}`}> {depositLabel(row.regularSaverDeposit)}</span>
+      </span>
+    );
+  }
+  return '—';
+}
+
+function numeric(column: string): boolean {
+  return column === 'aer' || column === 'last' || column === 'balance' || column === 'change' || column === 'month';
+}

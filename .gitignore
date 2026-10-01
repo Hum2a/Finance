@@ -1,0 +1,41 @@
+# do not edit — generated from scripts/ignore-base.mjs
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-types/
+.turbo/
+.wrangler/
+coverage/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+!.dev.vars.*.example
+*.pem
+*.key
+
+# Logs & caches
+*.log
+npm-debug.log*
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.idea/
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+*.tsbuildinfo
+**/*.tsbuildinfo

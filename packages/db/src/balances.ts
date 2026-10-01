@@ -1,0 +1,73 @@
+import { desc, eq } from 'drizzle-orm';
+import type { TablesRelationalConfig } from 'drizzle-orm/relations';
+import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
+import { balanceSnapshots } from './schema/savings';
+
+type Database<
+  TQueryResult extends PgQueryResultHKT,
+  TFullSchema extends Record<string, unknown>,
+  TSchema extends TablesRelationalConfig,
+> = PgDatabase<TQueryResult, TFullSchema, TSchema>;
+
+function requireUserId(userId: string) {
+  if (userId.trim() === '') {
+    throw new Error('userId is required');
+  }
+}
+
+/**
+ * Latest snapshot per account for one user.
+ * Distinct on account_id, newest recorded_on first. The user id is required.
+ */
+export function latestBalancesForUser<
+  TQueryResult extends PgQueryResultHKT,
+  TFullSchema extends Record<string, unknown>,
+  TSchema extends TablesRelationalConfig,
+>(db: Database<TQueryResult, TFullSchema, TSchema>, userId: string) {
+  requireUserId(userId);
+
+  return db
+    .selectDistinctOn([balanceSnapshots.accountId])
+    .from(balanceSnapshots)
+    .where(eq(balanceSnapshots.userId, userId))
+    .orderBy(
+      balanceSnapshots.accountId,
+      desc(balanceSnapshots.recordedOn),
+      desc(balanceSnapshots.createdAt),
+    );
+}
+
+export type BalanceSnapshotWrite = {
+  id: string;
+  userId: string;
+  accountId: string;
+  balancePence: number;
+  recordedOn: string;
+  note: string | null;
+};
+
+/**
+ * Insert a snapshot, or replace the existing row for that account and calendar day.
+ * Uniqueness is (account_id, recorded_on).
+ */
+export function upsertBalanceSnapshot<
+  TQueryResult extends PgQueryResultHKT,
+  TFullSchema extends Record<string, unknown>,
+  TSchema extends TablesRelationalConfig,
+>(
+  db: Database<TQueryResult, TFullSchema, TSchema>,
+  values: BalanceSnapshotWrite,
+  options?: { keepNote?: boolean },
+) {
+  requireUserId(values.userId);
+
+  return db
+    .insert(balanceSnapshots)
+    .values(values)
+    .onConflictDoUpdate({
+      target: [balanceSnapshots.accountId, balanceSnapshots.recordedOn],
+      set: options?.keepNote
+        ? { userId: values.userId, balancePence: values.balancePence }
+        : { userId: values.userId, balancePence: values.balancePence, note: values.note },
+    });
+}

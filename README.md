@@ -1,0 +1,134 @@
+# Finance
+
+Single-user savings tracker. The accounts page is a spreadsheet for balances. The dashboard shows history, ISA allowance, regular savers, and rates. Sign-in is passwordless.
+
+Money is integer pence. Interest rates are integer basis points (5.25% AER is 525). Dates and the UK tax year (from 6 April) use `Europe/London`. See [AGENTS.md](AGENTS.md).
+
+## Stack
+
+- npm workspaces + Turborepo
+- `apps/web`: React 19 + Vite + TypeScript, Cloudflare Pages at `finance.humza.website`
+- `apps/api`: Hono on Cloudflare Workers, route `finance.humza.website/api/*` (same origin, no CORS)
+- `packages/db`: Drizzle ORM + Neon Postgres
+- `packages/shared`: Zod schemas and types
+- Vitest and Playwright
+- Changesets (packages stay private)
+
+## Auth
+
+`POST /api/auth/login/request` with `{ "email" }` sends one Resend message from `Finance <noreply@humza.website>` with a 6-digit code and a magic link, and only when the address matches `ALLOWED_EMAIL`. Any other address gets the same generic response and no email. The first successful login creates the user.
+
+Sessions last 90 days, refresh on use, and use an httpOnly, SameSite=Lax cookie. The cookie is `Secure` when `WEB_ORIGIN` is https.
+
+OTP requests are capped at 5 per 15 minutes per IP and per email via the `RATE_LIMIT` KV namespace. Codes expire after 10 minutes and allow 5 attempts.
+
+## Local setup
+
+Node 22 (`/.nvmrc`). Package manager is npm.
+
+```bash
+npm install
+npx playwright install chromium
+copy .env.example .env
+copy apps\api\.dev.vars.example apps\api\.dev.vars
+```
+
+Fill in `.env` and `apps/api/.dev.vars`:
+
+| Name | Where | Notes |
+| --- | --- | --- |
+| `DATABASE_URL` | `.env` and `.dev.vars` | Neon connection string. Drizzle reads `.env`. The Worker reads `.dev.vars`. |
+| `RESEND_API_KEY` | `.dev.vars` | Resend API key. Worker secret in production. |
+| `BETTER_AUTH_SECRET` | `.dev.vars` | At least 32 characters. Worker secret in production. |
+| `ALLOWED_EMAIL` | `.dev.vars` and `wrangler.toml` `[vars]` | The only address that can sign in. Not a secret. |
+| `WEB_ORIGIN` | `.dev.vars` | `http://127.0.0.1:5173` locally. Production is `https://finance.humza.website`. |
+| `OTP_TEST_HOOK` | `.dev.vars` only | `1` lets Playwright read the login code. Ignored unless `WEB_ORIGIN` is `http://` and is not `finance.humza.website`. |
+
+Create the rate-limit namespace and put the id in `apps/api/wrangler.toml`:
+
+```bash
+npx wrangler kv namespace create finance-rate-limit
+```
+
+Apply the schema and optional fake accounts:
+
+```bash
+npm run db:migrate
+npm run db:seed
+npm run dev
+```
+
+Open http://127.0.0.1:5173. `db:seed` replaces savings rows for `SEED_USER_ID` (default `seed-user`) and does not touch other users.
+
+`packages/db/migrations/0000_init.sql` creates the auth tables, savings tables, and `audit_events`. `npm run db:generate` is for later schema changes.
+
+## DNS
+
+The zone is `humza.website` on Cloudflare.
+
+1. Create a Pages project named `finance` and attach the custom domain `finance.humza.website`.
+2. Deploy the Worker with route `finance.humza.website/api/*` on that zone (`apps/api/wrangler.toml`). The Worker route is more specific than the Pages hostname, so `/api/*` reaches Hono and the rest of the site stays on Pages.
+3. Leave cookies first-party. Do not add CORS for the web app.
+
+## Resend
+
+The login email is sent from `noreply@humza.website`. In Resend, add the domain `humza.website` and publish the SPF and DKIM records it shows on the Cloudflare zone. Sending stays disabled until those records verify. The API key is `RESEND_API_KEY`, set with `wrangler secret put`, not in git.
+
+## Export, backup, and audit
+
+Signed-in routes:
+
+- `GET /api/export/csv` downloads a zip of one CSV per table.
+- `GET /api/backup` downloads a version 1 JSON backup of savings rows.
+- `POST /api/backup/restore` with `{ "confirm": true, "backup": { ... } }` replaces that user's savings rows inside a transaction. It rewrites `user_id` to the signed-in user and does not touch the auth user or session. The Audit page can upload a backup after you tick "Replace all savings data".
+- `GET /api/audit` lists login, OTP requested, bulk update, delete, and restore. The log never stores the code or the magic link.
+
+The Audit page is `/audit`.
+
+## Security headers
+
+Pages (`apps/web/public/_headers`) and the Worker send the same set from `SECURITY_HEADERS` in `@finance/shared`: a strict CSP (`script-src 'self'`, no third-party script hosts), HSTS, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`. `style-src` allows `'unsafe-inline'` because the UI sets React `style` attributes.
+
+## Tests and CI
+
+`npm run test:e2e` starts `apps/api/src/e2e-server.ts` (the real Hono app on PGlite, with the OTP hook on) and Vite. The flow test reads the code from `GET /api/auth/test/otp`, adds an account, saves a balance, and checks the total. It does not run when `PLAYWRIGHT_NO_SERVER=1`.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests, and e2e on every push and pull request. On `main`, the `migrate` job then runs `npm run db:migrate`, and `deploy` runs `deploy:api` and `deploy:web`. Both jobs use the GitHub environment `production`. Add required reviewers on that environment so migrate and deploy wait for approval. Secrets for those jobs: `DATABASE_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
+
+## Scripts
+
+| Script | What it does |
+| --- | --- |
+| `npm run dev` | Web on port 5173 and API on port 8787 |
+| `npm run dev:web` | Vite only. Proxies `/api` to the Worker |
+| `npm run dev:api` | `wrangler dev` on `127.0.0.1:8787` |
+| `npm run build` | Turborepo build |
+| `npm run typecheck` | `tsc -b` |
+| `npm run lint` | Checks CSP, frame denial, and that the OTP hook is not in production wrangler vars |
+| `npm run db:generate` | `drizzle-kit generate` |
+| `npm run db:migrate` | `drizzle-kit migrate` (needs `DATABASE_URL`) |
+| `npm run db:seed` | Replace one user's savings rows with fake accounts |
+| `npm run test:unit` | Vitest |
+| `npm run test:e2e` | Playwright (mobile + desktop), plus the desktop OTP flow |
+| `npm run deploy:web` | Build web and `wrangler pages deploy` |
+| `npm run deploy:api` | `wrangler deploy` the Worker |
+| `npm run rules:sync` | Regenerate agent rule files from `AGENTS.md` |
+| `npm run ignore:sync` | Regenerate ignore files |
+
+## Deploy
+
+`deploy:web` publishes the Pages project `finance`. `deploy:api` publishes the Worker.
+
+Set production secrets with Wrangler from `apps/api`, not in git:
+
+```bash
+npx wrangler secret put DATABASE_URL
+npx wrangler secret put RESEND_API_KEY
+npx wrangler secret put BETTER_AUTH_SECRET
+```
+
+`ALLOWED_EMAIL` is a plain var in `apps/api/wrangler.toml`.
+
+## Agent rules
+
+Edit [AGENTS.md](AGENTS.md) only, then run `npm run rules:sync`. `npm run rules:check` fails if the generated files drift. Ignore files come from `scripts/ignore-base.mjs` via `npm run ignore:sync`.

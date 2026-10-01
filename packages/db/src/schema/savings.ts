@@ -1,0 +1,182 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
+import { user } from './auth';
+
+/**
+ * Savings tables. The Better Auth credential table is `account` (singular).
+ * These savings accounts live in `accounts`.
+ *
+ * Every table has user_id. Queries go through helpers that require it.
+ * Money is integer pence. AER is integer basis points (5.25% = 525).
+ * Calendar columns are dates, not timestamps.
+ */
+
+export const accountTypeValues = [
+  'regular_saver',
+  'easy_access',
+  'notice',
+  'fixed_term',
+  'cash_isa',
+  'stocks_shares_isa',
+  'lifetime_isa',
+  'current_account',
+  'other',
+] as const;
+
+export const isaTypeValues = ['cash', 'stocks_shares', 'lifetime', 'innovative_finance'] as const;
+
+export const accountStatusValues = ['active', 'matured', 'closed'] as const;
+
+export const accountSourceValues = ['manual', 'api'] as const;
+
+export const accountTypeEnum = pgEnum('account_type', accountTypeValues);
+export const isaTypeEnum = pgEnum('isa_type', isaTypeValues);
+export const accountStatusEnum = pgEnum('account_status', accountStatusValues);
+export const accountSourceEnum = pgEnum('account_source', accountSourceValues);
+
+const userId = () =>
+  text('user_id')
+    .notNull()
+    .references(() => user.id, { onDelete: 'cascade' });
+
+export const providers = pgTable(
+  'providers',
+  {
+    id: text('id').primaryKey(),
+    userId: userId(),
+    name: text('name').notNull(),
+    colour: text('colour').notNull(),
+    notes: text('notes'),
+    archivedAt: timestamp('archived_at', { withTimezone: true, mode: 'date' }),
+  },
+  (table) => [
+    uniqueIndex('providers_user_name_uidx')
+      .on(table.userId, table.name)
+      .where(sql`${table.archivedAt} is null`),
+    index('providers_user_id_idx').on(table.userId),
+  ],
+);
+
+export const accounts = pgTable(
+  'accounts',
+  {
+    id: text('id').primaryKey(),
+    userId: userId(),
+    providerId: text('provider_id')
+      .notNull()
+      .references(() => providers.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    type: accountTypeEnum('type').notNull(),
+    isIsa: boolean('is_isa').notNull().default(false),
+    isaType: isaTypeEnum('isa_type'),
+    isFlexibleIsa: boolean('is_flexible_isa').notNull().default(false),
+    openedOn: date('opened_on', { mode: 'string' }).notNull(),
+    maturesOn: date('matures_on', { mode: 'string' }),
+    noticeDays: integer('notice_days'),
+    monthlyLimitPence: integer('monthly_limit_pence'),
+    depositDay: integer('deposit_day'),
+    status: accountStatusEnum('status').notNull().default('active'),
+    source: accountSourceEnum('source').notNull().default('manual'),
+    externalId: text('external_id'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    archivedAt: timestamp('archived_at', { withTimezone: true, mode: 'date' }),
+  },
+  (table) => [
+    index('accounts_user_id_idx').on(table.userId),
+    index('accounts_provider_id_idx').on(table.providerId),
+    uniqueIndex('accounts_user_provider_name_uidx')
+      .on(table.userId, table.providerId, table.name)
+      .where(sql`${table.archivedAt} is null`),
+    uniqueIndex('accounts_external_id_uidx')
+      .on(table.userId, table.source, table.externalId)
+      .where(sql`${table.externalId} is not null`),
+    check(
+      'accounts_isa_ck',
+      sql`(is_isa = false and isa_type is null and is_flexible_isa = false) or (is_isa = true and isa_type is not null)`,
+    ),
+    check('accounts_notice_days_ck', sql`notice_days is null or notice_days >= 1`),
+    check(
+      'accounts_monthly_limit_ck',
+      sql`monthly_limit_pence is null or monthly_limit_pence >= 0`,
+    ),
+    check('accounts_deposit_day_ck', sql`deposit_day is null or deposit_day between 1 and 31`),
+    check('accounts_sort_order_ck', sql`sort_order >= 0`),
+  ],
+);
+
+export const balanceSnapshots = pgTable(
+  'balance_snapshots',
+  {
+    id: text('id').primaryKey(),
+    userId: userId(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    balancePence: integer('balance_pence').notNull(),
+    recordedOn: date('recorded_on', { mode: 'string' }).notNull(),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('balance_snapshots_account_day_uidx').on(table.accountId, table.recordedOn),
+    index('balance_snapshots_user_id_idx').on(table.userId),
+  ],
+);
+
+export const rateHistory = pgTable(
+  'rate_history',
+  {
+    id: text('id').primaryKey(),
+    userId: userId(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    aerBps: integer('aer_bps').notNull(),
+    effectiveFrom: date('effective_from', { mode: 'string' }).notNull(),
+    isBonus: boolean('is_bonus').notNull().default(false),
+    bonusEndsOn: date('bonus_ends_on', { mode: 'string' }),
+  },
+  (table) => [
+    index('rate_history_user_id_idx').on(table.userId),
+    index('rate_history_account_effective_idx').on(table.accountId, table.effectiveFrom),
+    check('rate_history_aer_bps_ck', sql`aer_bps >= 0`),
+    check(
+      'rate_history_bonus_ck',
+      sql`(is_bonus = false and bonus_ends_on is null) or (is_bonus = true and bonus_ends_on is not null)`,
+    ),
+  ],
+);
+
+export const contributions = pgTable(
+  'contributions',
+  {
+    id: text('id').primaryKey(),
+    userId: userId(),
+    accountId: text('account_id')
+      .notNull()
+      .references(() => accounts.id, { onDelete: 'cascade' }),
+    amountPence: integer('amount_pence').notNull(),
+    contributedOn: date('contributed_on', { mode: 'string' }).notNull(),
+    taxYear: text('tax_year').notNull(),
+    isIsaSubscription: boolean('is_isa_subscription').notNull().default(false),
+    note: text('note'),
+  },
+  (table) => [
+    index('contributions_user_id_idx').on(table.userId),
+    index('contributions_account_tax_year_idx').on(table.accountId, table.taxYear),
+    check('contributions_tax_year_ck', sql`tax_year ~ '^[0-9]{4}/[0-9]{2}$'`),
+  ],
+);
