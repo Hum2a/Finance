@@ -1,21 +1,38 @@
-import { Link } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
+import { LayoutDashboard, Wallet, ShieldCheck } from 'lucide-react';
+import { motion } from 'motion/react';
 
-export function AppNav({ current }: { current: 'accounts' | 'dashboard' | 'audit' }) {
+export const NAV_ITEMS = [
+  {
+    to: '/dashboard',
+    label: 'Dashboard',
+    id: 'dashboard',
+    icon: LayoutDashboard,
+  },
+  { to: '/', label: 'Accounts', id: 'accounts', icon: Wallet },
+  { to: '/audit', label: 'Activity & backups', id: 'audit', icon: ShieldCheck },
+] as const;
+
+export function AppNav() {
   return (
     <nav className="app-nav" aria-label="Sections">
-      <Link to="/" aria-current={current === 'accounts' ? 'page' : undefined} data-testid="nav-accounts">
-        Accounts
-      </Link>
-      <Link
-        to="/dashboard"
-        aria-current={current === 'dashboard' ? 'page' : undefined}
-        data-testid="nav-dashboard"
-      >
-        Dashboard
-      </Link>
-      <Link to="/audit" aria-current={current === 'audit' ? 'page' : undefined} data-testid="nav-audit">
-        Audit
-      </Link>
+      {NAV_ITEMS.map(({ to, label, id, icon: Icon }) => (
+        <NavLink key={id} to={to} end data-testid={`nav-${id}`}>
+          {({ isActive }) => (
+            <>
+              {isActive && (
+                <motion.span
+                  layoutId="navigation-active"
+                  className="nav-active"
+                  transition={{ type: 'spring', stiffness: 350, damping: 32 }}
+                />
+              )}
+              <Icon size={19} />
+              <span>{label}</span>
+            </>
+          )}
+        </NavLink>
+      ))}
     </nav>
   );
 }

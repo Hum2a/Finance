@@ -1,4 +1,6 @@
 import { formatPence, type CarriedBalancePoint } from '@finance/shared';
+import { motion } from 'motion/react';
+import { useReducedMotion } from '../hooks/use-reduced-motion';
 
 export type ChartSeries = {
   id: string;
@@ -12,6 +14,7 @@ const HEIGHT = 200;
 const PAD = { left: 76, right: 12, top: 12, bottom: 28 };
 
 export function SavingsChart({ series }: { series: readonly ChartSeries[] }) {
+  const reduced = useReducedMotion();
   const dates = series[0]?.points ?? [];
   const values = series.flatMap((item) =>
     item.points.flatMap((point) => (point.balancePence == null ? [] : [point.balancePence])),
@@ -33,6 +36,16 @@ export function SavingsChart({ series }: { series: readonly ChartSeries[] }) {
   return (
     <figure className="chart" data-testid="savings-chart">
       <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label="Net savings over time">
+        {[0, 1, 2, 3].map((tick) => (
+          <line
+            key={tick}
+            x1={PAD.left}
+            x2={WIDTH - PAD.right}
+            y1={PAD.top + (tick * innerH) / 3}
+            y2={PAD.top + (tick * innerH) / 3}
+            className="chart-gridline"
+          />
+        ))}
         <text x={PAD.left - 8} y={yAt(max)} textAnchor="end" className="chart-label">
           {formatPence(max)}
         </text>
@@ -43,7 +56,13 @@ export function SavingsChart({ series }: { series: readonly ChartSeries[] }) {
           const date = dates[index]?.date;
           if (!date) return null;
           return (
-            <text key={date} x={xAt(index)} y={HEIGHT - 8} textAnchor="middle" className="chart-label">
+            <text
+              key={date}
+              x={xAt(index)}
+              y={HEIGHT - 8}
+              textAnchor="middle"
+              className="chart-label"
+            >
               {shortDate(date)}
             </text>
           );
@@ -51,14 +70,25 @@ export function SavingsChart({ series }: { series: readonly ChartSeries[] }) {
         {series.map((item) =>
           segments(item.points, xAt, yAt).map((segment, index) =>
             segment.count === 1 ? (
-              <circle key={`${item.id}-${index}`} cx={segment.x} cy={segment.y} r={3} fill={item.colour} />
+              <circle
+                key={`${item.id}-${index}`}
+                cx={segment.x}
+                cy={segment.y}
+                r={3}
+                fill={item.colour}
+              />
             ) : (
-              <polyline
+              <motion.polyline
                 key={`${item.id}-${index}`}
                 points={segment.points}
                 fill="none"
                 stroke={item.colour}
                 strokeWidth={item.id === 'total' ? 2 : 1.5}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                initial={reduced ? false : { pathLength: 0 }}
+                animate={{ pathLength: 1 }}
+                transition={{ duration: 0.65 }}
               />
             ),
           ),
@@ -88,7 +118,12 @@ function segments(
     if (current.length === 0) return;
     const end = current[current.length - 1] ?? '0,0';
     const [x, y] = end.split(',');
-    paths.push({ points: current.join(' '), count: current.length, x: Number(x), y: Number(y) });
+    paths.push({
+      points: current.join(' '),
+      count: current.length,
+      x: Number(x),
+      y: Number(y),
+    });
     current = [];
   };
   points.forEach((point, index) => {
@@ -106,5 +141,9 @@ function segments(
 function shortDate(iso: string): string {
   const [year, month, day] = iso.split('-');
   const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(date);
+  return new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(date);
 }

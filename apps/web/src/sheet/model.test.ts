@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { AccountOverviewRow } from '@finance/shared';
-import { groupSheetRows, moveCell, rowChange, summariseBalances } from './model';
+import {
+  filterAccounts,
+  groupSheetRows,
+  moveCell,
+  rowChange,
+  summariseBalances,
+} from './model';
 
 function row(partial: {
   id: string;
@@ -53,31 +59,125 @@ function row(partial: {
   };
 }
 
+describe('filterAccounts', () => {
+  const isa = row({
+    id: 'isa',
+    name: 'Cash ISA',
+    type: 'cash_isa',
+    providerId: 'ch',
+    providerName: 'Chase',
+    sortOrder: 0,
+    isIsa: true,
+  });
+  const saver = row({
+    id: 'regular',
+    name: 'Flex',
+    type: 'regular_saver',
+    providerId: 'nw',
+    providerName: 'Nationwide',
+    sortOrder: 0,
+  });
+  const fresh = { ...saver, latestRecordedOn: '2026-10-01' };
+  it('matches all search terms across providers, names and types', () => {
+    expect(
+      filterAccounts([isa, fresh], ' CHASE cash ', 'all', '2026-10-01')
+    ).toEqual([isa]);
+    expect(
+      filterAccounts([isa, fresh], 'regular saver', 'all', '2026-10-01')
+    ).toEqual([fresh]);
+    expect(
+      filterAccounts([isa, fresh], 'unknown', 'all', '2026-10-01')
+    ).toEqual([]);
+  });
+  it('combines searches and category filters without mutating rows', () => {
+    expect(filterAccounts([isa, fresh], '', 'isa', '2026-10-01')).toEqual([
+      isa,
+    ]);
+    expect(filterAccounts([isa, fresh], '', 'regular', '2026-10-01')).toEqual([
+      fresh,
+    ]);
+    expect(
+      filterAccounts([isa, fresh], 'Chase', 'regular', '2026-10-01')
+    ).toEqual([]);
+  });
+  it('uses the same stale rule as balance badges, including missing dates', () => {
+    const old = { ...saver, latestRecordedOn: '2026-08-01' };
+    expect(
+      filterAccounts([isa, fresh, old], '', 'stale', '2026-10-01')
+    ).toEqual([isa, old]);
+    expect(filterAccounts([], '', 'all', '2026-10-01')).toEqual([]);
+  });
+});
+
 describe('groupSheetRows', () => {
   const rows = [
-    row({ id: 'b', name: 'Flex', type: 'regular_saver', providerId: 'nw', providerName: 'Nationwide', sortOrder: 0 }),
-    row({ id: 'a', name: 'Saver', type: 'easy_access', providerId: 'ch', providerName: 'Chase', sortOrder: 1 }),
-    row({ id: 'c', name: 'Cash ISA', type: 'cash_isa', providerId: 'ch', providerName: 'Chase', sortOrder: 0, isIsa: true }),
+    row({
+      id: 'b',
+      name: 'Flex',
+      type: 'regular_saver',
+      providerId: 'nw',
+      providerName: 'Nationwide',
+      sortOrder: 0,
+    }),
+    row({
+      id: 'a',
+      name: 'Saver',
+      type: 'easy_access',
+      providerId: 'ch',
+      providerName: 'Chase',
+      sortOrder: 1,
+    }),
+    row({
+      id: 'c',
+      name: 'Cash ISA',
+      type: 'cash_isa',
+      providerId: 'ch',
+      providerName: 'Chase',
+      sortOrder: 0,
+      isIsa: true,
+    }),
   ];
 
   it('groups by provider and keeps sort order inside the group', () => {
     const groups = groupSheetRows(rows, 'provider');
     expect(groups.map((group) => group.label)).toEqual(['Chase', 'Nationwide']);
-    expect(groups[0]?.rows.map((item) => item.account.name)).toEqual(['Cash ISA', 'Saver']);
+    expect(groups[0]?.rows.map((item) => item.account.name)).toEqual([
+      'Cash ISA',
+      'Saver',
+    ]);
   });
 
   it('groups by account type', () => {
     const groups = groupSheetRows(rows, 'type');
-    expect(groups.map((group) => group.label)).toEqual(['Cash ISA', 'Easy access', 'Regular saver']);
+    expect(groups.map((group) => group.label)).toEqual([
+      'Cash ISA',
+      'Easy access',
+      'Regular saver',
+    ]);
   });
 });
 
 describe('summariseBalances', () => {
   it('sums all accounts, ISAs, regular savers, and the change column', () => {
     const summary = summariseBalances([
-      { balancePence: 10_000, isIsa: true, isRegularSaver: false, changePence: 100 },
-      { balancePence: 2_500, isIsa: false, isRegularSaver: true, changePence: -50 },
-      { balancePence: null, isIsa: false, isRegularSaver: false, changePence: null },
+      {
+        balancePence: 10_000,
+        isIsa: true,
+        isRegularSaver: false,
+        changePence: 100,
+      },
+      {
+        balancePence: 2_500,
+        isIsa: false,
+        isRegularSaver: true,
+        changePence: -50,
+      },
+      {
+        balancePence: null,
+        isIsa: false,
+        isRegularSaver: false,
+        changePence: null,
+      },
     ]);
     expect(summary).toEqual({
       totalPence: 12_500,
@@ -97,19 +197,55 @@ describe('rowChange', () => {
 
 describe('moveCell', () => {
   it('moves with arrows and wraps Tab through the grid', () => {
-    expect(moveCell({ row: 0, col: 0, rowCount: 2, colCount: 3, key: 'ArrowRight', shift: false })).toEqual({
+    expect(
+      moveCell({
+        row: 0,
+        col: 0,
+        rowCount: 2,
+        colCount: 3,
+        key: 'ArrowRight',
+        shift: false,
+      })
+    ).toEqual({
       row: 0,
       col: 1,
     });
-    expect(moveCell({ row: 0, col: 2, rowCount: 2, colCount: 3, key: 'Tab', shift: false })).toEqual({
+    expect(
+      moveCell({
+        row: 0,
+        col: 2,
+        rowCount: 2,
+        colCount: 3,
+        key: 'Tab',
+        shift: false,
+      })
+    ).toEqual({
       row: 1,
       col: 0,
     });
-    expect(moveCell({ row: 1, col: 2, rowCount: 2, colCount: 3, key: 'Tab', shift: false })).toEqual({
+    expect(
+      moveCell({
+        row: 1,
+        col: 2,
+        rowCount: 2,
+        colCount: 3,
+        key: 'Tab',
+        shift: false,
+      })
+    ).toEqual({
       row: 0,
       col: 0,
     });
-    expect(moveCell({ row: 0, col: 0, rowCount: 2, colCount: 3, key: 'ArrowUp', shift: false })).toEqual({
+    expect(
+      moveCell({
+        row: 0,
+        col: 0,
+        rowCount: 2,
+        colCount: 3,
+        key: 'ArrowUp',
+        shift: false,
+      })
+    ).toEqual({
       row: 0,
       col: 0,
     });

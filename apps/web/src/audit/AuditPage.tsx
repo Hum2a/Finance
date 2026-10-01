@@ -1,6 +1,11 @@
-import { auditListSchema, restoreRequestSchema, type AuditEvent } from '@finance/shared';
+import {
+  auditListSchema,
+  restoreRequestSchema,
+  type AuditEvent,
+} from '@finance/shared';
 import { useEffect, useState, type FormEvent } from 'react';
-import { AppNav } from '../Nav';
+import { Download, ShieldCheck } from 'lucide-react';
+import { Button } from '../components/ui/button';
 import { ApiError, request } from '../sheet/api';
 
 const LABELS: Record<AuditEvent['action'], string> = {
@@ -25,7 +30,12 @@ export function AuditPage() {
         if (!cancelled) setEvents(rows);
       })
       .catch((reason: unknown) => {
-        if (!cancelled) setError(reason instanceof Error ? reason.message : 'Could not load the audit log');
+        if (!cancelled)
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : 'Could not load the audit log'
+          );
       });
     return () => {
       cancelled = true;
@@ -55,79 +65,101 @@ export function AuditPage() {
       setStatus(`Restored ${result.accounts} accounts.`);
       setEvents(await load());
     } catch (reason) {
-      setStatus(reason instanceof ApiError ? reason.message : 'Restore failed.');
+      setStatus(
+        reason instanceof ApiError ? reason.message : 'Restore failed.'
+      );
     }
   }
 
   return (
     <div className="sheet" data-testid="audit">
       <header className="sheet-toolbar">
-        <h1>Audit</h1>
-        <AppNav current="audit" />
+        <div>
+          <p className="eyebrow">A RECORD YOU CAN RELY ON</p>
+          <h1>
+            Activity & backups<span className="heading-dot">.</span>
+          </h1>
+          <p className="page-description">
+            Your changes, recorded. Your savings data, always yours.
+          </p>
+        </div>
+        <ShieldCheck size={28} className="heading-icon" />
       </header>
-      <div className="audit-actions">
-        <a href="/api/export/csv" data-testid="export-csv">
-          Export CSV
-        </a>
-        <a href="/api/backup" data-testid="export-json">
-          Download backup
-        </a>
-      </div>
-      <form className="audit-restore" onSubmit={restore}>
-        <label>
-          Restore backup
-          <input
-            type="file"
-            accept="application/json"
-            data-testid="restore-file"
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-          />
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={confirm}
-            data-testid="restore-confirm"
-            onChange={(event) => setConfirm(event.target.checked)}
-          />
-          Replace all savings data
-        </label>
-        <button type="submit" data-testid="restore-submit">
-          Restore
-        </button>
-        {status ? <p>{status}</p> : null}
-      </form>
-      {error ? <p className="form-error">{error}</p> : null}
-      <table className="audit" data-testid="audit-log">
-        <thead>
-          <tr>
-            <th>When</th>
-            <th>Action</th>
-            <th>Subject</th>
-            <th>Detail</th>
-          </tr>
-        </thead>
-        <tbody>
-          {events == null ? (
-            <tr>
-              <td colSpan={4}>Loading…</td>
-            </tr>
-          ) : events.length === 0 ? (
-            <tr>
-              <td colSpan={4}>No events yet.</td>
-            </tr>
-          ) : (
-            events.map((row) => (
-              <tr key={row.id}>
-                <td>{when(row.createdAt)}</td>
-                <td>{LABELS[row.action]}</td>
-                <td>{[row.entity, row.entityId].filter(Boolean).join(' ')}</td>
-                <td>{row.detail ? JSON.stringify(row.detail) : ''}</td>
+      <div className="audit-body">
+        <div className="audit-actions">
+          <Button variant="outline" asChild>
+            <a href="/api/export/csv" data-testid="export-csv">
+              <Download />
+              Export CSV
+            </a>
+          </Button>
+          <Button variant="outline" asChild>
+            <a href="/api/backup" data-testid="export-json">
+              <Download />
+              Download backup
+            </a>
+          </Button>
+        </div>
+        <form className="audit-restore" onSubmit={restore}>
+          <label>
+            Restore backup
+            <input
+              type="file"
+              accept="application/json"
+              data-testid="restore-file"
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            />
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={confirm}
+              data-testid="restore-confirm"
+              onChange={(event) => setConfirm(event.target.checked)}
+            />
+            Replace all savings data
+          </label>
+          <button type="submit" data-testid="restore-submit">
+            Restore
+          </button>
+          {status ? <p>{status}</p> : null}
+        </form>
+        {error ? <p className="form-error">{error}</p> : null}
+        <div className="audit-table-wrap">
+          <table className="audit" data-testid="audit-log">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Action</th>
+                <th>Subject</th>
+                <th>Detail</th>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+            </thead>
+            <tbody>
+              {events == null ? (
+                <tr>
+                  <td colSpan={4}>Loading…</td>
+                </tr>
+              ) : events.length === 0 ? (
+                <tr>
+                  <td colSpan={4}>No events yet.</td>
+                </tr>
+              ) : (
+                events.map((row) => (
+                  <tr key={row.id}>
+                    <td>{when(row.createdAt)}</td>
+                    <td>{LABELS[row.action]}</td>
+                    <td>
+                      {[row.entity, row.entityId].filter(Boolean).join(' ')}
+                    </td>
+                    <td>{row.detail ? JSON.stringify(row.detail) : ''}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   );
 }

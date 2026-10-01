@@ -50,7 +50,17 @@ The signed-in app is the savings sheet and dashboard. `GET /api/health` stays pu
 - Ignore files are generated from `scripts/ignore-base.mjs` by the same command: `.gitignore`, `.cursorignore`, `.cursorindexingignore`, and `.aiderignore`.
 - Project skills are listed in `skills-lock.json`. The same command installs them into `.agents/skills` and copies them to `.claude/skills` and `.windsurf/skills`.
 
-## When editing
+## UI and interaction standard (applies to every future prompt)
+
+- Every prompt that creates or changes UI must use the established design system and the full UI toolbox: shadcn/ui for accessible controls, Animate UI for animated interactions, Magic UI for useful visual accents and number transitions, React Bits for distinctive decorative treatments, and Motion (`motion/react`) for transitions, layout, and gestures. Consult all five when planning new UI; compose appropriate components from this toolbox rather than introducing a separate visual style. Backend-only work does not need visual dependencies.
+- Reuse `apps/web/src/components/ui`, `components/animate-ui`, `components/magic-ui`, and `components/react-bits`. Registry aliases live in `apps/web/components.json`; use official registry source and keep attribution when adapting components. Check current official docs before adding new library components. Keep dependencies in the npm web workspace.
+- Match the Finance shell: Manrope typography, green accents, neutral surfaces, generous spacing, consistent rounded panels, clear data hierarchy, and shared CSS tokens in `app.css`. Support both light and dark themes. Use Lucide icons with accessible names on icon-only controls.
+- New screens belong in the responsive `AppShell`. Include useful empty, loading, error, and success states. Controls must perform real actions using real data; do not add decorative buttons, fabricated financial data, or placeholder features.
+- Add purposeful, restrained motion using the shared components and `MotionConfig reducedMotion="user"`. Honour `prefers-reduced-motion` in CSS and number animations. Keep background effects finite, subtle, and away from dense financial data. Never animate editable values or replace accurate financial calculations with animation math; any animated money display rounds to integer pence and exposes the exact amount to assistive technology.
+- Preserve keyboard access, visible focus, labelled fields, sufficient contrast, and Radix focus management for dialogs. Verify new UI at desktop and mobile widths, in both themes, and with reduced motion. Add Playwright coverage for user-facing behaviour and Vitest coverage for new logic.
+- Before finishing any UI prompt, check that the change reuses this toolbox, fits the existing visual system, works on touch and keyboard, and passes the relevant checks. Do not force every effect into every individual control; consistency, readability, and performance govern which components are used.
+
+## Editing checklist
 
 1. Match surrounding code style.
 2. Keep diffs focused. Do not add product features unless asked.

@@ -8,14 +8,12 @@ import {
   type OverviewResponse,
 } from '@finance/shared';
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { AppNav } from '../Nav';
-import {
-  createRate,
-  loadOverview,
-  loadProviders,
-  saveBalances,
-  updateAccount,
-} from './api';
+import { LayoutGrid, Table2, Plus, Search, RefreshCw, X, Wallet } from 'lucide-react';
+import { motion } from 'motion/react';
+import { AnimatedButton } from '../components/animate-ui/button';
+import { Button } from '../components/ui/button';
+import { SavingsSummary } from '../components/summary';
+import { createRate, loadOverview, loadProviders, saveBalances, updateAccount } from './api';
 import { Cards } from './Cards';
 import { SheetProvider, type SheetContextValue } from './context';
 import { Drawer } from './Drawer';
@@ -23,6 +21,7 @@ import type { EditField } from './editing';
 import { Grid } from './Grid';
 import {
   SHEET_COLUMNS,
+  filterAccounts,
   groupSheetRows,
   moveCell,
   rowBalance,
@@ -30,6 +29,7 @@ import {
   summariseBalances,
   visibleAccountIds,
   type GroupMode,
+  type AccountFilter,
   type SheetColumn,
 } from './model';
 
@@ -45,6 +45,9 @@ export function Sheet() {
   const [status, setStatus] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const narrow = useNarrow();
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<AccountFilter>('all');
+  const [cardView, setCardView] = useState(false);
 
   const providers = useQuery({
     queryKey: ['providers'],
@@ -55,7 +58,11 @@ export function Sheet() {
   const rows = overview.data?.accounts ?? [];
   const asOf = overview.data?.asOf ?? londonDate();
   const recordedOn = pickedDate ?? asOf;
-  const groups = useMemo(() => groupSheetRows(rows, groupMode), [rows, groupMode]);
+  const filteredRows = useMemo(
+    () => filterAccounts(rows, search, filter, asOf),
+    [rows, search, filter, asOf],
+  );
+  const groups = useMemo(() => groupSheetRows(filteredRows, groupMode), [filteredRows, groupMode]);
   const visibleIds = useMemo(() => visibleAccountIds(groups, collapsed), [groups, collapsed]);
   const rowById = useMemo(() => new Map(rows.map((row) => [row.account.id, row])), [rows]);
   const totals = useMemo(
@@ -73,12 +80,17 @@ export function Sheet() {
   const changeCount = Object.keys(drafts).length;
 
   const save = useMutation({
-    mutationFn: (items: { account_id: string; balance_pence: number; recorded_on: string }[]) =>
-      saveBalances(items),
+    mutationFn: (
+      items: {
+        account_id: string;
+        balance_pence: number;
+        recorded_on: string;
+      }[],
+    ) => saveBalances(items),
     onSuccess: async () => {
       setDrafts({});
       setEditing(null);
-      setStatus(null);
+      setStatus('Balances saved.');
       await queryClient.invalidateQueries({ queryKey: ['overview'] });
     },
     onError: (error: unknown) => {
@@ -105,7 +117,9 @@ export function Sheet() {
     if (!row) return false;
     if (raw.trim() === '') {
       setDrafts((current) => omitKey(current, accountId));
-      setEditing((current) => (current?.accountId === accountId && current.field === 'balance' ? null : current));
+      setEditing((current) =>
+        current?.accountId === accountId && current.field === 'balance' ? null : current,
+      );
       setStatus(null);
       return true;
     }
@@ -115,9 +129,13 @@ export function Sheet() {
       return false;
     }
     setDrafts((current) =>
-      pence === row.latestBalancePence ? omitKey(current, accountId) : { ...current, [accountId]: pence },
+      pence === row.latestBalancePence
+        ? omitKey(current, accountId)
+        : { ...current, [accountId]: pence },
     );
-    setEditing((current) => (current?.accountId === accountId && current.field === 'balance' ? null : current));
+    setEditing((current) =>
+      current?.accountId === accountId && current.field === 'balance' ? null : current,
+    );
     setStatus(null);
     return true;
   }
@@ -163,11 +181,19 @@ export function Sheet() {
       return;
     }
     if (field === 'aer') {
-      setEditing({ accountId, field, value: row.aerBps == null ? '' : (row.aerBps / 100).toFixed(2) });
+      setEditing({
+        accountId,
+        field,
+        value: row.aerBps == null ? '' : (row.aerBps / 100).toFixed(2),
+      });
       return;
     }
     const draft = drafts[accountId];
-    setEditing({ accountId, field, value: draft === undefined ? '' : (draft / 100).toFixed(2) });
+    setEditing({
+      accountId,
+      field,
+      value: draft === undefined ? '' : (draft / 100).toFixed(2),
+    });
   }
 
   function moveFrom(
@@ -189,7 +215,9 @@ export function Sheet() {
     const nextId = visibleIds[next.row];
     if (!nextId) return;
     setFocus((current) =>
-      current?.accountId === nextId && current.col === next.col ? current : { accountId: nextId, col: next.col },
+      current?.accountId === nextId && current.col === next.col
+        ? current
+        : { accountId: nextId, col: next.col },
     );
   }
 
@@ -207,7 +235,8 @@ export function Sheet() {
     if (event.key === 'Enter') {
       event.preventDefault();
       if (isEditing && field && editing) {
-        if (commitField(accountId, field, editing.value)) moveFrom(accountId, col, 'ArrowDown', false);
+        if (commitField(accountId, field, editing.value))
+          moveFrom(accountId, col, 'ArrowDown', false);
         return;
       }
       if (field) begin(accountId, field);
@@ -284,7 +313,8 @@ export function Sheet() {
     focusCell,
     visibleIds,
     onCellKeyDown,
-    onEditValue: (next) => setEditing((current) => (current ? { ...current, value: next } : current)),
+    onEditValue: (next) =>
+      setEditing((current) => (current ? { ...current, value: next } : current)),
     startEdit: (accountId, field, next) => {
       setEditing({ accountId, field, value: next });
       setStatus(null);
@@ -293,14 +323,75 @@ export function Sheet() {
     reorder,
   };
 
-  const nextSort =
-    rows.reduce((max, row) => Math.max(max, row.account.sortOrder), -1) + 1;
+  const nextSort = rows.reduce((max, row) => Math.max(max, row.account.sortOrder), -1) + 1;
 
   return (
-    <div className="sheet" data-testid="sheet">
+    <motion.div
+      className="sheet"
+      data-testid="sheet"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+    >
       <header className="sheet-toolbar">
-        <h1>Finance</h1>
-        <AppNav current="accounts" />
+        <div>
+          <p className="eyebrow">YOUR SAVINGS, IN ONE PLACE</p>
+          <h1>
+            Accounts<span className="heading-dot">.</span>
+          </h1>
+          <p className="page-description">
+            A clear view of every account. A little closer to your goals.
+          </p>
+        </div>
+        <AnimatedButton data-testid="add-account" onClick={() => setDrawerOpen(true)}>
+          <Plus size={16} />
+          Add account
+        </AnimatedButton>
+      </header>
+      <SavingsSummary rows={rows} drafts={drafts} />
+      <div className="account-tools">
+        <label className="search-field">
+          <Search size={17} />
+          <input
+            aria-label="Search accounts"
+            placeholder="Search accounts or providers…"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          {search && (
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Clear search"
+              onClick={() => setSearch('')}
+            >
+              <X size={15} />
+            </Button>
+          )}
+        </label>
+        <div className="filter-tabs" role="group" aria-label="Filter accounts">
+          {(
+            [
+              ['all', 'All accounts'],
+              ['isa', 'ISAs'],
+              ['regular', 'Regular savers'],
+              ['stale', 'Needs update'],
+            ] as const
+          ).map(([key, label]) => (
+            <Button
+              key={key}
+              variant="ghost"
+              aria-pressed={filter === key}
+              onClick={() => setFilter(key)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      </div>
+      <div className="table-toolbar">
+        <span className="hint">
+          {filteredRows.length} of {rows.length} accounts
+        </span>
         <div className="segmented" role="group" aria-label="Group accounts">
           <button
             type="button"
@@ -319,26 +410,77 @@ export function Sheet() {
             Type
           </button>
         </div>
-        <button type="button" data-testid="add-account" onClick={() => setDrawerOpen(true)}>
-          Add account
-        </button>
-      </header>
+        {!narrow && (
+          <div className="segmented" role="group" aria-label="Account view">
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Table view"
+              aria-pressed={!cardView}
+              onClick={() => setCardView(false)}
+            >
+              <Table2 size={17} />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Card view"
+              aria-pressed={cardView}
+              onClick={() => setCardView(true)}
+            >
+              <LayoutGrid size={17} />
+            </Button>
+          </div>
+        )}
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Refresh accounts"
+          disabled={overview.isFetching}
+          onClick={() => void overview.refetch()}
+        >
+          <RefreshCw size={16} className={overview.isFetching ? 'refreshing' : ''} />
+        </Button>
+      </div>
       {overview.isPending ? <p className="sheet-status">Loading accounts…</p> : null}
       {overview.isError ? (
         <p className="sheet-status">
           {overview.error instanceof Error ? overview.error.message : 'Could not load accounts'}
         </p>
       ) : null}
-      {overview.data ? (
-        <SheetProvider value={value}>{narrow ? <Cards /> : <Grid />}</SheetProvider>
+      {overview.data && filteredRows.length > 0 ? (
+        <SheetProvider value={value}>{narrow || cardView ? <Cards /> : <Grid />}</SheetProvider>
       ) : null}
+      {overview.data && filteredRows.length === 0 && (
+        <div className="empty-state">
+          <Wallet size={30} />
+          <h2>{rows.length === 0 ? 'Your savings story starts here' : 'No matching accounts'}</h2>
+          <p className="hint">
+            {rows.length === 0
+              ? 'Add your first account to start building the bigger picture.'
+              : 'Try another search or clear your filters.'}
+          </p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (rows.length === 0) setDrawerOpen(true);
+              else {
+                setSearch('');
+                setFilter('all');
+              }
+            }}
+          >
+            {rows.length === 0 ? 'Add an account' : 'Clear filters'}
+          </Button>
+        </div>
+      )}
       <footer className="totals">
         <span data-testid="footer-total">Total {money(totals.totalPence)}</span>
         <span data-testid="footer-isa">ISAs {money(totals.isaPence)}</span>
         <span data-testid="footer-regular">Regular savers {money(totals.regularPence)}</span>
         <span data-testid="footer-change">Change {signedMoney(totals.changePence)}</span>
       </footer>
-      <div className="savebar">
+      <div className={`savebar${changeCount > 0 ? ' has-changes' : ''}`}>
         <label>
           Balance date
           <input
@@ -377,12 +519,19 @@ export function Sheet() {
             );
           }}
         >
-          {save.isPending ? 'Saving…' : changeCount === 1 ? 'Save 1 change' : `Save ${changeCount} changes`}
+          {save.isPending
+            ? 'Saving…'
+            : changeCount === 1
+            ? 'Save 1 change'
+            : `Save ${changeCount} changes`}
         </button>
       </div>
       {drawerOpen ? (
         <Drawer
           providers={providers.data ?? []}
+          providersLoading={providers.isPending}
+          providersError={providers.isError}
+          onRetryProviders={() => { void providers.refetch(); }}
           asOf={asOf}
           sortOrder={nextSort}
           onClose={() => setDrawerOpen(false)}
@@ -392,7 +541,7 @@ export function Sheet() {
           }}
         />
       ) : null}
-    </div>
+    </motion.div>
   );
 }
 
@@ -433,7 +582,13 @@ function isStarter(column: SheetColumn, key: string): boolean {
 function arrowKey(
   key: string,
 ): 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'Tab' | null {
-  if (key === 'Tab' || key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight') {
+  if (
+    key === 'Tab' ||
+    key === 'ArrowUp' ||
+    key === 'ArrowDown' ||
+    key === 'ArrowLeft' ||
+    key === 'ArrowRight'
+  ) {
     return key;
   }
   return null;

@@ -1,4 +1,5 @@
 name = "finance"
+account_id = "e6d408ebc85e159e6e22ee963641d342"
 main = "src/index.ts"
 compatibility_date = "2026-09-30"
 compatibility_flags = ["nodejs_compat"]
@@ -18,7 +19,7 @@ not_found_handling = "single-page-application"
 run_worker_first = [ "/api/*" ]
 
 [vars]
-ALLOWED_EMAIL = ""
+ALLOWED_EMAIL = "humzab1711@hotmail.com"
 WEB_ORIGIN = "https://finance.humza.website"
 # Do not set OTP_TEST_HOOK here. The dev hook lives in .dev.vars and is ignored on https.
 
@@ -33,10 +34,10 @@ head_sampling_rate = 1
 enabled = true
 head_sampling_rate = 1
 
-# OTP request counters. Replace id after `wrangler kv namespace create finance-rate-limit`.
+# OTP request counters. Namespace title: finance-rate-limit.
 [[kv_namespaces]]
 binding = "RATE_LIMIT"
-id = "00000000000000000000000000000000"
+id = "bd57e3fd82f74cf3a3b163bfb7b3ad30"
 
 # Secrets stay out of this file. `npm run secrets:sync` deploys this Worker
 # with DATABASE_URL, RESEND_API_KEY, and BETTER_AUTH_SECRET from .env

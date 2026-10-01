@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
  */
 export function uploadWorkerSecrets(secrets: Record<string, string>): number {
   const rootDir = fileURLToPath(new URL('..', import.meta.url));
-  const wranglerJs = join(rootDir, 'apps', 'api', 'node_modules', 'wrangler', 'bin', 'wrangler.js');
+  const wranglerJs = resolveWrangler(rootDir);
   const apiDir = join(rootDir, 'apps', 'api');
   const secretsFile = join(tmpdir(), `finance-worker-secrets-${randomUUID()}.json`);
   try {
@@ -25,4 +25,15 @@ export function uploadWorkerSecrets(secrets: Record<string, string>): number {
   } finally {
     rmSync(secretsFile, { force: true });
   }
+}
+
+/** Wrangler is hoisted to the repo root when the API workspace does not nest it. */
+function resolveWrangler(rootDir: string): string {
+  const candidates = [
+    join(rootDir, 'node_modules', 'wrangler', 'bin', 'wrangler.js'),
+    join(rootDir, 'apps', 'api', 'node_modules', 'wrangler', 'bin', 'wrangler.js'),
+  ];
+  const found = candidates.find((path) => existsSync(path));
+  if (!found) throw new Error('wrangler is not installed. Run npm install.');
+  return found;
 }

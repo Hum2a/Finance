@@ -76,9 +76,22 @@ const history = {
 
 const allowance = {
   taxYear: '2026/27',
-  byType: { cash: 500_000, stocks_shares: 0, lifetime: 100_000, innovative_finance: 0 },
-  overall: { usedPence: 600_000, limitPence: 2_000_000, remainingPence: 1_400_000 },
-  lifetime: { usedPence: 100_000, limitPence: 400_000, remainingPence: 300_000 },
+  byType: {
+    cash: 500_000,
+    stocks_shares: 0,
+    lifetime: 100_000,
+    innovative_finance: 0,
+  },
+  overall: {
+    usedPence: 600_000,
+    limitPence: 2_000_000,
+    remainingPence: 1_400_000,
+  },
+  lifetime: {
+    usedPence: 100_000,
+    limitPence: 400_000,
+    remainingPence: 300_000,
+  },
   lifetimeSubscriptionRoomPence: 300_000,
 };
 
@@ -86,8 +99,12 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', async (route) => {
     const { pathname } = new URL(route.request().url());
     const json = (body: unknown) =>
-      route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
-    if (pathname === '/api/me') return json({ user: { id: 'user-1', email: 'owner@example.com' } });
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify(body),
+      });
+    if (pathname === '/api/me')
+      return json({ user: { id: 'user-1', email: 'owner@example.com' } });
     if (pathname === '/api/accounts/overview') return json(overview);
     if (pathname === '/api/balances/history') return json(history);
     if (pathname === '/api/isa/allowance') return json(allowance);
@@ -119,17 +136,57 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('dashboard shows savings, allowance, savers, maturity, and rates', async ({ page }, testInfo) => {
+test('dashboard fits both themes and captures its responsive design', async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/dashboard');
+  await expect(page.getByTestId('savings-chart')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    )
+  ).toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath('dashboard.png'),
+    fullPage: true,
+  });
+  await page.getByTestId('theme-toggle').click();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    )
+  ).toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath('dashboard-alternate-theme.png'),
+    fullPage: true,
+  });
+});
+
+test('dashboard shows savings, allowance, savers, maturity, and rates', async ({
+  page,
+}, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop', 'desktop dashboard');
   await page.goto('/dashboard');
   await expect(page.getByTestId('dashboard')).toBeVisible();
   await expect(page.getByTestId('savings-chart')).toBeVisible();
-  await expect(page.getByTestId('isa-remaining')).toHaveText('Remaining £14,000.00');
-  await expect(page.getByTestId('isa-days')).toHaveText('181 days until 5 April');
+  await expect(page.getByTestId('isa-remaining')).toHaveText(
+    'Remaining £14,000.00'
+  );
+  await expect(page.getByTestId('isa-days')).toHaveText(
+    '181 days until 5 April'
+  );
   await expect(page.getByTestId('saver-warning-nationwide-flex')).toBeVisible();
-  await expect(page.getByTestId('saver-nationwide-flex')).toContainText('Deposits');
-  await expect(page.getByTestId('maturity-list')).toContainText('One Year Bond');
-  await expect(page.getByTestId('maturity-list')).toContainText('Flex Regular Saver');
+  await expect(page.getByTestId('saver-nationwide-flex')).toContainText(
+    'Deposits'
+  );
+  await expect(page.getByTestId('maturity-list')).toContainText(
+    'One Year Bond'
+  );
+  await expect(page.getByTestId('maturity-list')).toContainText(
+    'Flex Regular Saver'
+  );
   await expect(page.getByTestId('rate-watch-bonus')).toContainText('Cash ISA');
   await expect(page.getByTestId('rate-watch-low')).toContainText('Saver');
   await page.getByTestId('chart-toggle-type').click();
@@ -146,7 +203,12 @@ test('dashboard cards stack on a phone', async ({ page }, testInfo) => {
   await expect(page.getByTestId('saver-warning-nationwide-flex')).toBeVisible();
 });
 
-function rate(accountId: string, aerBps: number, isBonus: boolean, bonusEndsOn: string | null) {
+function rate(
+  accountId: string,
+  aerBps: number,
+  isBonus: boolean,
+  bonusEndsOn: string | null
+) {
   return {
     id: `rate-${accountId}`,
     userId: 'user-1',
@@ -183,7 +245,7 @@ function row(input: {
       name: input.name,
       type: input.type,
       isIsa,
-      isaType: isIsa ? (input.isaType ?? 'cash') : null,
+      isaType: isIsa ? input.isaType ?? 'cash' : null,
       isFlexibleIsa: false,
       openedOn: input.openedOn ?? '2024-01-01',
       maturesOn: input.maturesOn ?? null,

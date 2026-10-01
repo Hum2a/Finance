@@ -53,16 +53,24 @@ test.beforeEach(async ({ page }) => {
     if (pathname === '/api/me') {
       await route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify({ user: { id: 'user-1', email: 'owner@example.com' } }),
+        body: JSON.stringify({
+          user: { id: 'user-1', email: 'owner@example.com' },
+        }),
       });
       return;
     }
     if (pathname === '/api/accounts/overview') {
-      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(overview) });
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify(overview),
+      });
       return;
     }
     if (pathname === '/api/providers') {
-      await route.fulfill({ contentType: 'application/json', body: JSON.stringify([]) });
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify([]),
+      });
       return;
     }
     await route.fulfill({
@@ -141,6 +149,100 @@ async function openSheet(page: Page) {
   await expect(page.getByTestId('sheet')).toBeVisible();
 }
 
+test('search and filters find accounts while keeping portfolio totals', async ({ page }) => {
+  await openSheet(page);
+  await page.getByLabel('Search accounts', { exact: true }).fill('trading');
+  await expect(page.getByText('1 of 3 accounts')).toBeVisible();
+  await expect(page.getByTestId('footer-total')).toHaveText('Total £1,750.00');
+  await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+  await page.getByRole('button', { name: 'ISAs', exact: true }).click();
+  await expect(page.getByText('1 of 3 accounts')).toBeVisible();
+  await page.getByRole('button', { name: 'Needs update', exact: true }).click();
+  await expect(page.getByTestId('stale-chase-saver')).toBeVisible();
+  await page.getByLabel('Search accounts', { exact: true }).fill('nothing matches');
+  await expect(page.getByText('No matching accounts')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(page.getByText('3 of 3 accounts')).toBeVisible();
+});
+
+test('theme persists and quick jump supports keyboard navigation', async ({ page }) => {
+  await openSheet(page);
+  const theme = await page.locator('html').getAttribute('data-theme');
+  await page.getByTestId('theme-toggle').click();
+  const nextTheme = theme === 'light' ? 'dark' : 'light';
+  await expect(page.locator('html')).toHaveAttribute('data-theme', nextTheme);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', nextTheme);
+  await page.keyboard.press('Control+k');
+  await expect(page.getByTestId('quick-jump')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Search commands' }).fill('accounts');
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click();
+  await expect(page.getByTestId('quick-jump')).toHaveCount(0);
+  await expect(page.getByTestId('nav-accounts')).toHaveAttribute('aria-current', 'page');
+});
+
+test('desktop can switch to cards and drawer traps focus and closes with escape', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'desktop view switch');
+  await openSheet(page);
+  await page.getByRole('button', { name: 'Card view', exact: true }).click();
+  await expect(page.getByTestId('account-cards')).toBeVisible();
+  await page.getByRole('button', { name: 'Table view', exact: true }).click();
+  await expect(page.getByTestId('account-grid')).toBeVisible();
+  await page.getByTestId('add-account').click();
+  await expect(page.getByTestId('account-drawer')).toBeVisible();
+  await page.keyboard.press('Shift+Tab');
+  await expect(
+    page.getByTestId('account-drawer').getByRole('button', { name: 'Add account', exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('account-drawer')).toHaveCount(0);
+  await expect(page.getByTestId('add-account')).toBeFocused();
+});
+
+test('reduced motion retains complete money values and mobile layout fits', async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openSheet(page);
+  await expect(page.getByLabel('Savings summary').locator('[aria-label="£1,750.00"]')).toHaveText(
+    '£1,750.00',
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page.getByTestId('sheet')).toHaveCSS('opacity', '1');
+  await page.screenshot({
+    path: testInfo.outputPath('accounts.png'),
+    fullPage: true,
+  });
+});
+
+test('sign out clears the workspace and returns to sign in', async ({ page }) => {
+  await page.route('**/api/auth/sign-out', (route) =>
+    route.fulfill({ contentType: 'application/json', body: '{}' }),
+  );
+  await openSheet(page);
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByTestId('login-email')).toBeVisible();
+  await expect(page.getByTestId('sheet')).toHaveCount(0);
+});
+
+test('changing to reduced motion immediately shows exact totals', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openSheet(page);
+  await expect(
+    page.getByLabel('Savings summary').locator('[aria-label="£1,750.00"]'),
+  ).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.getByLabel('Savings summary').locator('[aria-label="£1,750.00"]')).toHaveText(
+    '£1,750.00',
+    { timeout: 500 },
+  );
+});
+
 function row(input: {
   id: string;
   providerId: string;
@@ -167,7 +269,7 @@ function row(input: {
       name: input.name,
       type: input.type,
       isIsa,
-      isaType: isIsa ? (input.isaType ?? 'cash') : null,
+      isaType: isIsa ? input.isaType ?? 'cash' : null,
       isFlexibleIsa: false,
       openedOn: '2024-01-01',
       maturesOn: null,

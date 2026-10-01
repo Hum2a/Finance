@@ -1,10 +1,15 @@
 import { LOGIN_MESSAGE, RATE_LIMIT_MESSAGE } from '@finance/shared';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Leaf, LockKeyhole, ArrowRight } from 'lucide-react';
+import { motion, MotionConfig } from 'motion/react';
+import { AnimatedButton } from './components/animate-ui/button';
+import { useReducedMotion } from './hooks/use-reduced-motion';
 
 type Step = 'email' | 'code';
 
 export function LoginPage() {
+  const reduced = useReducedMotion();
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
@@ -65,44 +70,95 @@ export function LoginPage() {
   }
 
   return (
-    <main className="login">
-      <h1>Finance</h1>
-      {step === 'email' ? (
-        <form onSubmit={requestCode}>
-          <label htmlFor="email">Email</label>
-          <input
-            id="email"
-            data-testid="login-email"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-          />
-          <button type="submit" data-testid="login-submit" disabled={pending}>
-            Email me a code
-          </button>
-        </form>
-      ) : (
-        <form onSubmit={submitCode}>
-          <p data-testid="login-check-email">Check your email for a link.</p>
-          <label htmlFor="code">Code</label>
-          <input
-            id="code"
-            data-testid="login-code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6}"
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            required
-          />
-          <button type="submit" data-testid="login-code-submit" disabled={pending}>
-            Sign in
-          </button>
-        </form>
-      )}
-      {message ? <p data-testid="login-message">{message}</p> : null}
-    </main>
+    <MotionConfig
+      reducedMotion={reduced ? 'always' : 'user'}
+      transition={{ duration: reduced ? 0 : 0.2 }}
+    >
+      <main className="login-page">
+        <section className="login-story">
+          <div className="brand">
+            <span className="brand-icon">
+              <Leaf size={23} />
+            </span>
+            Finance
+          </div>
+          <div>
+            <p className="eyebrow">A LITTLE MORE CLARITY</p>
+            <h1>
+              Good things
+              <br /> take a little
+              <br /> <em>growing.</em>
+            </h1>
+            <p>
+              All your savings. One thoughtful space.
+              <br />A clearer picture of what comes next.
+            </p>
+          </div>
+          <span className="login-story-footer">Made for your everyday peace of mind.</span>
+          <div className="login-orbit orbit-one" aria-hidden="true" />
+          <div className="login-orbit orbit-two" aria-hidden="true" />
+        </section>
+        <motion.section className="login" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+          <span className="login-lock">
+            <LockKeyhole size={24} />
+          </span>
+          <p className="eyebrow">YOUR PERSONAL WORKSPACE</p>
+          <h1>
+            Welcome back<span className="heading-dot">.</span>
+          </h1>
+          <p className="page-description">
+            {step === 'email'
+              ? 'A fresh perspective on your savings is a sign-in away.'
+              : 'Enter your code to pick up where you left off.'}
+          </p>
+          {step === 'email' ? (
+            <form onSubmit={requestCode}>
+              <label htmlFor="email">Email</label>
+              <input
+                id="email"
+                data-testid="login-email"
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+              />
+              <AnimatedButton type="submit" data-testid="login-submit" disabled={pending}>
+                {pending ? 'Sending…' : 'Email me a code'}
+                <ArrowRight size={16} />
+              </AnimatedButton>
+            </form>
+          ) : (
+            <form onSubmit={submitCode}>
+              <p data-testid="login-check-email">Check your email for a link.</p>
+              <label htmlFor="code">Code</label>
+              <input
+                id="code"
+                data-testid="login-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                required
+              />
+              <AnimatedButton type="submit" data-testid="login-code-submit" disabled={pending}>
+                {pending ? 'Signing in…' : 'Sign in'}
+                <ArrowRight size={16} />
+              </AnimatedButton>
+            </form>
+          )}
+          {message ? (
+            <p role="status" data-testid="login-message">
+              {message}
+            </p>
+          ) : null}
+          <p className="login-security">
+            <LockKeyhole size={13} />
+            Passwordless sign-in. Just for you.
+          </p>
+        </motion.section>
+      </main>
+    </MotionConfig>
   );
 }

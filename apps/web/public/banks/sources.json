@@ -1,0 +1,176 @@
+[
+  {
+    "bank": "Aldermore",
+    "file": "aldermore.png",
+    "website": "https://www.aldermore.co.uk/",
+    "source": "https://www.aldermore.co.uk/assets/images/ico/favicon-192x192.png"
+  },
+  {
+    "bank": "Atom Bank",
+    "file": "atom.ico",
+    "website": "https://www.atombank.co.uk/",
+    "source": "https://www.atombank.co.uk/favicon.ico"
+  },
+  {
+    "bank": "Barclays",
+    "file": "barclays.png",
+    "website": "https://www.barclays.co.uk/",
+    "source": "https://www.barclays.co.uk/content/dam/icons/favicons/barclays/apple-touch-icon-180x180.png"
+  },
+  {
+    "bank": "Chase",
+    "file": "chase.png",
+    "website": "https://www.chase.co.uk/",
+    "source": "https://www.chase.co.uk/gb/en/apple-icon.png?96b93b8910318692"
+  },
+  {
+    "bank": "Chip",
+    "file": "chip.png",
+    "website": "https://www.getchip.uk/",
+    "source": "https://cdn.prod.website-files.com/5d65390243727621f8413d93/6aaa75dc2aaa9c0a0301150a_new_logo_favicon.png"
+  },
+  {
+    "bank": "Coventry Building Society",
+    "file": "coventry.png",
+    "website": "https://www.coventrybuildingsociety.co.uk/",
+    "source": "https://www.coventrybuildingsociety.co.uk/etc/clientlibs/cbs-consumer/favicon.ico"
+  },
+  {
+    "bank": "first direct",
+    "file": "first-direct.png",
+    "website": "https://www.firstdirect.com/",
+    "source": "https://www.firstdirect.com/etc.clientlibs/hsbc/fsdt/clientlibs/clientlib-site/resources/favicons/apple-touch-icon.png"
+  },
+  {
+    "bank": "Halifax",
+    "file": "halifax.ico",
+    "website": "https://www.halifax.co.uk/",
+    "source": "https://www.halifax.co.uk/etc/designs/halifax-v2/favicon.ico"
+  },
+  {
+    "bank": "HSBC",
+    "file": "hsbc.png",
+    "website": "https://www.hsbc.co.uk/",
+    "source": "https://www.hsbc.co.uk/etc.clientlibs/dpws/clientlibs-public/clientlib-site/resources/favicons/apple-touch-icon.png"
+  },
+  {
+    "bank": "Leeds Building Society",
+    "file": "leeds.ico",
+    "website": "https://www.leedsbuildingsociety.co.uk/",
+    "source": "https://www.leedsbuildingsociety.co.uk/_resources/img/favicon.ico"
+  },
+  {
+    "bank": "Lloyds Bank",
+    "file": "lloyds.ico",
+    "website": "https://www.lloydsbank.com/",
+    "source": "https://www.lloydsbank.com/etc/designs/lloyds-v2/favicon.ico"
+  },
+  {
+    "bank": "Moneybox",
+    "file": "moneybox.png",
+    "website": "https://www.moneyboxapp.com/",
+    "source": "https://www.moneyboxapp.com/images/favicons/apple-touch-icon-152x152.png"
+  },
+  {
+    "bank": "Monzo",
+    "file": "monzo.svg",
+    "website": "https://monzo.com/",
+    "source": "https://static-assets.monzo.com/monzo-com/338974f701fec07c27de7af37329313f40c74e3b/_next/static/media/favicon.4c6ebc6f.svg"
+  },
+  {
+    "bank": "Nationwide",
+    "file": "nationwide.png",
+    "website": "https://www.nationwide.co.uk/",
+    "source": "https://www.nationwide.co.uk/_next/static/images/apple-touch-icon-152x152-4252f8a5a352803fb56a9346b7763060.png"
+  },
+  {
+    "bank": "NatWest",
+    "file": "natwest.png",
+    "website": "https://www.natwest.com/",
+    "source": "https://www.natwest.com/content/dam/championlogos/nw-champ-smartbanner.png"
+  },
+  {
+    "bank": "NS&I",
+    "file": "nsandi.png",
+    "website": "https://www.nsandi.com/",
+    "source": "https://www.nsandi.com/files/asset/image/opengraph/apple-icon-180.png"
+  },
+  {
+    "bank": "Plum",
+    "file": "plum.png",
+    "website": "https://withplum.com/",
+    "source": "https://withplum.com/favicon-dark/favicon-96x96.png"
+  },
+  {
+    "bank": "Royal Bank of Scotland",
+    "file": "rbs.png",
+    "website": "https://www.rbs.co.uk/",
+    "source": "https://www.rbs.co.uk/content/dam/championlogos/rbs-ub-champ-smartbanner.png"
+  },
+  {
+    "bank": "Santander",
+    "file": "santander.ico",
+    "website": "https://www.santander.co.uk/",
+    "source": "https://www.santander.co.uk/favicon.ico"
+  },
+  {
+    "bank": "Shawbrook",
+    "file": "shawbrook.png",
+    "website": "https://www.shawbrook.co.uk/",
+    "source": "https://www.shawbrook.co.uk/apple-touch-icon.png"
+  },
+  {
+    "bank": "Skipton Building Society",
+    "file": "skipton.png",
+    "website": "https://www.skipton.co.uk/",
+    "source": "https://www.skipton.co.uk/etc.clientlibs/sbs-sites/clientlibs/clientlib-site/resources/apple-touch-icon-180x180.png"
+  },
+  {
+    "bank": "Starling Bank",
+    "file": "starling.ico",
+    "website": "https://www.starlingbank.com/",
+    "source": "https://www.starlingbank.com/favicon.ico"
+  },
+  {
+    "bank": "Tandem",
+    "file": "tandem.png",
+    "website": "https://www.tandem.co.uk/",
+    "source": "https://cdn.prod.website-files.com/62a364a1705cce548303c9aa/64ca267bd717007c658f0f78_Tandem_Webclip.png"
+  },
+  {
+    "bank": "TSB",
+    "file": "tsb.ico",
+    "website": "https://www.tsb.co.uk/",
+    "source": "https://www.tsb.co.uk/etc.clientlibs/tsb-public/clientlibs/clientlib-site/resources/apple-touch-icon-180x180.png"
+  },
+  {
+    "bank": "Virgin Money",
+    "file": "virgin-money.ico",
+    "website": "https://uk.virginmoney.com/",
+    "source": "https://uk.virginmoney.com/assets/favicons/vm/favicon.ico"
+  },
+  {
+    "bank": "Yorkshire Building Society",
+    "file": "yorkshire.ico",
+    "website": "https://www.ybs.co.uk/",
+    "source": "https://www.ybs.co.uk/o/ybs-theme/images/favicon.ico"
+  },
+  {
+    "bank": "Zopa",
+    "file": "zopa.png",
+    "website": "https://www.zopa.com/",
+    "source": "https://www.datocms-assets.com/23873/1770736571-favicon.svg?w=180&fm=png"
+  },
+  {
+    "bank": "Trading 212",
+    "source": "https://www.trading212.com/favicon.png",
+    "website": "https://www.trading212.com/",
+    "file": "trading-212.png"
+  },
+  {
+    "bank": "OakNorth",
+    "source": "https://oaknorth.co.uk/wp-content/uploads/2025/11/ON-Logo-Site-icon-transparent-2-300x300.png",
+    "website": "https://oaknorth.co.uk/",
+    "file": "oaknorth.png"
+  }
+]

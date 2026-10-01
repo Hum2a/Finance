@@ -19,7 +19,11 @@ import {
   type OverviewResponse,
 } from '@finance/shared';
 import { useState } from 'react';
-import { AppNav } from '../Nav';
+import { motion } from 'motion/react';
+import { Link } from 'react-router-dom';
+import { ArrowUpRight, RefreshCw } from 'lucide-react';
+import { Button } from '../components/ui/button';
+import { SavingsSummary } from '../components/summary';
 import { loadOverview, request } from '../sheet/api';
 import { TYPE_LABELS } from '../sheet/model';
 import { SavingsChart, type ChartSeries } from './Chart';
@@ -67,9 +71,15 @@ export function Dashboard() {
     enabled: range != null,
     queryFn: () => loadHistory(range?.from ?? '', range?.to ?? ''),
   });
-  const allowance = useQuery({ queryKey: ['isa-allowance'], queryFn: loadAllowance });
+  const allowance = useQuery({
+    queryKey: ['isa-allowance'],
+    queryFn: loadAllowance,
+  });
   const rates = useQuery({ queryKey: ['rates'], queryFn: loadRates });
-  const contributions = useQuery({ queryKey: ['contributions'], queryFn: loadContributions });
+  const contributions = useQuery({
+    queryKey: ['contributions'],
+    queryFn: loadContributions,
+  });
 
   const accounts = overview.data?.accounts ?? [];
   const providerSlices = allocateBalances(
@@ -78,7 +88,7 @@ export function Dashboard() {
       label: row.provider.name,
       colour: row.provider.colour,
       balancePence: row.latestBalancePence,
-    })),
+    }))
   );
   const typeSlices = allocateBalances(
     accounts.map((row) => ({
@@ -86,7 +96,7 @@ export function Dashboard() {
       label: TYPE_LABELS[row.account.type],
       colour: TYPE_COLOURS[row.account.type],
       balancePence: row.latestBalancePence,
-    })),
+    }))
   );
   const maturing = asOf
     ? maturingAccounts(
@@ -97,7 +107,7 @@ export function Dashboard() {
           type: row.account.type,
           maturesOn: row.account.maturesOn,
         })),
-        asOf,
+        asOf
       )
     : [];
   const watchAccounts = accounts.map((row) => ({
@@ -120,17 +130,54 @@ export function Dashboard() {
   const series = chartSeries(history.data, splitTypes);
 
   return (
-    <div className="sheet dashboard" data-testid="dashboard">
+    <motion.div
+      className="sheet dashboard"
+      data-testid="dashboard"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+    >
       <header className="sheet-toolbar">
-        <h1>Finance</h1>
-        <AppNav current="dashboard" />
+        <div>
+          <p className="eyebrow">THE BIGGER PICTURE</p>
+          <h1>
+            Your savings, at a glance<span className="heading-dot">.</span>
+          </h1>
+          <p className="page-description">
+            Make space for what matters. See how your money is growing.
+          </p>
+        </div>
+        <Button variant="outline" asChild>
+          <Link to="/">
+            Update balances <ArrowUpRight size={16} />
+          </Link>
+        </Button>
       </header>
+      <SavingsSummary rows={accounts} />
       <div className="dashboard-body">
-        {overview.isPending ? <p className="sheet-status">Loading dashboard…</p> : null}
-        {overview.isError ? <p className="sheet-status">Could not load accounts.</p> : null}
+        {overview.isPending ? (
+          <p className="sheet-status">Loading dashboard…</p>
+        ) : null}
+        {overview.isError ? (
+          <p className="sheet-status">Could not load accounts.</p>
+        ) : null}
         <section className="panel" aria-labelledby="savings-heading">
           <header className="panel-head">
             <h2 id="savings-heading">Net savings</h2>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Refresh dashboard"
+              disabled={overview.isFetching || history.isFetching}
+              onClick={() => {
+                void overview.refetch();
+                void history.refetch();
+                void allowance.refetch();
+                void rates.refetch();
+                void contributions.refetch();
+              }}
+            >
+              <RefreshCw size={16} />
+            </Button>
             <div className="segmented" role="group" aria-label="History range">
               {SPANS.map((item) => (
                 <button
@@ -152,17 +199,39 @@ export function Dashboard() {
               By type
             </button>
           </header>
-          {history.isError ? <p className="hint">Could not load balance history.</p> : null}
+          {history.isError ? (
+            <p className="hint">Could not load balance history.</p>
+          ) : null}
+          {history.isPending ? (
+            <div
+              className="chart-skeleton"
+              aria-label="Loading savings history"
+            />
+          ) : null}
           {history.data ? <SavingsChart series={series} /> : null}
         </section>
         <div className="dash-cards">
-          <Allocation title="By provider" slices={providerSlices} testId="allocation-provider" />
-          <Allocation title="By type" slices={typeSlices} testId="allocation-type" />
-          <section className="panel" aria-labelledby="isa-heading" data-testid="isa-card">
-            <h2 id="isa-heading">ISA allowance {allowance.data ? allowance.data.taxYear : ''}</h2>
+          <Allocation
+            title="By provider"
+            slices={providerSlices}
+            testId="allocation-provider"
+          />
+          <Allocation
+            title="By type"
+            slices={typeSlices}
+            testId="allocation-type"
+          />
+          <section
+            className="panel"
+            aria-labelledby="isa-heading"
+            data-testid="isa-card"
+          >
+            <h2 id="isa-heading">
+              ISA allowance {allowance.data ? allowance.data.taxYear : ''}
+            </h2>
             {allowance.data && asOf ? (
               <>
-                <p data-testid="isa-remaining">
+                <p className="isa-remaining" data-testid="isa-remaining">
                   Remaining {formatPence(allowance.data.overall.remainingPence)}
                 </p>
                 <p className="hint" data-testid="isa-days">
@@ -171,12 +240,18 @@ export function Dashboard() {
                 {ISA_TYPES.map((type) => (
                   <div key={type} className="meter">
                     <span>
-                      {ISA_LABELS[type]} <strong>{formatPence(allowance.data.byType[type])}</strong>
+                      {ISA_LABELS[type]}{' '}
+                      <strong>
+                        {formatPence(allowance.data.byType[type])}
+                      </strong>
                     </span>
                     <div className="bar">
                       <span
                         style={{
-                          width: barWidth(allowance.data.byType[type], allowance.data.overall.limitPence),
+                          width: barWidth(
+                            allowance.data.byType[type],
+                            allowance.data.overall.limitPence
+                          ),
                           background: ISA_COLOURS[type],
                         }}
                       />
@@ -184,16 +259,29 @@ export function Dashboard() {
                   </div>
                 ))}
                 <p className="hint">
-                  Lifetime limit left {formatPence(allowance.data.lifetime.remainingPence)}
+                  Lifetime limit left{' '}
+                  {formatPence(allowance.data.lifetime.remainingPence)}
                 </p>
               </>
             ) : (
-              <p className="hint">{allowance.isError ? 'Could not load the allowance.' : 'Loading…'}</p>
+              <p className="hint">
+                {allowance.isError
+                  ? 'Could not load the allowance.'
+                  : 'Loading…'}
+              </p>
             )}
           </section>
-          <section className="panel" aria-labelledby="savers-heading" data-testid="regular-savers">
+          <section
+            className="panel"
+            aria-labelledby="savers-heading"
+            data-testid="regular-savers"
+          >
             <h2 id="savers-heading">Regular savers</h2>
-            <SaverList overview={overview.data} contributions={contributions.data} rates={rates.data} />
+            <SaverList
+              overview={overview.data}
+              contributions={contributions.data}
+              rates={rates.data}
+            />
           </section>
           <section className="panel" aria-labelledby="maturity-heading">
             <h2 id="maturity-heading">Maturing in 90 days</h2>
@@ -205,7 +293,8 @@ export function Dashboard() {
                   <li key={row.id}>
                     <strong>{row.name}</strong>
                     <span className="hint">
-                      {row.providerName} · {TYPE_LABELS[row.type]} · {row.maturesOn} ·{' '}
+                      {row.providerName} · {TYPE_LABELS[row.type]} ·{' '}
+                      {row.maturesOn} ·{' '}
                       {row.daysLeft === 0 ? 'today' : `${row.daysLeft}d`}
                     </span>
                   </li>
@@ -213,7 +302,11 @@ export function Dashboard() {
               </ul>
             )}
           </section>
-          <section className="panel" aria-labelledby="rates-heading" data-testid="rate-watch">
+          <section
+            className="panel"
+            aria-labelledby="rates-heading"
+            data-testid="rate-watch"
+          >
             <h2 id="rates-heading">Rate watch</h2>
             <h3>Bonus ending</h3>
             {bonuses.length === 0 ? (
@@ -240,7 +333,8 @@ export function Dashboard() {
                   <li key={row.id}>
                     <strong>{row.name}</strong>
                     <span className="hint">
-                      {row.providerName} · {formatBps(row.aerBps)} · {formatPence(row.balancePence)}
+                      {row.providerName} · {formatBps(row.aerBps)} ·{' '}
+                      {formatPence(row.balancePence)}
                     </span>
                   </li>
                 ))}
@@ -249,7 +343,7 @@ export function Dashboard() {
           </section>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -273,7 +367,9 @@ function Allocation({
           {slices.map((slice) => (
             <li key={slice.key}>
               <span>
-                {slice.colour ? <i className="swatch" style={{ background: slice.colour }} /> : null}
+                {slice.colour ? (
+                  <i className="swatch" style={{ background: slice.colour }} />
+                ) : null}
                 {slice.label}
                 <strong>{formatPence(slice.balancePence)}</strong>
               </span>
@@ -299,13 +395,23 @@ function SaverList({
   rates,
 }: {
   overview: OverviewResponse | undefined;
-  contributions: { accountId: string; contributedOn: string; amountPence: number }[] | undefined;
+  contributions:
+    | { accountId: string; contributedOn: string; amountPence: number }[]
+    | undefined;
   rates:
-    | { accountId: string; aerBps: number; effectiveFrom: string; isBonus: boolean; bonusEndsOn: string | null }[]
+    | {
+        accountId: string;
+        aerBps: number;
+        effectiveFrom: string;
+        isBonus: boolean;
+        bonusEndsOn: string | null;
+      }[]
     | undefined;
 }) {
   if (!overview) return <p className="hint">Loading…</p>;
-  const savers = overview.accounts.filter((row) => row.account.type === 'regular_saver');
+  const savers = overview.accounts.filter(
+    (row) => row.account.type === 'regular_saver'
+  );
   if (savers.length === 0) return <p className="hint">No regular savers.</p>;
   if (!contributions || !rates) return <p className="hint">Loading…</p>;
   return (
@@ -319,7 +425,10 @@ function SaverList({
           monthlyLimitPence: row.account.monthlyLimitPence,
           deposits: contributions
             .filter((item) => item.accountId === row.account.id)
-            .map((item) => ({ contributedOn: item.contributedOn, amountPence: item.amountPence })),
+            .map((item) => ({
+              contributedOn: item.contributedOn,
+              amountPence: item.amountPence,
+            })),
           rates: rates
             .filter((item) => item.accountId === row.account.id)
             .map((item) => ({
@@ -340,9 +449,14 @@ function SaverList({
             <span>
               Deposits {summary.depositsMade} of {summary.depositsExpected}
             </span>
-            <span>Interest at maturity {formatPence(summary.projectedInterestPence)}</span>
+            <span>
+              Interest at maturity {formatPence(summary.projectedInterestPence)}
+            </span>
             {summary.depositLate ? (
-              <span className="warn" data-testid={`saver-warning-${row.account.id}`}>
+              <span
+                className="warn"
+                data-testid={`saver-warning-${row.account.id}`}
+              >
                 This month's deposit is not logged
               </span>
             ) : null}
@@ -354,14 +468,25 @@ function SaverList({
 }
 
 function chartSeries(
-  history: { total: ChartSeries['points']; byType: Partial<Record<AccountType, ChartSeries['points']>> } | undefined,
-  splitTypes: boolean,
+  history:
+    | {
+        total: ChartSeries['points'];
+        byType: Partial<Record<AccountType, ChartSeries['points']>>;
+      }
+    | undefined,
+  splitTypes: boolean
 ): ChartSeries[] {
   if (!history) return [];
-  const total: ChartSeries = { id: 'total', label: 'Total', colour: '#fafaf9', points: history.total };
+  const total: ChartSeries = {
+    id: 'total',
+    label: 'Total',
+    colour: 'var(--primary)',
+    points: history.total,
+  };
   if (!splitTypes) return [total];
   const types = Object.entries(history.byType).flatMap(([type, points]) => {
-    if (!points || !points.some((point) => point.balancePence != null)) return [];
+    if (!points || !points.some((point) => point.balancePence != null))
+      return [];
     const accountType = type as AccountType;
     return [
       {
@@ -377,19 +502,27 @@ function chartSeries(
 
 function loadHistory(from: string, to: string) {
   const params = new URLSearchParams({ from, to });
-  return request(`/api/balances/history?${params}`).then((body) => balanceHistoryResponseSchema.parse(body));
+  return request(`/api/balances/history?${params}`).then((body) =>
+    balanceHistoryResponseSchema.parse(body)
+  );
 }
 
 function loadAllowance() {
-  return request('/api/isa/allowance').then((body) => isaAllowanceResponseSchema.parse(body));
+  return request('/api/isa/allowance').then((body) =>
+    isaAllowanceResponseSchema.parse(body)
+  );
 }
 
 function loadRates() {
-  return request('/api/rates').then((body) => rateHistorySchema.array().parse(body));
+  return request('/api/rates').then((body) =>
+    rateHistorySchema.array().parse(body)
+  );
 }
 
 function loadContributions() {
-  return request('/api/contributions').then((body) => contributionSchema.array().parse(body));
+  return request('/api/contributions').then((body) =>
+    contributionSchema.array().parse(body)
+  );
 }
 
 function barWidth(used: number, limit: number): string {

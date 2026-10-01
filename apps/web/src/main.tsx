@@ -1,15 +1,27 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { StrictMode } from 'react';
+import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { App } from './App';
+import '@fontsource/manrope/latin-400.css';
+import '@fontsource/manrope/latin-500.css';
+import '@fontsource/manrope/latin-600.css';
+import '@fontsource/manrope/latin-700.css';
 import './app.css';
-import { AuditPage } from './audit/AuditPage';
-import { Dashboard } from './dashboard/Dashboard';
 import { LoginPage } from './LoginPage';
 import { RequireAuth } from './RequireAuth';
 
 const queryClient = new QueryClient();
+const App = lazy(() =>
+  import('./App').then((module) => ({ default: module.App }))
+);
+const Dashboard = lazy(() =>
+  import('./dashboard/Dashboard').then((module) => ({
+    default: module.Dashboard,
+  }))
+);
+const AuditPage = lazy(() =>
+  import('./audit/AuditPage').then((module) => ({ default: module.AuditPage }))
+);
 
 const root = document.getElementById('root');
 if (!root) {
@@ -19,35 +31,43 @@ if (!root) {
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-    <BrowserRouter>
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route
-          path="/"
-          element={
-            <RequireAuth>
-              <App />
-            </RequireAuth>
+      <BrowserRouter>
+        <Suspense
+          fallback={
+            <main className="route-loading" role="status">
+              Opening your workspace…
+            </main>
           }
-        />
-        <Route
-          path="/dashboard"
-          element={
-            <RequireAuth>
-              <Dashboard />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/audit"
-          element={
-            <RequireAuth>
-              <AuditPage />
-            </RequireAuth>
-          }
-        />
-      </Routes>
-    </BrowserRouter>
+        >
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route
+              path="/"
+              element={
+                <RequireAuth>
+                  <App />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/dashboard"
+              element={
+                <RequireAuth>
+                  <Dashboard />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/audit"
+              element={
+                <RequireAuth>
+                  <AuditPage />
+                </RequireAuth>
+              }
+            />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
     </QueryClientProvider>
-  </StrictMode>,
+  </StrictMode>
 );
