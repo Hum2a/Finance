@@ -7,11 +7,34 @@ import { useReducedMotion } from '../../hooks/use-reduced-motion';
 export const Popover = PopoverPrimitive.Root;
 export const PopoverTrigger = PopoverPrimitive.Trigger;
 
-export function PopoverContent({ children, className, onOpenAutoFocus }: {
-  children: ReactNode; className?: string; onOpenAutoFocus?: ComponentProps<typeof PopoverPrimitive.Content>['onOpenAutoFocus'];
+export function PopoverContent({
+  children,
+  className,
+  onOpenAutoFocus,
+}: {
+  children: ReactNode;
+  className?: string;
+  onOpenAutoFocus?: ComponentProps<typeof PopoverPrimitive.Content>['onOpenAutoFocus'];
 }) {
   const reduced = useReducedMotion();
-  return <PopoverPrimitive.Portal><PopoverPrimitive.Content asChild align="start" sideOffset={8} collisionPadding={12} {...(onOpenAutoFocus ? { onOpenAutoFocus } : {})}>
-    <motion.div className={className} initial={reduced ? false : { opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.16 }}>{children}</motion.div>
-  </PopoverPrimitive.Content></PopoverPrimitive.Portal>;
+  return (
+    <PopoverPrimitive.Portal>
+      <PopoverPrimitive.Content
+        asChild
+        align="start"
+        sideOffset={8}
+        collisionPadding={12}
+        {...(onOpenAutoFocus ? { onOpenAutoFocus } : {})}
+      >
+        <motion.div
+          className={className}
+          initial={reduced ? false : { opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: reduced ? 0 : 0.16 }}
+        >
+          {children}
+        </motion.div>
+      </PopoverPrimitive.Content>
+    </PopoverPrimitive.Portal>
+  );
 }

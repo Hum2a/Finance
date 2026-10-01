@@ -28,7 +28,7 @@ test.describe('signed-in savings flow', () => {
     await page.getByTestId('add-account').click();
     const drawer = page.getByTestId('account-drawer');
     await drawer.getByTestId('bank-picker').click();
-    await page.getByRole('option', { name: 'Add another provider', exact: true }).click();
+    await page.getByRole('button', { name: 'Add another provider', exact: true }).click();
     await drawer.getByLabel('Provider name').fill('E2E Bank');
     await drawer.getByLabel('Account', { exact: true }).fill(accountName);
     await drawer.getByRole('button', { name: 'Add account' }).click();

@@ -16,7 +16,10 @@ import {
   type Row,
 } from '@tanstack/react-table';
 import { formatBps, formatPence, isBalanceStale, type AccountOverviewRow } from '@finance/shared';
+import { Pencil } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { BankLogo } from '../components/bank-logo';
+import { Button } from '../components/ui/button';
 import { useSheet } from './context';
 import {
   SHEET_COLUMNS,
@@ -230,6 +233,17 @@ function EditableCell({ row, column, col }: { row: AccountOverviewRow; column: S
               </span>
             ) : null}
           </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="row-action"
+            aria-label={`Edit ${row.account.name}`}
+            data-testid={`edit-account-${id}`}
+            onClick={() => sheet.editAccount(id)}
+          >
+            <Pencil />
+          </Button>
         </div>
       ) : null}
       <input
@@ -266,7 +280,7 @@ function ReadValue({ row, column }: { row: AccountOverviewRow; column: SheetColu
   if (column === 'provider') {
     return (
       <span className="provider-cell">
-        <i className="swatch" style={{ background: row.provider.colour }} />
+        <BankLogo name={row.provider.name} />
         {row.provider.name}
       </span>
     );

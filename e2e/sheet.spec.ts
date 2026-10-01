@@ -115,6 +115,96 @@ test('desktop grid edits a balance and shows stale accounts', async ({ page }, t
   await expect(page.getByTestId('group-cash_isa')).toBeVisible();
 });
 
+test('edits key details and deletes an account', async ({ page }) => {
+  const rows = overview.accounts.map((item) => ({
+    ...item,
+    account: { ...item.account },
+    provider: { ...item.provider },
+  }));
+  let removed = false;
+  let patch: Record<string, unknown> | null = null;
+  const ratePosts: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().includes('/api/rates')) ratePosts.push(request.url());
+  });
+  await page.route('**/api/accounts/overview', async (route) => {
+    await route.fulfill({
+      json: {
+        asOf: overview.asOf,
+        accounts: removed ? rows.filter((item) => item.account.id !== 'chase-saver') : rows,
+      },
+    });
+  });
+  await page.route('**/api/providers', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    await route.fulfill({ json: rows.map((item) => item.provider) });
+  });
+  await page.route('**/api/accounts/chase-saver', async (route) => {
+    const method = route.request().method();
+    if (method === 'PATCH') {
+      patch = route.request().postDataJSON() as Record<string, unknown>;
+      rows[0] = { ...rows[0]!, account: { ...rows[0]!.account, ...patch } };
+      await route.fulfill({ json: rows[0]!.account });
+      return;
+    }
+    if (method === 'DELETE') {
+      removed = true;
+      await route.fulfill({
+        json: { ...rows[0]!.account, archivedAt: '2026-10-01T12:00:00.000Z' },
+      });
+      return;
+    }
+    await route.fallback();
+  });
+
+  await openSheet(page);
+  await page.getByTestId('edit-account-chase-saver').click();
+  const drawer = page.getByTestId('account-drawer');
+  await expect(drawer.getByRole('heading', { name: 'Edit account' })).toBeVisible();
+  await expect(drawer.getByTestId('bank-picker')).toContainText('Chase');
+  await expect(drawer.getByLabel('Account', { exact: true })).toHaveValue('Saver');
+  await drawer.getByLabel('Account', { exact: true }).fill('Everyday Saver');
+  await drawer.getByLabel('Opened').fill('2024-06-01');
+  await drawer.getByLabel('Type').selectOption('notice');
+  await drawer.getByLabel('Notice days').fill('90');
+  await page.getByTestId('delete-account').click();
+  await page.getByRole('button', { name: 'Keep account', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit Everyday Saver' })).toBeVisible();
+  await expect(page.getByText('Account updated.')).toBeVisible();
+  expect(ratePosts).toEqual([]);
+  expect(patch).toMatchObject({
+    providerId: 'chase',
+    name: 'Everyday Saver',
+    type: 'notice',
+    noticeDays: 90,
+    openedOn: '2024-06-01',
+    isIsa: false,
+    isaType: null,
+    monthlyLimitPence: null,
+    depositDay: null,
+    maturesOn: null,
+    notes: null,
+  });
+  expect(patch).not.toHaveProperty('status');
+  expect(patch).not.toHaveProperty('sortOrder');
+
+  await page.getByTestId('edit-account-chase-saver').click();
+  await expect(page.getByTestId('delete-account')).toBeVisible();
+  await page.getByTestId('delete-account').click();
+  await expect(page.getByText('Delete Everyday Saver?')).toBeVisible();
+  await page.getByRole('button', { name: 'Keep account', exact: true }).click();
+  await expect(page.getByTestId('confirm-delete-account')).toHaveCount(0);
+  await page.getByTestId('delete-account').click();
+  await page.getByTestId('confirm-delete-account').click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByTestId('edit-account-chase-saver')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit Cash ISA' })).toBeVisible();
+  await expect(page.getByTestId('footer-total')).toHaveText('Total £1,250.00');
+  await expect(page.getByText('Account removed from your sheet.')).toBeVisible();
+});
+
 test('mobile cards take a quick balance', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', 'mobile cards');
   await page.goto('/');
@@ -241,6 +331,108 @@ test('changing to reduced motion immediately shows exact totals', async ({ page 
     '£1,750.00',
     { timeout: 500 },
   );
+});
+
+test('bank picker searches aliases, loads local logos, and retains keyboard focus', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openSheet(page);
+  await page.getByTestId('theme-toggle').click();
+  await page.getByTestId('add-account').click();
+  const picker = page.getByTestId('bank-picker');
+  await picker.click();
+  const search = page.getByRole('combobox', { name: 'Search banks' });
+  await expect(search).toBeFocused();
+  await search.fill('Chase UK');
+  const chase = page.getByRole('option', { name: 'Chase', exact: true });
+  await expect(chase).toBeVisible();
+  await expect(chase.locator('img')).toHaveAttribute('src', '/banks/chase.png');
+  await expect.poll(() => chase.locator('img').evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await search.press('Enter');
+  await expect(picker).toContainText('Chase');
+  await expect(picker).toBeFocused();
+  await expect(page.getByLabel('Provider name', { exact: true })).toHaveCount(0);
+  await picker.click();
+  await expect(page.getByRole('option', { name: 'Chase', exact: true })).toBeVisible();
+  const bounds = await page.locator('.bank-picker-popover').boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(bounds!.x).toBeGreaterThanOrEqual(0);
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ path: testInfo.outputPath('bank-picker.png') });
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('account-drawer')).toBeVisible();
+  await expect(picker).toBeFocused();
+  await picker.click();
+  await page.getByRole('combobox', { name: 'Search banks' }).fill('My missing bank');
+  await expect(page.getByText('No bank found. You can add your own below.')).toBeVisible();
+  await page.getByRole('button', { name: 'Add another provider' }).click();
+  await expect(page.getByLabel('Provider name', { exact: true })).toBeVisible();
+});
+
+test('choosing a bank fills its brand and avoids duplicate providers after a failed save', async ({ page }) => {
+  const providerBodies: Record<string, unknown>[] = [];
+  const accountBodies: Record<string, unknown>[] = [];
+  await page.route('**/api/providers', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    providerBodies.push(body);
+    await route.fulfill({ json: { ...overview.accounts[0]!.provider, ...body, id: 'new-bank' } });
+  });
+  await page.route('**/api/accounts', async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    accountBodies.push(body);
+    if (accountBodies.length === 1) return route.fulfill({ status: 500, json: { error: 'Please try again' } });
+    await route.fulfill({ json: { ...overview.accounts[0]!.account, ...body, id: 'new-account' } });
+  });
+  await openSheet(page);
+  await page.getByTestId('add-account').click();
+  await page.getByTestId('bank-picker').click();
+  await page.getByRole('combobox', { name: 'Search banks' }).fill('Chase');
+  await page.getByRole('option', { name: 'Chase', exact: true }).click();
+  await page.getByLabel('Account', { exact: true }).fill('My saver');
+  await page.getByTestId('account-drawer').getByRole('button', { name: 'Add account', exact: true }).click();
+  await expect(page.getByText('Please try again', { exact: true })).toBeVisible();
+  await page.getByTestId('account-drawer').getByRole('button', { name: 'Add account', exact: true }).click();
+  await expect(page.getByTestId('account-drawer')).toHaveCount(0);
+  expect(providerBodies).toEqual([{ name: 'Chase', colour: '#117ACA', notes: null }]);
+  expect(accountBodies).toHaveLength(2);
+  expect(accountBodies[1]).toMatchObject({ providerId: 'new-bank', name: 'My saver' });
+});
+
+test('saved bank aliases appear once and are reused for new accounts', async ({ page }) => {
+  let providerPosts = 0;
+  let submitted: unknown;
+  await page.route('**/api/providers', async (route) => {
+    if (route.request().method() === 'POST') providerPosts++;
+    await route.fulfill({ json: [{ ...overview.accounts[2]!.provider, name: 'Nationwide Building Society' }] });
+  });
+  await page.route('**/api/accounts', async (route) => {
+    submitted = route.request().postDataJSON();
+    await route.fulfill({ json: { ...overview.accounts[0]!.account, ...(submitted as object), id: 'saved-account' } });
+  });
+  await openSheet(page);
+  await page.getByTestId('add-account').click();
+  await page.getByTestId('bank-picker').click();
+  await page.getByRole('combobox', { name: 'Search banks' }).fill('Nationwide');
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(1);
+  await page.getByRole('option', { name: 'Nationwide Building Society' }).click();
+  await expect(page.getByText('Using your saved provider')).toBeVisible();
+  await page.getByLabel('Account', { exact: true }).fill('Second saver');
+  await page.getByTestId('account-drawer').getByRole('button', { name: 'Add account', exact: true }).click();
+  await expect(page.getByTestId('account-drawer')).toHaveCount(0);
+  expect(providerPosts).toBe(0);
+  expect(submitted).toMatchObject({ providerId: 'nationwide', name: 'Second saver' });
+});
+
+test('bank selection waits for saved providers to load', async ({ page }) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/providers', async (route) => { await held; await route.fulfill({ json: [] }); });
+  await openSheet(page);
+  await page.getByTestId('add-account').click();
+  await expect(page.getByTestId('bank-picker')).toBeDisabled();
+  await expect(page.getByText('Loading your saved providers…')).toBeVisible();
+  release();
+  await expect(page.getByTestId('bank-picker')).toBeEnabled();
 });
 
 function row(input: {

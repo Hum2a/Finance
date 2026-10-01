@@ -1,12 +1,12 @@
 // Fetch public brand icons from official provider websites for same-origin app assets.
-// Run explicitly with npm exec -- tsx scripts/import-bank-logos.mjs.
+// Run explicitly with npm run assets:bank-logos.
 import { BANKS } from '../apps/web/src/providers/banks.ts';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const directory = new URL('../apps/web/public/banks/', import.meta.url);
 await mkdir(directory, { recursive: true });
-const sources = [];
-const logos = {};
+const sources = JSON.parse(await readFile(new URL('sources.json', directory), 'utf8').catch(() => '[]'));
+const logos = JSON.parse(await readFile(new URL('../apps/web/src/providers/bank-logos.json', import.meta.url), 'utf8').catch(() => '{}'));
 
 async function read(url) {
   const response = await fetch(url, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'Mozilla/5.0' } });
@@ -27,6 +27,8 @@ async function download(bank) {
       return [{ url: new URL(href.replaceAll('&amp;', '&'), response.url).href, rank: /apple-touch/.test(rel) ? 1000 + size : /\.svg(?:\?|$)/.test(href) ? 900 : size }];
     }).sort((a, b) => b.rank - a.rank);
   } catch { /* Some sites expose their icon even when their homepage rejects automated requests. */ }
+  const previous = sources.find((source) => source.bank === bank.name);
+  if (previous) candidates.push({ url: previous.source, rank: 0 });
   candidates.push({ url: new URL('/favicon.ico', bank.website).href, rank: 0 });
   for (const { url } of candidates) {
     try {
@@ -40,7 +42,10 @@ async function download(bank) {
       if (!extension) continue;
       await writeFile(new URL(`${bank.id}.${extension}`, directory), bytes);
       logos[bank.id] = `/banks/${bank.id}.${extension}`;
-      sources.push({ bank: bank.name, file: `${bank.id}.${extension}`, website: bank.website, source: response.url });
+      const entry = { bank: bank.name, file: `${bank.id}.${extension}`, website: bank.website, source: response.url };
+      const previousIndex = sources.findIndex((source) => source.bank === bank.name);
+      if (previousIndex < 0) sources.push(entry);
+      else sources[previousIndex] = entry;
       console.log(`${bank.name}: saved ${extension} (${bytes.length} bytes)`);
       return;
     } catch { /* Try the next publicly advertised icon. */ }

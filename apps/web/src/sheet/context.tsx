@@ -18,6 +18,7 @@ export type SheetContextValue = {
   startEdit: (accountId: string, field: Editing['field'], value: string) => void;
   commitBalance: (accountId: string, raw: string) => boolean;
   reorder: (activeId: string, overId: string) => void;
+  editAccount: (accountId: string) => void;
 };
 
 const SheetContext = createContext<SheetContextValue | null>(null);

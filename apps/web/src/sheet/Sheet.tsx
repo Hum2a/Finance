@@ -5,6 +5,7 @@ import {
   londonDate,
   parsePercentToBps,
   parsePoundsToPence,
+  type AccountOverviewRow,
   type OverviewResponse,
 } from '@finance/shared';
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
@@ -43,7 +44,9 @@ export function Sheet() {
   const [focus, setFocus] = useState<{ accountId: string; col: number } | null>(null);
   const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [accountEditor, setAccountEditor] = useState<
+    { mode: 'create' } | { mode: 'edit'; row: AccountOverviewRow } | null
+  >(null);
   const narrow = useNarrow();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<AccountFilter>('all');
@@ -52,7 +55,7 @@ export function Sheet() {
   const providers = useQuery({
     queryKey: ['providers'],
     queryFn: loadProviders,
-    enabled: drawerOpen,
+    enabled: accountEditor != null,
   });
 
   const rows = overview.data?.accounts ?? [];
@@ -321,6 +324,10 @@ export function Sheet() {
     },
     commitBalance,
     reorder,
+    editAccount: (accountId) => {
+      const row = rowById.get(accountId);
+      if (row) setAccountEditor({ mode: 'edit', row });
+    },
   };
 
   const nextSort = rows.reduce((max, row) => Math.max(max, row.account.sortOrder), -1) + 1;
@@ -342,7 +349,7 @@ export function Sheet() {
             A clear view of every account. A little closer to your goals.
           </p>
         </div>
-        <AnimatedButton data-testid="add-account" onClick={() => setDrawerOpen(true)}>
+        <AnimatedButton data-testid="add-account" onClick={() => setAccountEditor({ mode: 'create' })}>
           <Plus size={16} />
           Add account
         </AnimatedButton>
@@ -463,7 +470,7 @@ export function Sheet() {
           <Button
             variant="outline"
             onClick={() => {
-              if (rows.length === 0) setDrawerOpen(true);
+              if (rows.length === 0) setAccountEditor({ mode: 'create' });
               else {
                 setSearch('');
                 setFilter('all');
@@ -526,18 +533,27 @@ export function Sheet() {
             : `Save ${changeCount} changes`}
         </button>
       </div>
-      {drawerOpen ? (
+      {accountEditor ? (
         <Drawer
+          key={accountEditor.mode === 'edit' ? accountEditor.row.account.id : 'create'}
+          editing={accountEditor.mode === 'edit' ? accountEditor.row : null}
           providers={providers.data ?? []}
           providersLoading={providers.isPending}
           providersError={providers.isError}
           onRetryProviders={() => { void providers.refetch(); }}
           asOf={asOf}
           sortOrder={nextSort}
-          onClose={() => setDrawerOpen(false)}
+          onClose={() => setAccountEditor(null)}
           onCreated={async () => {
+            if (accountEditor.mode === 'edit') setStatus('Account updated.');
             await queryClient.invalidateQueries({ queryKey: ['overview'] });
             await queryClient.invalidateQueries({ queryKey: ['providers'] });
+          }}
+          onDeleted={async (accountId) => {
+            setDrafts((current) => omitKey(current, accountId));
+            setEditing((current) => (current?.accountId === accountId ? null : current));
+            setStatus('Account removed from your sheet.');
+            await queryClient.invalidateQueries({ queryKey: ['overview'] });
           }}
         />
       ) : null}

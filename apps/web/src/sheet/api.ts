@@ -8,6 +8,7 @@ import {
   type OverviewResponse,
   type Provider,
   type SavingsAccountCreate,
+  type SavingsAccountUpdate,
 } from '@finance/shared';
 
 export class ApiError extends Error {
@@ -65,12 +66,16 @@ export function saveBalances(
 
 export function updateAccount(
   id: string,
-  patch: { notes?: string | null; sortOrder?: number },
+  patch: SavingsAccountUpdate,
 ): Promise<AccountOverviewRow['account']> {
   return request(`/api/accounts/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
   }).then((body) => accountSchema.parse(body));
+}
+
+export function deleteAccount(id: string): Promise<void> {
+  return request(`/api/accounts/${id}`, { method: 'DELETE' }).then(() => undefined);
 }
 
 export function createRate(input: {

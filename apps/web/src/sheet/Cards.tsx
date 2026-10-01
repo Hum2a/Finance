@@ -1,5 +1,8 @@
 import { formatPence, isBalanceStale, type AccountOverviewRow } from '@finance/shared';
+import { Pencil } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { BankLogo } from '../components/bank-logo';
+import { Button } from '../components/ui/button';
 import { useSheet } from './context';
 import { TYPE_LABELS, depositLabel, formatMaturity, rowChange } from './model';
 
@@ -43,7 +46,7 @@ function Card({ row }: { row: AccountOverviewRow }) {
     <article className={`card${draft !== undefined ? ' edited' : ''}`} data-testid={`card-${row.account.id}`}>
       <header>
         <span className="provider-cell">
-          <i className="swatch" style={{ background: row.provider.colour }} />
+          <BankLogo name={row.provider.name} />
           {row.provider.name}
         </span>
         <strong>{row.account.name}</strong>
@@ -52,6 +55,17 @@ function Card({ row }: { row: AccountOverviewRow }) {
             30d+
           </span>
         ) : null}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="row-action"
+          aria-label={`Edit ${row.account.name}`}
+          data-testid={`edit-account-${row.account.id}`}
+          onClick={() => sheet.editAccount(row.account.id)}
+        >
+          <Pencil />
+        </Button>
       </header>
       <p className="meta">
         {TYPE_LABELS[row.account.type]}

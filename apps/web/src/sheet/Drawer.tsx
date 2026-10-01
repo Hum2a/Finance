@@ -1,16 +1,15 @@
 import {
   ACCOUNT_TYPES,
   ISA_TYPES,
-  accountCreateSchema,
-  parsePercentToBps,
-  parsePoundsToPence,
+  type AccountOverviewRow,
   type AccountType,
   type IsaType,
   type Provider,
 } from '@finance/shared';
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
-import { createAccount, createProvider, createRate } from './api';
+import { createAccount, createProvider, createRate, deleteAccount, updateAccount } from './api';
+import { accountEditPatch, lockedIsaType, parseAccountForm, penceToPoundsInput } from './account-form';
 import { TYPE_LABELS } from './model';
 import { Dialog } from '../components/ui/dialog';
 import { AnimatedButton } from '../components/animate-ui/button';
@@ -38,6 +37,7 @@ const ISA_LABELS: Record<IsaType, string> = {
 };
 
 export function Drawer({
+  editing = null,
   providers,
   providersLoading,
   providersError,
@@ -46,7 +46,9 @@ export function Drawer({
   sortOrder,
   onClose,
   onCreated,
+  onDeleted,
 }: {
+  editing?: AccountOverviewRow | null;
   providers: Provider[];
   providersLoading: boolean;
   providersError: boolean;
@@ -55,90 +57,92 @@ export function Drawer({
   sortOrder: number;
   onClose: () => void;
   onCreated: () => Promise<void>;
+  onDeleted?: (accountId: string) => Promise<void>;
 }) {
-  const [providerKey, setProviderKey] = useState<string | null>(null);
+  const [providerKey, setProviderKey] = useState<string | null>(
+    editing ? `provider:${editing.account.providerId}` : null,
+  );
   const options = useMemo(() => providerOptions(providers), [providers]);
   const selectedProvider = providerOptionForKey(options, providerKey);
+  const currentProvider =
+    editing && providerKey === `provider:${editing.account.providerId}`
+      ? {
+          name: editing.provider.name,
+          colour: editing.provider.colour,
+          providerId: editing.account.providerId,
+        }
+      : null;
+  const shownProvider = selectedProvider ?? currentProvider;
   const createdProviders = useRef<Record<string, string>>({});
+  const keepAccountRef = useRef<HTMLButtonElement>(null);
   const [providerName, setProviderName] = useState('');
   const [colour, setColour] = useState(COLOURS[0] ?? '#3b82f6');
-  const [name, setName] = useState('');
-  const [type, setType] = useState<AccountType>('easy_access');
-  const [aer, setAer] = useState('');
-  const [openedOn, setOpenedOn] = useState(asOf);
-  const [notes, setNotes] = useState('');
-  const [monthlyLimit, setMonthlyLimit] = useState('');
-  const [depositDay, setDepositDay] = useState('');
-  const [maturesOn, setMaturesOn] = useState('');
-  const [noticeDays, setNoticeDays] = useState('');
-  const [isIsa, setIsIsa] = useState(false);
-  const [isaType, setIsaType] = useState<IsaType>('cash');
-  const [flexible, setFlexible] = useState(false);
+  const [name, setName] = useState(editing?.account.name ?? '');
+  const [type, setType] = useState<AccountType>(editing?.account.type ?? 'easy_access');
+  const [aer, setAer] = useState(editing?.aerBps == null ? '' : (editing.aerBps / 100).toFixed(2));
+  const [openedOn, setOpenedOn] = useState(editing?.account.openedOn ?? asOf);
+  const [notes, setNotes] = useState(editing?.account.notes ?? '');
+  const [monthlyLimit, setMonthlyLimit] = useState(penceToPoundsInput(editing?.account.monthlyLimitPence ?? null));
+  const [depositDay, setDepositDay] = useState(
+    editing?.account.depositDay == null ? '' : String(editing.account.depositDay),
+  );
+  const [maturesOn, setMaturesOn] = useState(editing?.account.maturesOn ?? '');
+  const [noticeDays, setNoticeDays] = useState(
+    editing?.account.noticeDays == null ? '' : String(editing.account.noticeDays),
+  );
+  const [isIsa, setIsIsa] = useState(editing?.account.isIsa ?? false);
+  const [isaType, setIsaType] = useState<IsaType>(editing?.account.isaType ?? 'cash');
+  const [flexible, setFlexible] = useState(editing?.account.isFlexibleIsa ?? false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const lockedIsa = lockedIsaType(type);
   const showIsa = lockedIsa != null || isIsa;
   const showMaturity = type === 'regular_saver' || type === 'fixed_term';
 
+  useEffect(() => {
+    if (confirmDelete) keepAccountRef.current?.focus();
+  }, [confirmDelete]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (confirmDelete) return;
     setError(null);
     if (providersLoading || providersError) {
-      setError('Load your saved providers before adding an account.');
+      setError(
+        editing
+          ? 'Load your saved providers before saving this account.'
+          : 'Load your saved providers before adding an account.',
+      );
       return;
     }
-    const chosenName = providerKey === CUSTOM_PROVIDER ? providerName.trim() : selectedProvider?.name ?? '';
+    const chosenName = providerKey === CUSTOM_PROVIDER ? providerName.trim() : (shownProvider?.name ?? '');
     if (!chosenName) {
       setError('Choose a bank or enter a provider name.');
       return;
     }
-    const savedProvider = selectedProvider?.providerId ?? existingProviderForName(providers, chosenName)?.id;
-    const limit =
-      type === 'regular_saver' && monthlyLimit.trim() !== ''
-        ? parsePoundsToPence(monthlyLimit)
-        : null;
-    if (
-      type === 'regular_saver' &&
-      monthlyLimit.trim() !== '' &&
-      limit == null
-    ) {
-      setError('Enter a monthly limit like 250 or £250');
-      return;
-    }
-    const rate = aer.trim() === '' ? null : parsePercentToBps(aer);
-    if (aer.trim() !== '' && rate == null) {
-      setError('Enter an AER like 5.25');
-      return;
-    }
-    const day = parseOptionalInt(depositDay, 1, 31);
-    if (type === 'regular_saver' && depositDay.trim() !== '' && day == null) {
-      setError('Deposit day must be from 1 to 31');
-      return;
-    }
-    const notice = parseOptionalInt(noticeDays, 1, 3650);
-    if (type === 'notice' && noticeDays.trim() !== '' && notice == null) {
-      setError('Notice must be a number of days');
-      return;
-    }
-    const isa = lockedIsa != null || isIsa;
-    const parsed = accountCreateSchema.safeParse({
-      providerId: savedProvider ?? 'pending',
-      name: name.trim(),
-      type,
-      isIsa: isa,
-      isaType: isa ? lockedIsa ?? isaType : null,
-      isFlexibleIsa: isa ? flexible : false,
-      openedOn,
-      maturesOn: showMaturity && maturesOn !== '' ? maturesOn : null,
-      noticeDays: type === 'notice' ? notice : null,
-      monthlyLimitPence: type === 'regular_saver' ? limit : null,
-      depositDay: type === 'regular_saver' ? day : null,
-      notes: notes.trim() === '' ? null : notes.trim(),
-      sortOrder,
-    });
-    if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? 'Check the account details');
+    const savedProvider =
+      selectedProvider?.providerId ?? existingProviderForName(providers, chosenName)?.id ?? shownProvider?.providerId;
+    const parsed = parseAccountForm(
+      {
+        name,
+        type,
+        aer,
+        openedOn,
+        notes,
+        monthlyLimit,
+        depositDay,
+        maturesOn,
+        noticeDays,
+        isIsa,
+        isaType,
+        flexible,
+      },
+      { providerId: savedProvider ?? 'pending', sortOrder: editing?.account.sortOrder ?? sortOrder },
+    );
+    if (!parsed.ok) {
+      setError(parsed.error);
       return;
     }
     setPending(true);
@@ -148,29 +152,53 @@ export function Drawer({
       if (!resolvedProvider) {
         const created = await createProvider({
           name: chosenName,
-          colour: selectedProvider?.colour ?? colour,
+          colour: selectedProvider?.colour ?? currentProvider?.colour ?? colour,
           notes: null,
         });
         resolvedProvider = created.id;
         createdProviders.current[providerNameKey] = created.id;
       }
-      const account = await createAccount({
-        ...parsed.data,
-        providerId: resolvedProvider,
-      });
-      if (rate != null) {
-        await createRate({
-          accountId: account.id,
-          aerBps: rate,
-          effectiveFrom: asOf,
+      if (editing) {
+        await updateAccount(editing.account.id, accountEditPatch({ ...parsed.account, providerId: resolvedProvider }));
+        if (parsed.aerBps != null && parsed.aerBps !== editing.aerBps) {
+          await createRate({
+            accountId: editing.account.id,
+            aerBps: parsed.aerBps,
+            effectiveFrom: asOf,
+          });
+        }
+      } else {
+        const account = await createAccount({
+          ...parsed.account,
+          providerId: resolvedProvider,
         });
+        if (parsed.aerBps != null) {
+          await createRate({
+            accountId: account.id,
+            aerBps: parsed.aerBps,
+            effectiveFrom: asOf,
+          });
+        }
       }
       await onCreated();
       onClose();
     } catch (cause: unknown) {
-      setError(
-        cause instanceof Error ? cause.message : 'Could not add the account'
-      );
+      setError(cause instanceof Error ? cause.message : editing ? 'Could not save the account' : 'Could not add the account');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function remove() {
+    if (!editing || !onDeleted) return;
+    setError(null);
+    setPending(true);
+    try {
+      await deleteAccount(editing.account.id);
+      await onDeleted(editing.account.id);
+      onClose();
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : 'Could not delete the account');
     } finally {
       setPending(false);
     }
@@ -180,16 +208,21 @@ export function Drawer({
     <Dialog
       open
       onClose={onClose}
-      title="Add account"
-      description="Give your savings a place in the bigger picture."
+      title={editing ? 'Edit account' : 'Add account'}
+      description={
+        editing
+          ? 'Update the details that define this account.'
+          : 'Give your savings a place in the bigger picture.'
+      }
       drawer
       testId="account-drawer"
     >
       <form onSubmit={submit}>
+        <div className="drawer-fields">
         <BankPicker options={options} selectedKey={providerKey} onSelect={(key) => { setProviderKey(key); setError(null); }} disabled={pending || providersLoading || providersError} />
         {providersLoading && <p className="hint" role="status">Loading your saved providers…</p>}
         {providersError && <div className="provider-load-error" role="alert"><p>Could not load your saved providers.</p><Button type="button" variant="outline" onClick={onRetryProviders}>Try again</Button></div>}
-        {selectedProvider && <motion.div className="selected-provider" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><BankLogo name={selectedProvider.name} size="large" /><div><strong>{selectedProvider.name}</strong><p className="hint">{selectedProvider.providerId || existingProviderForName(providers, selectedProvider.name) ? 'Using your saved provider' : 'Name and colour are ready to go'}</p></div></motion.div>}
+        {shownProvider && <motion.div className="selected-provider" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><BankLogo name={shownProvider.name} size="large" /><div><strong>{shownProvider.name}</strong><p className="hint">{shownProvider.providerId || existingProviderForName(providers, shownProvider.name) ? 'Using your saved provider' : 'Name and colour are ready to go'}</p></div></motion.div>}
         {providerKey === CUSTOM_PROVIDER ? (
           <>
             <label>
@@ -345,30 +378,56 @@ export function Drawer({
             onChange={(event) => setNotes(event.target.value)}
           />
         </label>
+        </div>
+        <div className="drawer-footer">
         {error ? <p className="form-error">{error}</p> : null}
-          <AnimatedButton type="submit" disabled={pending || providersLoading || providersError}>
-          {pending ? 'Adding…' : 'Add account'}
-        </AnimatedButton>
+        {confirmDelete && editing ? (
+          <div className="delete-confirm">
+            <p>
+              Delete {name.trim() || editing.account.name}? It leaves your sheet. The record stays archived with its
+              balances.
+            </p>
+            <div className="form-actions split">
+              <Button
+                ref={keepAccountRef}
+                type="button"
+                variant="outline"
+                onClick={() => setConfirmDelete(false)}
+                disabled={pending}
+              >
+                Keep account
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                data-testid="confirm-delete-account"
+                disabled={pending}
+                onClick={() => void remove()}
+              >
+                {pending ? 'Deleting…' : 'Delete account'}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className={editing ? 'form-actions split' : 'form-actions'}>
+            {editing ? (
+              <Button
+                type="button"
+                variant="outline"
+                data-testid="delete-account"
+                onClick={() => setConfirmDelete(true)}
+                disabled={pending}
+              >
+                Delete account
+              </Button>
+            ) : null}
+            <AnimatedButton type="submit" disabled={pending || providersLoading || providersError}>
+              {pending ? (editing ? 'Saving…' : 'Adding…') : editing ? 'Save changes' : 'Add account'}
+            </AnimatedButton>
+          </div>
+        )}
+        </div>
       </form>
     </Dialog>
   );
-}
-
-function lockedIsaType(type: AccountType): IsaType | null {
-  if (type === 'cash_isa') return 'cash';
-  if (type === 'stocks_shares_isa') return 'stocks_shares';
-  if (type === 'lifetime_isa') return 'lifetime';
-  return null;
-}
-
-function parseOptionalInt(
-  raw: string,
-  min: number,
-  max: number
-): number | null {
-  if (raw.trim() === '') return null;
-  if (!/^\d+$/.test(raw.trim())) return null;
-  const value = Number(raw.trim());
-  if (!Number.isInteger(value) || value < min || value > max) return null;
-  return value;
 }
