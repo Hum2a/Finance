@@ -12,17 +12,21 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const queries = useQueryClient();
 
   useEffect(() => {
+    if (checkedDay.current === londonDate()) { setStatus('ok'); return; }
     let cancelled = false;
     fetch('/api/me', { credentials: 'include' })
       .then(async (response) => {
         if (cancelled) return;
         if (!response.ok) { setStatus(response.status === 401 ? 'no' : 'error'); return; }
         const session = pennyChallengeSessionSchema.parse(await response.json());
+        if (cancelled) return;
         if (!session.hasDailySavers) { checkedDay.current = londonDate(); if (!cancelled) setStatus('ok'); return; }
         // Complete catch-up before any screen reads its balances. The server cursor makes retries safe.
         const caughtUp = await fetch('/api/penny-challenges/catch-up', { method: 'POST', credentials: 'include' });
+        if (cancelled) return;
         if (caughtUp.ok) {
           const result = pennyChallengeCatchUpResponseSchema.parse(await caughtUp.json());
+          if (cancelled) return;
           checkedDay.current = result.checkedOn;
           if (!cancelled) { queries.removeQueries(); setStatus('ok'); }
         } else if (!cancelled) setStatus(caughtUp.status === 401 ? 'no' : 'error');

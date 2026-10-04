@@ -7,6 +7,7 @@ import { AnimatedButton } from '../components/animate-ui/button';
 import { MoneyTicker } from '../components/magic-ui/number-ticker';
 import { StarBorder } from '../components/react-bits/star-border';
 import { DateField } from '../components/date-field/DateField';
+import { UnitField } from '../components/ui/UnitField';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { request } from './api';
 import './penny-challenge.css';
@@ -57,7 +58,7 @@ export function PennyChallengePanel({ account, asOf, onSaved }: { account: Savin
             <label>Challenge length<select value={lengthDays} onChange={(event) => setLengthDays(Number(event.target.value) as 364 | 365)}><option value={365}>365 days</option><option value={364}>364 days</option></select></label>
             <label>Daily increment (pence)<input inputMode="numeric" value={increment} onChange={(event) => setIncrement(event.target.value)} /></label>
           </div>
-          <label>Balance before the challenge (£)<input inputMode="decimal" value={openingBalance} onChange={(event) => setOpeningBalance(event.target.value)} /><span className="hint">Used only if this account has no statement balance. Start at £0 for an empty challenge pot; existing statements take priority.</span></label>
+          <label>Balance before the challenge<UnitField unit="£" value={openingBalance} onChange={setOpeningBalance} /><span className="hint">Used only if this account has no statement balance. Start at £0 for an empty challenge pot; existing statements take priority.</span></label>
         </fieldset>
         {preview && <div className="penny-challenge-summary"><div><span>Full challenge deposits</span><strong><MoneyTicker pence={preview.targetPence} /></strong></div><div><span>Today’s scheduled deposit</span><strong><MoneyTicker pence={preview.todayPence} /></strong></div><p className="hint">Ends {preview.endOn}{preview.complete ? ' · Complete' : ` · Day ${preview.elapsedDays} of ${lengthDays}`}</p></div>}
         {saved?.processedThrough && <p className="hint">Last processed: {saved.processedThrough}. {saved.enabled ? 'Missed days catch up on your next visit.' : 'Resuming catches up since this date, except days covered by a newer statement.'}</p>}

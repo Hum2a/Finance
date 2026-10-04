@@ -3,7 +3,7 @@ import { addCalendarDays, calendarDaysBetween } from './calendar';
 import { accountCategory } from './net-worth';
 import { calendarDateSchema, type PennyChallengeConfig, type SavingsAccount } from './savings';
 
-export function pennyChallengeEligible(account: Pick<SavingsAccount, 'type' | 'isaType' | 'isIsa' | 'source' | 'status' | 'archivedAt'>) {
+export function pennyChallengeEligible(account: Pick<SavingsAccount, 'type' | 'isaType' | 'isIsa' | 'source' | 'status'> & { archivedAt: string | Date | null }) {
   return accountCategory(account) === 'cash' && !account.isIsa && account.source === 'manual' &&
     account.status === 'active' && account.archivedAt == null;
 }

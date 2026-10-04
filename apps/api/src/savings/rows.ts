@@ -1,5 +1,5 @@
 import type { accounts, balanceSnapshots, contributions, providers, rateHistory } from '@finance/db';
-import { contributionSchema } from '@finance/shared';
+import { contributionSchema, pennyChallengeSchema } from '@finance/shared';
 
 type ProviderRow = typeof providers.$inferSelect;
 type AccountRow = typeof accounts.$inferSelect;
@@ -43,7 +43,7 @@ export function accountJson(row: AccountRow) {
     aprBps: row.aprBps,
     monthlyPaymentPence: row.monthlyPaymentPence,
     endsOn: row.endsOn,
-    pennyChallenge: row.pennyChallenge,
+    pennyChallenge: row.pennyChallenge == null ? null : pennyChallengeSchema.parse(row.pennyChallenge),
     sortOrder: row.sortOrder,
     notes: row.notes,
     createdAt: row.createdAt.toISOString(),
