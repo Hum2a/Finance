@@ -254,10 +254,11 @@ async function main() {
     throw new Error('DATABASE_URL is required. Put it in .env or apps/api/.dev.vars.');
   }
 
-  const { db, end } = createAuthDb(connectionString);
+  const { db, setContext, end } = await createAuthDb(connectionString);
   console.log(`Replacing savings rows for user ${userId}`);
 
   try {
+    await setContext({ userId, loginEmail: 'seed@finance.local' });
     await db.transaction(async (tx) => {
       const now = new Date();
       await tx

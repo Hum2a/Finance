@@ -32,6 +32,9 @@ export function registerNotificationRoutes(
       previousYearLiabilityPenceByYear: row?.previousYearLiabilityPenceByYear ?? {},
       taxCollectedAtSourcePenceByYear: row?.taxCollectedAtSourcePenceByYear ?? {},
       mtdQualifyingIncomePenceByYear: row?.mtdQualifyingIncomePenceByYear ?? {},
+      salaryGrossPenceByYear: row?.salaryGrossPenceByYear ?? {},
+      salaryPayePenceByYear: row?.salaryPayePenceByYear ?? {},
+      salaryEntryByYear: row?.salaryEntryByYear ?? {},
       dateOfBirth: row?.dateOfBirth ?? null,
       taxBandByYear: row?.taxBandByYear ?? {},
       otherIncomePenceByYear: row?.otherIncomePenceByYear ?? {},
@@ -50,6 +53,7 @@ export function registerNotificationRoutes(
     const patch = parseInput(userSettingsUpdateSchema, await readJson(c));
     const {
       taxPotAccountId, previousYearLiabilityPenceByYear, taxCollectedAtSourcePenceByYear, mtdQualifyingIncomePenceByYear,
+      salaryGrossPenceByYear, salaryPayePenceByYear, salaryEntryByYear,
       dateOfBirth,
       taxBandByYear,
       otherIncomePenceByYear,
@@ -66,6 +70,9 @@ export function registerNotificationRoutes(
       ...(previousYearLiabilityPenceByYear ? { previousYearLiabilityPenceByYear } : {}),
       ...(taxCollectedAtSourcePenceByYear ? { taxCollectedAtSourcePenceByYear } : {}),
       ...(mtdQualifyingIncomePenceByYear ? { mtdQualifyingIncomePenceByYear } : {}),
+      ...(salaryGrossPenceByYear ? { salaryGrossPenceByYear } : {}),
+      ...(salaryPayePenceByYear ? { salaryPayePenceByYear } : {}),
+      ...(salaryEntryByYear ? { salaryEntryByYear } : {}),
     };
     // Merge in PostgreSQL so concurrent partial updates and future fields are preserved.
     await db
@@ -85,6 +92,9 @@ export function registerNotificationRoutes(
           ...(previousYearLiabilityPenceByYear ? { previousYearLiabilityPenceByYear: sql`${userSettings.previousYearLiabilityPenceByYear} || ${JSON.stringify(previousYearLiabilityPenceByYear)}::jsonb` } : {}),
           ...(taxCollectedAtSourcePenceByYear ? { taxCollectedAtSourcePenceByYear: sql`${userSettings.taxCollectedAtSourcePenceByYear} || ${JSON.stringify(taxCollectedAtSourcePenceByYear)}::jsonb` } : {}),
           ...(mtdQualifyingIncomePenceByYear ? { mtdQualifyingIncomePenceByYear: sql`${userSettings.mtdQualifyingIncomePenceByYear} || ${JSON.stringify(mtdQualifyingIncomePenceByYear)}::jsonb` } : {}),
+          ...(salaryGrossPenceByYear ? { salaryGrossPenceByYear: sql`${userSettings.salaryGrossPenceByYear} || ${JSON.stringify(salaryGrossPenceByYear)}::jsonb` } : {}),
+          ...(salaryPayePenceByYear ? { salaryPayePenceByYear: sql`${userSettings.salaryPayePenceByYear} || ${JSON.stringify(salaryPayePenceByYear)}::jsonb` } : {}),
+          ...(salaryEntryByYear ? { salaryEntryByYear: sql`${userSettings.salaryEntryByYear} || ${JSON.stringify(salaryEntryByYear)}::jsonb` } : {}),
           notifications: sql`${userSettings.notifications} || ${JSON.stringify(
             notifications
           )}::jsonb`,

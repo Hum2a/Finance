@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,6 +8,8 @@ import {
   mirrorSkills,
   renderIgnores,
   renderInstructions,
+  removeStaleInstructions,
+  staleInstructionFiles,
   writeGenerated,
 } from './lib/agents.mjs';
 
@@ -34,6 +36,96 @@ describe('agent context', () => {
     expect(byPath['.aider.conf.yml']).toContain('read:\n  - AGENTS.md');
     expect(byPath['.windsurfrules']).toContain('Keep money in pence.');
     expect(byPath['.github/copilot-instructions.md']).toContain('Keep money in pence.');
+  });
+
+  it('splits numbered rules once while keeping complete guidance for other agents', () => {
+    const content = '# Finance\n\nCanonical guidance.\n\n## 00 - Project\n\nRead all rules.\n\n## 10 - Money and dates\n\n### Pence\n\nKeep money in pence.\n\n## 100 - Audit\n\nNever log secrets.\n';
+    const files = renderInstructions(content);
+    const byPath = Object.fromEntries(files.map((file) => [file.path, file.contents]));
+    const cursorFiles = files.filter((file) => file.path.startsWith('.cursor/rules/'));
+
+    expect(cursorFiles.map((file) => file.path)).toEqual([
+      '.cursor/rules/00-project.mdc',
+      '.cursor/rules/10-money-and-dates.mdc',
+      '.cursor/rules/100-audit.mdc',
+    ]);
+    for (const file of cursorFiles) {
+      expect(file.contents.startsWith('---\n')).toBe(true);
+      expect(file.contents).toContain('alwaysApply: true');
+      expect(file.contents).toContain('<!-- do not edit — generated from AGENTS.md -->');
+    }
+    expect(byPath['.cursor/rules/00-project.mdc']).toContain('Canonical guidance.');
+    expect(byPath['.cursor/rules/00-project.mdc']).not.toContain('Keep money in pence.');
+    expect(byPath['.cursor/rules/10-money-and-dates.mdc']).toContain('### Pence');
+    expect(byPath['.cursor/rules/10-money-and-dates.mdc']).not.toContain('Never log secrets.');
+    for (const path of ['CLAUDE.md', '.windsurfrules', '.github/copilot-instructions.md']) {
+      expect(byPath[path]).toContain(content.trimEnd());
+    }
+    expect(byPath['.aider.conf.yml']).toContain('read:\n  - AGENTS.md');
+  });
+
+  it('supports CRLF source and escapes descriptions without corrupting frontmatter', () => {
+    const [file] = renderInstructions('# Finance\r\n\r\n## 00 - Project: "rules"\r\n\r\nInstructions.\r\n');
+    expect(file.path).toBe('.cursor/rules/00-project-rules.mdc');
+    expect(file.contents).toContain('description: "Finance: Project: \\"rules\\""');
+    expect(file.contents).toContain('Instructions.');
+  });
+
+  it.each([
+    '## Unnumbered\n',
+    '## 1000 - Out of range\n',
+    '## 000 - Project\n',
+    '## 10 - Project\n',
+    '## 00 - Project\n\n## 05 - Money\n',
+    '## 00 - Project\n\n## 00 - Money\n',
+    '## 00 - Project\n\n## 20 - Money\n\n## 10 - Dates\n',
+    '## 00 - Project\n\n## Unnumbered\n',
+    '## 00 - !!!\n',
+  ])('rejects ambiguous or invalid numbering: %s', (content) => {
+    expect(() => renderInstructions(content)).toThrow(/AGENTS\.md:/);
+  });
+
+  it('detects missing or edited numbered files and invalid canonical headings', () => {
+    const root = tempRoot();
+    const content = '# Finance\n\n## 00 - Project\n\nRead all rules.\n\n## 10 - Money\n\nKeep pence.\n';
+    writeFileSync(join(root, 'AGENTS.md'), content);
+    writeFileSync(join(root, 'skills-lock.json'), JSON.stringify({ skills: {} }));
+    writeGenerated(root, [...renderInstructions(content), ...renderIgnores()]);
+    expect(contextProblems(root)).toEqual([]);
+
+    rmSync(join(root, '.cursor/rules/10-money.mdc'));
+    writeFileSync(join(root, '.cursor/rules/00-project.mdc'), 'Edited guidance.\n');
+    expect(contextProblems(root)).toEqual([
+      'drift in .cursor/rules/00-project.mdc',
+      'missing .cursor/rules/10-money.mdc',
+    ]);
+
+    writeFileSync(join(root, 'AGENTS.md'), '## 10 - Project\n');
+    expect(contextProblems(root)).toEqual([
+      'AGENTS.md: rule numbers must start at 00 and increase in multiples of 10',
+    ]);
+  });
+
+  it('removes obsolete managed rules after renaming while preserving handwritten rules', () => {
+    const root = tempRoot();
+    const original = '# Finance\n';
+    const content = '# Finance\n\n## 00 - Project\n\nGuidance.\n';
+    writeFileSync(join(root, 'AGENTS.md'), content);
+    writeFileSync(join(root, 'skills-lock.json'), JSON.stringify({ skills: {} }));
+    writeGenerated(root, renderInstructions(original));
+    writeGenerated(root, renderInstructions('## 00 - Old name\n\nOld guidance.\n'));
+    writeFileSync(join(root, '.cursor/rules/custom.mdc'), 'Handwritten rule.\n');
+    const files = [...renderInstructions(content), ...renderIgnores()];
+    writeGenerated(root, files);
+
+    const stale = ['.cursor/rules/00-old-name.mdc', '.cursor/rules/finance.mdc'];
+    expect(staleInstructionFiles(root, files)).toEqual(stale);
+    expect(contextProblems(root)).toEqual(stale.map((path) => `stale generated rule ${path}`));
+    expect(removeStaleInstructions(root, files)).toEqual(stale);
+    expect(existsSync(join(root, '.cursor/rules/finance.mdc'))).toBe(false);
+    expect(readFileSync(join(root, '.cursor/rules/custom.mdc'), 'utf8')).toBe('Handwritten rule.\n');
+    expect(contextProblems(root)).toEqual([]);
+    expect(removeStaleInstructions(root, files)).toEqual([]);
   });
 
   it('renders ignore files from the shared patterns', () => {

@@ -13,6 +13,7 @@ import {
   type Contribution,
 } from '@finance/shared';
 import { useRef, useState, type FormEvent } from 'react';
+import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
@@ -212,8 +213,7 @@ export function EntryForm({
           </label>
           <label>
             Payment date
-            <input
-              type="date"
+            <DateField
               value={date}
               onChange={(event) => {
                 setDate(event.target.value);

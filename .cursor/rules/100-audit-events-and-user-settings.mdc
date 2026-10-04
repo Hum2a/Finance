@@ -1,0 +1,23 @@
+---
+description: "Finance: Audit events and user settings"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 100 - Audit events and user settings
+
+- `audit_events` records login, OTP requested, bulk balance update, delete, and restore.
+- Never store the OTP, magic link, or a secret in `detail`.
+- `OTP_TEST_HOOK=1` works only when `WEB_ORIGIN` is `http://` and is not `finance.humza.website`.
+- Do not set that flag in production `wrangler.toml`.
+- The route is `GET /api/auth/test/otp` and it returns 404 whenever the gate is off.
+- `user_settings` stores extensible per-user preferences; `notification_log` stores email delivery keys unique on `(user_id, key)`.
+- Every query filters by `user_id`.
+- Export delivery history in CSV, exclude it from JSON savings backups and restores.
+- Never log email bodies.
+- Record `notification_sent` audit detail as `{ keys, kind: 'daily' | 'weekly' }`.
+- Reuse scoped audit helpers/detail allowlists. New actions require the shared contract and the hand-written `audit_events_action_ck` migration check plus callers/tests; Drizzle does not maintain that check automatically.
+- Audit details hold minimal IDs, amounts, counts or delivery keys, never credential material, note bodies, email bodies or secrets.
+- Extend preferences through shared schemas and update settings API/UI/export/restore compatibility together. Settings queries and writes always filter the user.
+- Notification leases/tokens are operational state and never JSON backup content. Preserve established audit failure handling without falsely reporting a successful business write.

@@ -11,6 +11,7 @@ import {
   taxPaymentInputSchema,
   type IncomeResponse,
 } from '@finance/shared';
+import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
 import { Button } from '../components/ui/button';
 import { AnimatedButton } from '../components/animate-ui/button';
@@ -198,18 +199,16 @@ export function IncomeDialog({
             <div className="income-form-grid">
               <label>
                 Issued on
-                <input
+                <DateField
                   name="issuedOn"
-                  type="date"
                   required
                   defaultValue={invoice?.issuedOn ?? data.asOf}
                 />
               </label>
               <label>
                 Due on
-                <input
+                <DateField
                   name="dueOn"
-                  type="date"
                   required
                   defaultValue={invoice?.dueOn ?? data.asOf}
                 />
@@ -257,8 +256,7 @@ export function IncomeDialog({
             </label>
             <label>
               Spent on
-              <input
-                type="date"
+              <DateField
                 name="spentOn"
                 required
                 max={data.asOf}
@@ -306,9 +304,8 @@ export function IncomeDialog({
           (editor.kind === 'invoice' && status === 'paid')) && (
           <label>
             Paid on
-            <input
+            <DateField
               name="paidOn"
-              type="date"
               required
               max={data.asOf}
               defaultValue={invoice?.paidOn ?? data.asOf}

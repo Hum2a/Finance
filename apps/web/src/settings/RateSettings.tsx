@@ -16,6 +16,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Landmark, RefreshCw, ThermometerSun, Trophy } from 'lucide-react';
+import { DateField, MonthField } from '../components/date-field/DateField';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
 import { ApiError } from '../sheet/api';
@@ -200,8 +201,7 @@ function RateForm({
       </label>
       <label>
         {dateLabel}
-        <input
-          type="date"
+        <DateField
           value={date}
           max={today}
           data-testid={`${testId}-date`}
@@ -304,7 +304,7 @@ function CpiSettings() {
         </label>
         <label>
           Month it covers
-          <input type="month" value={month} max={today.slice(0, 7)} data-testid="cpi-month" onChange={(event) => setMonth(event.target.value)} />
+          <MonthField value={month} max={today.slice(0, 7)} data-testid="cpi-month" onChange={(event) => setMonth(event.target.value)} />
         </label>
         <Button type="submit" variant="outline" disabled={save.isPending} data-testid="cpi-save">
           {save.isPending ? 'Saving…' : 'Save'}

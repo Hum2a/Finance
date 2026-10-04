@@ -1005,6 +1005,14 @@ h1 {
   min-height: 0;
   overflow: hidden;
 }
+/* Activity forms are one scrolling column. The account drawer splits fields and a pinned footer instead. */
+.drawer form.activity-form {
+  gap: 18px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 28px 28px;
+}
 .drawer-fields {
   display: grid;
   gap: 17px;
@@ -1559,6 +1567,9 @@ label.check {
   }
   .drawer-fields {
     padding: 12px 20px 20px;
+  }
+  .drawer form.activity-form {
+    padding: 12px 20px 24px;
   }
   .drawer-footer {
     padding: 14px 20px 20px;

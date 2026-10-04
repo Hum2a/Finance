@@ -7,7 +7,6 @@ import type { LoginEmail } from './email';
 import { memoryRateLimitStore } from './rate-limit';
 
 const origin = 'http://127.0.0.1:8787';
-const allowed = 'owner@humza.website';
 
 async function testDb() {
   const client = new PGlite();
@@ -31,7 +30,6 @@ function buildApp(db: Awaited<ReturnType<typeof testDb>>, sent: LoginEmail[], te
   const deps: AppDeps = {
     openDb: () => ({ db: db as unknown as FinanceAuthDb }),
     secret: 'test-secret-at-least-32-characters-long',
-    allowedEmail: allowed,
     resendApiKey: 're_test',
     webOrigin: origin,
     secureCookies: false,

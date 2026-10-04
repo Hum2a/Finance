@@ -2,10 +2,12 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   adjacentTaxYear,
+  annualSalaryPence,
   EXPENSE_CATEGORIES,
   formatPence,
   incomePreferencesSchema,
   londonDate,
+  monthlySalaryPence,
   parsePoundsToPence,
   ukTaxYear,
   type IncomeResponse,
@@ -171,6 +173,7 @@ export function IncomePage() {
           ['Income received', summary.incomePence],
           ['Allowable expenses', summary.expensesPence],
           ['Profit', summary.profitPence],
+          ['Employment salary', summary.salaryGrossPence ?? 0],
           ['Estimated liability', summary.totalPence],
         ].map(([label, amount]) => (
           <section className="panel income-stat" key={String(label)}>
@@ -179,6 +182,8 @@ export function IncomePage() {
               data-testid={
                 label === 'Profit'
                   ? 'income-profit'
+                  : label === 'Employment salary'
+                  ? 'income-salary'
                   : label === 'Estimated liability'
                   ? 'income-liability'
                   : undefined
@@ -204,6 +209,8 @@ export function IncomePage() {
           </div>
           <dl>
             {[
+              ['Employment salary', summary.salaryGrossPence ?? 0],
+              ['PAYE already deducted', summary.salaryPayePence ?? 0],
               ['Income tax', summary.incomeTaxPence],
               ['Class 4 NI', summary.class4Pence],
               ['Savings income tax', summary.savingsTaxPence],
@@ -613,17 +620,48 @@ function IncomePreferences({
   onSaved: () => Promise<void>;
 }) {
   const previous = adjacentTaxYear(data.summary.taxYear, -1),
-    base = data.summary.mtdBaseTaxYear;
+    base = data.summary.mtdBaseTaxYear,
+    year = data.summary.taxYear;
+  const savedEntry = data.preferences.salaryEntryByYear[year] ?? 'annual';
+  const [entry, setEntry] = useState<'monthly' | 'annual'>(
+    savedEntry === 'monthly' ? 'monthly' : 'annual'
+  );
   const [error, setError] = useState<string | null>(null);
+  const pounds = (value: number | null | undefined) =>
+    value == null
+      ? ''
+      : `${Math.trunc(value / 100)}.${String(Math.abs(value) % 100).padStart(2, '0')}`;
+  const asEntered = (annual: number | null | undefined, mode: 'monthly' | 'annual') =>
+    annual == null ? '' : pounds(mode === 'monthly' ? monthlySalaryPence(annual) : annual);
+  const [grossText, setGrossText] = useState(() =>
+    asEntered(data.preferences.salaryGrossPenceByYear[year], savedEntry === 'monthly' ? 'monthly' : 'annual')
+  );
+  const [payeText, setPayeText] = useState(() =>
+    asEntered(data.preferences.salaryPayePenceByYear[year], savedEntry === 'monthly' ? 'monthly' : 'annual')
+  );
   const save = useMutation({
     mutationFn: (body: unknown) =>
       request('/api/settings', { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: onSaved,
   });
-  const pounds = (value: number | null | undefined) =>
-    value == null
-      ? ''
-      : `${Math.trunc(value / 100)}.${String(value % 100).padStart(2, '0')}`;
+  function chooseEntry(next: 'monthly' | 'annual') {
+    if (next === entry) return;
+    const convert = (text: string) => {
+      const parsed = parsePoundsToPence(text.trim());
+      if (parsed == null || parsed < 0) return text;
+      const annual = annualSalaryPence(entry, parsed);
+      return pounds(next === 'monthly' ? monthlySalaryPence(annual) : annual);
+    };
+    setGrossText(convert(grossText));
+    setPayeText(convert(payeText));
+    setEntry(next);
+  }
+  const grossPence = parsePoundsToPence(grossText.trim());
+  const payePence = parsePoundsToPence(payeText.trim());
+  const yearlyGross =
+    grossPence == null || grossPence < 0 ? null : annualSalaryPence(entry, grossPence);
+  const yearlyPaye =
+    payePence == null || payePence < 0 ? null : annualSalaryPence(entry, payePence);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
@@ -638,15 +676,34 @@ function IncomePreferences({
         );
       return parsed;
     };
+    const salaryAmount = (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) return null;
+      const parsed = parsePoundsToPence(trimmed);
+      if (parsed == null || parsed < 0)
+        throw new Error(
+          'Enter a valid non-negative amount, or leave it blank if unknown.'
+        );
+      return parsed;
+    };
     try {
+      const gross = salaryAmount(grossText);
+      const paye = salaryAmount(payeText);
       const body = incomePreferencesSchema.parse({
         taxPotAccountId: form.get('account') || null,
         previousYearLiabilityPenceByYear: { [previous]: amount('previous') },
         taxCollectedAtSourcePenceByYear: {
           [previous]: amount('source'),
-          [data.summary.taxYear]: amount('currentSource'),
+          [year]: amount('currentSource'),
         },
         mtdQualifyingIncomePenceByYear: { [base]: amount('qualifying') },
+        salaryGrossPenceByYear: {
+          [year]: gross == null ? null : annualSalaryPence(entry, gross),
+        },
+        salaryPayePenceByYear: {
+          [year]: paye == null ? null : annualSalaryPence(entry, paye),
+        },
+        salaryEntryByYear: { [year]: gross == null ? null : entry },
       });
       await save.mutateAsync(body);
     } catch (reason) {
@@ -655,8 +712,60 @@ function IncomePreferences({
   }
   return (
     <section className="panel income-preferences">
-      <h2>Tax pot & earlier returns</h2>
+      <h2>Salary, tax pot & earlier returns</h2>
       <form className="income-form" onSubmit={submit}>
+        <fieldset className="income-period">
+          <legend>Salary for {year}</legend>
+          <Button
+            type="button"
+            variant={entry === 'monthly' ? 'default' : 'outline'}
+            aria-pressed={entry === 'monthly'}
+            onClick={() => chooseEntry('monthly')}
+          >
+            Monthly
+          </Button>
+          <Button
+            type="button"
+            variant={entry === 'annual' ? 'default' : 'outline'}
+            aria-pressed={entry === 'annual'}
+            onClick={() => chooseEntry('annual')}
+          >
+            Yearly
+          </Button>
+        </fieldset>
+        <label>
+          Gross pay (£)
+          <input
+            name="salary"
+            inputMode="decimal"
+            data-testid="salary-gross"
+            value={grossText}
+            onChange={(event) => setGrossText(event.target.value)}
+            placeholder={entry === 'monthly' ? 'Each month' : 'Whole tax year'}
+          />
+        </label>
+        <label>
+          PAYE already deducted (£)
+          <input
+            name="paye"
+            inputMode="decimal"
+            data-testid="salary-paye"
+            value={payeText}
+            onChange={(event) => setPayeText(event.target.value)}
+            placeholder={entry === 'monthly' ? 'Each month' : 'Whole tax year'}
+          />
+        </label>
+        <p className="hint" data-testid="salary-equivalent">
+          {entry === 'monthly'
+            ? `Yearly equivalent ${yearlyGross == null ? '—' : formatPence(yearlyGross)}. PAYE ${yearlyPaye == null ? '—' : formatPence(yearlyPaye)}.`
+            : `Monthly equivalent ${yearlyGross == null ? '—' : formatPence(monthlySalaryPence(yearlyGross))}. PAYE ${yearlyPaye == null ? '—' : formatPence(monthlySalaryPence(yearlyPaye))}.`}
+        </p>
+        <p className="hint">
+          Monthly means twelve equal months of {year}. Leave gross pay blank
+          when there is no employment income. Enter PAYE here only, not again
+          under tax collected at source. Class 1 National Insurance is not part
+          of the estimate.
+        </p>
         <label>
           Tax pot account
           <select

@@ -12,6 +12,7 @@ import { useState, type FormEvent } from 'react';
 import { Archive, CheckCircle2, Flag, Pencil, Plus, Target, TrendingDown, TrendingUp } from 'lucide-react';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
+import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
 import { MoneyTicker } from '../components/magic-ui/number-ticker';
 import { ApiError, loadOverview } from '../sheet/api';
@@ -284,7 +285,7 @@ function GoalDialog({
           </label>
           <label>
             Target date
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} data-testid="goal-date" />
+            <DateField value={date} onChange={(event) => setDate(event.target.value)} data-testid="goal-date" />
           </label>
         </div>
         <fieldset className="goal-accounts">

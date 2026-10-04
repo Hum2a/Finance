@@ -374,6 +374,9 @@ export async function replaceUserData(
           ...(settings.previousYearLiabilityPenceByYear !== undefined ? { previousYearLiabilityPenceByYear: settings.previousYearLiabilityPenceByYear } : {}),
           ...(settings.taxCollectedAtSourcePenceByYear !== undefined ? { taxCollectedAtSourcePenceByYear: settings.taxCollectedAtSourcePenceByYear } : {}),
           ...(settings.mtdQualifyingIncomePenceByYear !== undefined ? { mtdQualifyingIncomePenceByYear: settings.mtdQualifyingIncomePenceByYear } : {}),
+          ...(settings.salaryGrossPenceByYear !== undefined ? { salaryGrossPenceByYear: settings.salaryGrossPenceByYear } : {}),
+          ...(settings.salaryPayePenceByYear !== undefined ? { salaryPayePenceByYear: settings.salaryPayePenceByYear } : {}),
+          ...(settings.salaryEntryByYear !== undefined ? { salaryEntryByYear: settings.salaryEntryByYear } : {}),
           taxBandByYear: settings.taxBandByYear, otherIncomePenceByYear: settings.otherIncomePenceByYear,
           ...(settings.dateOfBirth !== undefined ? { dateOfBirth: settings.dateOfBirth } : {}) },
       });

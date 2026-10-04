@@ -41,7 +41,6 @@ const client = new PGlite();
 const db = drizzle(client, { schema });
 const env: ApiBindings = {
   DATABASE_URL: 'unused-test-db',
-  ALLOWED_EMAIL: ' OWNER@EXAMPLE.COM ',
   RESEND_API_KEY: 're_test',
   BETTER_AUTH_SECRET: 'test-only',
   WEB_ORIGIN: 'https://finance.example.com',
@@ -129,6 +128,10 @@ beforeEach(async () => {
   await db.delete(notificationLog);
   await db.delete(userSettings);
   await db.delete(auditEvents);
+  await db.insert(userSettings).values({
+    userId: 'other',
+    notifications: Object.fromEntries(Object.keys(DEFAULT_NOTIFICATION_SETTINGS).map((key) => [key, false])),
+  });
   fakeFetch.mockReset();
   fakeFetch.mockResolvedValue(new Response('{"id":"email"}', { status: 200 }));
   testSend.mockClear();
@@ -182,12 +185,8 @@ describe('scheduled notifications with PGlite and fake Resend', () => {
       )
     ).toBe(true);
   });
-  it('does nothing before sign-in or at the alternate UTC hour', async () => {
+  it('does nothing at the alternate UTC hour', async () => {
     await run('2026-10-04T07:00:00Z');
-    await run('2026-10-04T06:00:00Z', {
-      ...env,
-      ALLOWED_EMAIL: 'not-created@example.com',
-    });
     expect(fakeFetch).not.toHaveBeenCalled();
   });
   it('honours every toggle and sends no daily email with nothing new', async () => {
@@ -303,6 +302,7 @@ describe('authenticated settings and exports', () => {
         })
       ).status
     ).toBe(401);
+    await db.delete(userSettings);
     await db.insert(userSettings).values([
       { userId: 'owner', notifications: { laterPreference: 'keep' } },
       { userId: 'other', notifications: { weeklyDigest: true } },

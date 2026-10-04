@@ -110,6 +110,19 @@ test('adds a client and invoice, marks it paid and updates the tax estimate and 
     'max',
     String(data.summary.taxPot.setAsideTargetToDatePence)
   );
+  await page.getByRole('button', { name: 'Monthly', exact: true }).click();
+  await page.getByTestId('salary-gross').fill('3000');
+  await page.getByTestId('salary-paye').fill('400');
+  await expect(page.getByTestId('salary-equivalent')).toContainText('£36,000.00');
+  await expect(page.getByTestId('salary-equivalent')).toContainText('£4,800.00');
+  await page.getByRole('button', { name: 'Save tax preferences' }).click();
+  await expect(page.getByTestId('income-salary')).toContainText('£36,000.00');
+  const withSalary = await (await page.request.get('/api/income')).json();
+  expect(withSalary.summary.salaryGrossPence).toBe(3_600_000);
+  expect(withSalary.summary.salaryPayePence).toBe(480_000);
+  await expect(page.getByTestId('income-liability')).toContainText(
+    formatPence(withSalary.summary.totalPence)
+  );
   await page.screenshot({
     path: testInfo.outputPath('income-light.png'),
     fullPage: true,

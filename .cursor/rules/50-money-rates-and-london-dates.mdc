@@ -1,0 +1,21 @@
+---
+description: "Finance: Money rates and London dates"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 50 - Money rates and London dates
+
+- Money is always integer pence.
+- Never store pounds.
+- Never use floating point for money.
+- `MONEY_MINOR_UNIT` in `@finance/shared` is `pence`.
+- Calendar dates and "today" use `Europe/London`.
+- `APP_TIMEZONE` in `@finance/shared` is that zone.
+- Do not use the server's local zone or UTC as the user's calendar day.
+- Rates use integer basis points (`RATE_UNIT = 'basis_points'`); 525 means 5.25% AER. Distinguish APR, AER and real rates and reuse the corresponding helpers.
+- Parse decimal strings with shared money helpers; never `parseFloat(value) * 100`. Validate safe integer/storage ranges, use integer arithmetic/BigInt for fractions and round at the calculation's defined boundary.
+- Reuse shared `calendar.ts` and `tax-year.ts`. Calendar dates are validated YYYY-MM-DD values, distinct from timestamps; never derive the user's day by truncating UTC.
+- UK tax years start on 6 April; use `ukTaxYear` and shared tax-year schemas. Report paths use dash years such as `2026-27`.
+- Test midnight/DST, leap days, month ends and tax-year edges when affected. Planned, pending, future and posted records are different; a date arriving never automatically posts a plan.

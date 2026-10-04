@@ -1,0 +1,16 @@
+---
+description: "Finance: FSCS deposit protection"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 170 - FSCS deposit protection
+
+- FSCS: `providers.licence_group` (nullable text) marks brands that share one banking licence; the same value means one institution, null means its own licence.
+- Never hard-code a brand-to-licence list in logic.
+- `fscsExposure` in `packages/shared/src/fscs.ts` totals deposits per licence against `fscsLimitOn(date)` (`FSCS_DEPOSIT_LIMITS` holds each limit with its effective date and `FSCS_SOURCE_URL`; £120,000 from 1 December 2025).
+- Investments (stocks & shares and innovative finance ISAs) and pensions or liabilities are not deposits.
+- Amber is over 80% and red is over 100%.
+- The `fscsLimit` reminder fires once per group with key `fscs:<group>`.
+- `countsAsSavings` alone is insufficient for deposit protection; apply the shared deposit-eligibility filter. Test exact thresholds, licence grouping, null groups and effective-date changes.

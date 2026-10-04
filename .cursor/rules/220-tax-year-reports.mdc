@@ -1,0 +1,20 @@
+---
+description: "Finance: Tax year reports"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 220 - Tax year reports
+
+- Tax-year reports: build JSON, page and CSV from shared `buildTaxYearReport`; validate years with the shared tax-year schema and use dash paths.
+- Default to the last completed London tax year.
+- Only posted interest and cash-basis records enter reports; exclude planned entries and projections.
+- Include archived accounts and scope every source query by `user_id`.
+- Compose the existing activity, ISA, LISA, PSA, freelance and carry-forward helpers.
+- Unknown tax bands and missing balances remain explicit, never invented zeroes.
+- Opening/closing balances are the last statement on or before the respective 5 April, with source dates; accounts opened mid-year have no opening balance.
+- Distinguish LISA bonus payment dates from contribution-year entitlement, and cash-year tax payments from liability-year payments.
+- Reuse the CSV helper, keep amounts in integer pence, protect spreadsheet text, and print without navigation or decorative backgrounds.
+- Reports are computed data and need no new persistence.
+- `GET /api/reports/:taxYear` returns the contract; append `.csv` for export. Keep responses private/no-cache and the browser report printable. Read/update `docs/tax-year-reports.md`.

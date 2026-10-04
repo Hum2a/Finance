@@ -1,0 +1,17 @@
+---
+description: "Finance: Activity statements and linked transfers"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 120 - Activity statements and linked transfers
+
+- Shared `activity.ts`/`activity-ledger.ts` owns kinds, signs, validation, reconciliation and analytics. Statement snapshots are end-of-day checkpoints and already include same-day movements.
+- Posted `affects_balance` movements alter calculated balances between statements. Historical entries with it disabled explain funding/ISA history; editing earlier movements does not change later confirmed statements.
+- Planned/future entries are not received money. Confirm actual receipt dates; unexplained statement gaps remain gaps, never invented interest.
+- Use shared `recordTransfer`: both sides save/edit/delete together with separate sent/received dates. Transfers are excluded from new funding; in-transit money is absent from those account balances.
+- Ordinary transfers into an ISA may subscribe; formal supported provider transfers do not. LISA transfers need provider-confirmed treatment and are not offered by the ordinary form. Preserve documented subscription-attribution limitations after formal transfers.
+- Flexible withdrawals/replacements follow recorded order, same account/year. Imports process withdrawals before replacements; editing earlier history can change allowance.
+- Activity import previews errors/duplicates, accepts up to 200 rows per account and saves atomically. Linked transfers/card payments use dedicated forms. Preserve filtered exports, flags and linkage metadata.
+- Read/update `docs/account-activity.md` for changed reconciliation/import semantics.

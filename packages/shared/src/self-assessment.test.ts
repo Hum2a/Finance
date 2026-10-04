@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  annualSalaryPence,
   estimateSelfAssessmentTax,
   freelanceProfit,
   freelanceProfitByYear,
   invoiceInputSchema,
+  monthlySalaryPence,
   paymentsOnAccount,
   summariseSelfAssessment,
   type IncomeContext,
@@ -121,6 +123,64 @@ describe('cash-basis freelance tax', () => {
     expect(() => estimateSelfAssessmentTax(100.5, 0, '2026/27')).toThrow(
       'integer pence'
     );
+  });
+  it('charges income tax on salary plus profit, and Class 4 on profit only', () => {
+    const profitOnly = estimateSelfAssessmentTax(2_500_000, 0, '2026/27');
+    const withSalary = estimateSelfAssessmentTax(
+      2_500_000,
+      0,
+      '2026/27',
+      1_257_000
+    );
+    expect(withSalary.class4Pence).toBe(profitOnly.class4Pence);
+    expect(withSalary.incomeTaxPence).toBe(500_000);
+    expect(withSalary.personalAllowancePence).toBe(1_257_000);
+    expect(
+      estimateSelfAssessmentTax(0, 0, '2026/27', 1_257_000)
+        .suggestedSetAsideBps
+    ).toBe(2000);
+  });
+  it('stores a monthly salary as twelve months and reduces the amount still due by PAYE', () => {
+    expect(annualSalaryPence('monthly', 300_000)).toBe(3_600_000);
+    expect(monthlySalaryPence(3_600_000)).toBe(300_000);
+    expect(monthlySalaryPence(6)).toBe(1);
+    const withoutPaye = summariseSelfAssessment(
+      context({ salaryGrossPenceByYear: { '2026/27': 4_000_000 } })
+    );
+    const withPaye = summariseSelfAssessment(
+      context({
+        salaryGrossPenceByYear: { '2026/27': 4_000_000 },
+        salaryPayePenceByYear: { '2026/27': 400_000 },
+      })
+    );
+    expect(withoutPaye).toMatchObject({
+      salaryGrossPence: 4_000_000,
+      salaryMonthlyPence: monthlySalaryPence(4_000_000),
+      salaryPayePence: 0,
+      class4Pence: 0,
+      incomeTaxPence: 548_600,
+      stillDuePence: 548_600,
+      previousLiabilityKnown: false,
+    });
+    expect(withPaye.stillDuePence).toBe(148_600);
+    expect(withPaye.previousLiabilityKnown).toBe(false);
+    expect(
+      summariseSelfAssessment(
+        context({
+          salaryGrossPenceByYear: { '2025/26': 4_000_000 },
+          salaryPayePenceByYear: { '2025/26': 400_000 },
+        })
+      ).previousLiabilityKnown
+    ).toBe(true);
+    const relief = projectPsa({
+      ...context(),
+      estimatedFreelanceProfitPenceByYear: { '2026/27': 6_000_000 },
+      employmentIncomePenceByYear: { '2026/27': 1_000_000 },
+    });
+    expect(relief).toMatchObject({
+      incomeSource: 'salary',
+      otherIncomePence: 7_000_000,
+    });
   });
   it('reuses starting-rate/PSA relief and stacks savings across bands at the correct annual rates', () => {
     expect(

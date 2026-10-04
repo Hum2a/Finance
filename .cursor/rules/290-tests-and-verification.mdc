@@ -1,0 +1,17 @@
+---
+description: "Finance: Tests and verification"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 290 - Tests and verification
+
+- Vitest includes `packages/*/src/**/*.test.ts`, `apps/*/src/**/*.test.ts` and `scripts/**/*.test.ts`; shared/DB aliases resolve source directly. Use isolated fixtures/dependencies, never production credentials/data.
+- Focused commands: `npm run test:unit -- <test paths>` and `npm run test:e2e -- <spec paths>`. Extend nearby suites; avoid tests that only mirror implementation.
+- Financial cases cover exact pence/signs, rounding, unknown vs zero, London/tax-year edges, plans/future exclusions and assumptions. API cases cover auth, cross-user reads/writes/links and atomic failures.
+- Playwright runs Chromium mobile (Pixel 7) and desktop. Managed servers are real Hono on PGlite and Vite; migrations come from the ordered journal. Reuse `e2e/support/sign-in.ts`.
+- `PLAYWRIGHT_NO_SERVER=1` requires suitable existing test servers; never aim tests at production. `FINANCE_E2E_WEB_PORT`/`FINANCE_E2E_API_PORT` support isolated ports/results.
+- Relevant checks are `typecheck`, `lint`, `agents:check`, unit tests and affected browser flows; CI runs these. `lint` checks security/config, not general formatting or complete type safety.
+- Worker/runtime changes require local bundle validation below. Documentation/generator-only changes need generator tests/context checks, not unrelated browser suites.
+- Run one focused verification batch after implementation/tests, then recheck failures or newly changed areas only. Report failed/pre-existing checks honestly without weakening them.

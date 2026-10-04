@@ -1,0 +1,15 @@
+---
+description: "Finance: ISA limits and flexible subscriptions"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 130 - ISA limits and flexible subscriptions
+
+- UK tax years start 6 April; use `ukTaxYear`. Resolve sourced `ISA_LIMITS_BY_TAX_YEAR` through `limitsForTaxYear(taxYear, dateOfBirth)` before `summariseIsaAllowance`.
+- From 2027/28, cash subscriptions count against £12,000 cash and £20,000 overall limits. The cash limit and non-cash-to-cash formal-transfer restriction do not apply if the saver turns 65 by 5 April of the year. Unknown age assumes the lower cash limit.
+- Future years use latest known limits with `assumed: true`; surface it. Verify authoritative sources when changing statutory tables and retain effective years/URLs.
+- Reuse `activityIsaSubscriptions`: withdrawals consume current-year subscriptions first; replacements use previous-year replacement room first. Do not conflate personal transfers, formal transfers and flexible replacements.
+- LISA subscriptions count toward lifetime/overall limits; government bonuses do not. Spending imports never create contributions/ISA subscriptions.
+- Test affected tax-year edges, chronology, multiple accounts, missing age, 65-year exceptions and future assumptions.

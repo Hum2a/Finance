@@ -1,6 +1,6 @@
 import { registerIncomeRoutes } from './income/routes';
 import { registerReportRoutes } from './reports/routes';
-import { createAuthDb, type FinanceAuthDb } from '@finance/db';
+import { createAuthDb, setRlsUser, verification, type FinanceAuthDb, type RlsContext } from '@finance/db';
 import {
   LOGIN_MESSAGE,
   RATE_LIMIT_MESSAGE,
@@ -8,9 +8,12 @@ import {
   healthResponseSchema,
   loginRequestSchema,
 } from '@finance/shared';
+import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { recordAudit, recordOtpRequested } from './audit';
-import { isAllowedEmail, normalizeEmail } from './auth/allowlist';
+import { normalizeEmail } from './auth/allowlist';
+import { authRlsContext } from './auth/rls-context';
+import { sessionTokenFromRequest } from './auth/session-cookie';
 import { createAuth, type FinanceAuth } from './auth/create-auth';
 import { runWithLoginDraft, type LoginDraft } from './auth/draft';
 import { sendLoginEmail, type LoginEmail } from './auth/email';
@@ -42,7 +45,6 @@ export type ApiBindings = {
   DATABASE_URL: string;
   RESEND_API_KEY: string;
   BETTER_AUTH_SECRET: string;
-  ALLOWED_EMAIL: string;
   WEB_ORIGIN?: string;
   OTP_TEST_HOOK?: string;
   RATE_LIMIT?: KVNamespace;
@@ -59,13 +61,13 @@ export type ApiEnv = { Bindings: ApiBindings; Variables: AppVars };
 
 type OpenedDb = {
   db: FinanceAuthDb;
+  setContext?: (ctx: RlsContext) => Promise<void>;
   end?: () => Promise<void>;
 };
 
 export type AppDeps = {
-  openDb: () => OpenedDb;
+  openDb: () => OpenedDb | Promise<OpenedDb>;
   secret: string;
-  allowedEmail: string;
   resendApiKey: string;
   webOrigin: string;
   secureCookies: boolean;
@@ -106,17 +108,15 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
     if (limit === 'limited') {
       return c.json({ message: RATE_LIMIT_MESSAGE }, 429);
     }
-    if (!isAllowedEmail(email, deps.allowedEmail)) {
-      return c.json({ message: LOGIN_MESSAGE });
-    }
 
-    const opened = deps.openDb();
+    const opened = await deps.openDb();
     const draft: LoginDraft = {
       sent: false,
       send: (input) => deps.sendEmail({ to: email, otp: input.otp, url: input.url }),
     };
     try {
-      const auth = authFromDeps(deps, opened.db);
+      await opened.setContext?.({ loginEmail: email, auditPreUser: true });
+      const auth = authFromDeps(deps, opened.db, () => email);
       await runWithLoginDraft(draft, async () => {
         const headers = requestHeaders(c.req.raw.headers, deps.webOrigin);
         await auth.api.sendVerificationOTP({
@@ -157,9 +157,19 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
 
   app.on(['GET', 'POST'], '/api/auth/*', async (c) => {
     const deps = getDeps(c.env);
-    const opened = deps.openDb();
+    const opened = await deps.openDb();
     try {
-      const auth = authFromDeps(deps, opened.db);
+      const ctx = await authRlsContext(c.req.raw, deps.secret);
+      await opened.setContext?.(ctx);
+      if (ctx.verificationIdentifier?.startsWith('magic-link:')) {
+        ctx.loginEmail = (await magicLinkEmail(opened.db, ctx.verificationIdentifier)) ?? null;
+        if (ctx.loginEmail) await opened.setContext?.(ctx);
+      }
+      const auth = authFromDeps(deps, opened.db, () => ctx.loginEmail ?? '');
+      if (ctx.sessionToken) {
+        const session = await auth.api.getSession({ headers: c.req.raw.headers }).catch(() => null);
+        if (session) await setRlsUser(opened.db, session.user.id);
+      }
       // Passkey changes are audited against the signed-in user, read before the change.
       const changingPasskey = c.req.path === PASSKEY_PATHS.register || c.req.path === PASSKEY_PATHS.remove;
       const before = changingPasskey ? await auth.api.getSession({ headers: c.req.raw.headers }).catch(() => null) : null;
@@ -185,10 +195,12 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
     }
 
     const deps = getDeps(c.env);
-    const opened = deps.openDb();
+    const opened = await deps.openDb();
     let release = opened.end;
     try {
-      const auth = authFromDeps(deps, opened.db);
+      const sessionToken = await sessionTokenFromRequest(c.req.raw, deps.secret);
+      await opened.setContext?.({ sessionToken });
+      const auth = authFromDeps(deps, opened.db, () => '');
       let session: Awaited<ReturnType<typeof auth.api.getSession>> | null = null;
       try {
         session = await auth.api.getSession({ headers: c.req.raw.headers });
@@ -196,6 +208,7 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
         return c.json({ error: 'Unauthorized' }, 401);
       }
       if (!session) return c.json({ error: 'Unauthorized' }, 401);
+      await opened.setContext?.({ sessionToken, userId: session.user.id });
       c.set('user', {
         id: session.user.id,
         email: session.user.email,
@@ -249,15 +262,30 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
   return app;
 }
 
-function authFromDeps(deps: AppDeps, db: unknown): FinanceAuth {
+function authFromDeps(deps: AppDeps, db: unknown, loginEmail: () => string): FinanceAuth {
   return createAuth({
     db,
     secret: deps.secret,
-    allowedEmail: deps.allowedEmail,
+    loginEmail,
     baseURL: deps.webOrigin,
     secureCookies: deps.secureCookies,
     rateLimit: deps.rateLimit,
   });
+}
+
+async function magicLinkEmail(db: FinanceAuthDb, identifier: string): Promise<string | null> {
+  const [row] = await db
+    .select({ value: verification.value })
+    .from(verification)
+    .where(eq(verification.identifier, identifier))
+    .limit(1);
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(row.value) as { email?: unknown };
+    return typeof parsed.email === 'string' ? normalizeEmail(parsed.email) : null;
+  } catch {
+    return null;
+  }
 }
 
 function requestHeaders(incoming: Headers, webOrigin: string): Headers {
@@ -276,7 +304,6 @@ export const app = createApp((env) => {
   return {
     openDb: () => createAuthDb(env.DATABASE_URL),
     secret: env.BETTER_AUTH_SECRET,
-    allowedEmail: env.ALLOWED_EMAIL,
     resendApiKey: env.RESEND_API_KEY,
     webOrigin,
     secureCookies: webOrigin.startsWith('https://'),

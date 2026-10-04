@@ -63,6 +63,29 @@ test('create a goal linked to two accounts and see progress and the monthly amou
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test('the goal date opens a calendar and stores the chosen day', async ({ page }) => {
+  await page.goto('/goals');
+  await page.getByTestId('add-goal').click();
+  const dialog = page.getByTestId('goal-dialog');
+  const field = dialog.getByTestId('goal-date');
+  await dialog.getByTestId('date-field-open').click();
+  const calendar = page.getByRole('dialog', { name: 'Choose a date' });
+  await expect(calendar).toBeVisible();
+  await calendar.getByLabel('Month', { exact: true }).selectOption('6');
+  await calendar.getByLabel('Year', { exact: true }).selectOption('2027');
+  const day = new Intl.DateTimeFormat('en-GB', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(2027, 5, 15)));
+  await calendar.getByRole('gridcell', { name: day }).click();
+  await expect(calendar).toBeHidden();
+  await expect(field).toHaveValue('2027-06-15');
+  await expect(dialog.locator('.date-field-face')).toHaveText('15 Jun 2027');
+});
+
 test('the dashboard forecast lists its assumptions and switches horizon', async ({ page }) => {
   await page.route('**/api/balances/history**', (route) =>
     route.fulfill({

@@ -13,6 +13,7 @@ import {
   type RateHistory,
 } from '@finance/shared';
 import { useRef, useState, type FormEvent } from 'react';
+import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { saveCheckpoint, saveRate, saveTransfer } from './api';
@@ -160,8 +161,7 @@ export function TransferForm({
         <div className="form-pair">
           <label>
             Sent date
-            <input
-              type="date"
+            <DateField
               value={sent}
               onChange={(event) => {
                 setSent(event.target.value);
@@ -173,8 +173,7 @@ export function TransferForm({
           </label>
           <label>
             Received date
-            <input
-              type="date"
+            <DateField
               value={received}
               onChange={(event) => {
                 setReceived(event.target.value);
@@ -319,8 +318,7 @@ export function CheckpointForm({
         </label>
         <label>
           Statement date
-          <input
-            type="date"
+          <DateField
             value={date}
             disabled={!!initial}
             max={data.asOf}
@@ -436,8 +434,7 @@ export function RateForm({
         </label>
         <label>
           Effective date
-          <input
-            type="date"
+          <DateField
             value={date}
             onChange={(event) => setDate(event.target.value)}
             required
@@ -454,8 +451,7 @@ export function RateForm({
         {bonus && (
           <label>
             Bonus ends
-            <input
-              type="date"
+            <DateField
               value={ends}
               min={date}
               onChange={(event) => setEnds(event.target.value)}

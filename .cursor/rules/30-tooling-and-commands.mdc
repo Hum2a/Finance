@@ -1,0 +1,16 @@
+---
+description: "Finance: Tooling and commands"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 30 - Tooling and commands
+
+- Use npm workspaces only, never pnpm or yarn. Node is 22 or newer (`.nvmrc`); respect the root `packageManager`, engines and `package-lock.json`. CI uses `npm ci`.
+- New root scripts use `<domain>:<action>`; `dev`, `build` and `typecheck` are aggregates. Existing root `lint` and workspace `dev`/`build`/`preview`/`deploy` are established exceptions; do not rename them incidentally.
+- Root commands: `npm run dev`, `dev:web`, `dev:api`, `build`, `typecheck`, `lint`, `test:unit`, `test:e2e`, `agents:sync`, `agents:check`, `db:generate`, `db:migrate`, `db:seed` and `deploy:worker`.
+- Development uses Vite on 5173 and Wrangler on 8787; Vite proxies `/api` to preserve the same-origin model.
+- Install dependencies in their owning workspace, e.g. `npm install <package> -w @finance/web`, and update the lockfile. Shared/DB packages expose compiled `dist` entries; preserve build order and TypeScript project references.
+- `secrets:sync` and `secrets:rotate-auth` can deploy and change live credentials; they are not read-only setup/verification. `db:seed` replaces the specified user's savings rows, so use isolated development data.
+- Keep Windows commands compatible with PowerShell. Use the direct Wrangler dry-run in the operations category for bundle validation.

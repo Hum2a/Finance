@@ -1,0 +1,15 @@
+---
+description: "Finance: Accessibility responsive behaviour and performance"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 270 - Accessibility responsive behaviour and performance
+
+- Preserve keyboard access, visible focus, field labels, sufficient contrast, semantic controls, meaningful validation and Radix dialog focus management.
+- Financial meaning survives without color/hover/motion. Provide exact accessible money values, useful headings/status messages and chart/table alternatives where needed.
+- Verify changed UI on desktop/mobile, in light/dark themes and reduced motion; check touch targets, overflow, forms, dialogs and dense tables.
+- Browser tests use role/label selectors and observable outcomes rather than implementation details or fragile timeouts. Cover changed principal flows and interaction regressions, including smooth state entry/return, press cancellation, keyboard/touch feedback and the reduced-motion exception in rule 260.
+- Preserve lazy loading; avoid heavy effects in financial grids, unnecessary requests, render loops, duplicate calculations and third-party runtime assets.
+- Do not cache API finances or show stale offline numbers for apparent speed. Before completion verify toolbox reuse, shell/tokens, touch/keyboard, themes, motion and relevant checks.

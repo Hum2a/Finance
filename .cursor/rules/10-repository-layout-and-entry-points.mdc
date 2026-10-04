@@ -1,0 +1,16 @@
+---
+description: "Finance: Repository layout and entry points"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 10 - Repository layout and entry points
+
+- `apps/web/src/main.tsx` owns browser routes and lazy loading. `RequireAuth` guards signed-in pages; `AppShell` provides responsive navigation. `/` is Accounts; pages also include `/dashboard`, `/activity`, `/cards`, `/interest`, `/goals`, `/spending`, `/income`, `/reports`, `/quick-update`, `/settings`, `/audit` and `/login`.
+- Web feature directories contain pages, forms and API adapters. Shared UI lives in `components/`, hooks in `hooks/`, tokens in `app.css`, static assets in `public/` and service-worker code in `src/sw/`.
+- `apps/api/src/index.ts` is the Worker entry; `app.ts` wires dependencies, middleware and feature route registrars. `savings/http.ts` supplies request/error helpers.
+- `packages/shared/src/` owns contracts and pure financial/calendar calculations; export additions through `index.ts`. `packages/db/src/` owns factories, balance queries and `schema/`; `packages/db/migrations/` owns SQL and Drizzle metadata.
+- `e2e/` contains browser flows/sign-in support. Unit tests are colocated `*.test.ts`. `apps/api/src/e2e-server.ts` runs the real Hono app on isolated PGlite.
+- `scripts/` owns context generation, migration loading, security lint, secrets and assets. `.github/workflows/ci.yml` owns verification and migration/deployment sequencing.
+- Read relevant `docs/account-activity.md`, `docs/credit-cards.md`, `docs/email-reminders.md`, `docs/income-and-tax.md` and `docs/tax-year-reports.md`; update them when their documented behaviour changes.

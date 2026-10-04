@@ -166,7 +166,8 @@ export function ReportsPage() {
     );
   const r = query.data,
     psa = r.psa?.summary,
-    freelance = r.freelance;
+    freelance = r.freelance,
+    salary = r.salary;
   return (
     <motion.div
       className="report-page"
@@ -410,6 +411,25 @@ export function ReportsPage() {
               Set your tax band in Settings
             </Link>
           )}
+        </Section>
+      )}
+      {salary && (
+        <Section
+          title="Employment salary"
+          note="Yearly gross for this tax year. Monthly is twelve equal months. PAYE is income tax already taken from pay."
+        >
+          <div className="report-metrics">
+            {[
+              ['Yearly gross', salary.grossPence],
+              ['Monthly equivalent', salary.monthlyPence],
+              ['PAYE already deducted', salary.payePence],
+            ].map(([label, value]) => (
+              <div key={String(label)}>
+                <span>{label}</span>
+                <strong>{money(value as number)}</strong>
+              </div>
+            ))}
+          </div>
         </Section>
       )}
       {freelance && (

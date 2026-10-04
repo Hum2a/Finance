@@ -1,0 +1,20 @@
+---
+description: "Finance: PWA offline shell and quick update"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 280 - PWA offline shell and quick update
+
+- `requireAuth` covers every `/api/*` route except `/api/health` and `/api/auth/*`.
+- Create the auth client inside the request from `c.env`.
+- Do not add CORS.
+- The service worker (`apps/web/src/sw`) caches only the static shell and hashed assets; it must never cache `/api/*`, non-GET or cross-origin requests, and offline pages show `offline.html`, never stale numbers.
+- `/sw.js` is served `no-cache` from `cloudflareHeadersFile`.
+- Quick update (`/quick-update`): the queue is `quickUpdateQueue` (active accounts that are stale for their own `stale_after_days` or older than the chosen days, default 7).
+- Edits stay in session storage and save in one `POST /api/balances/bulk` call at the end, so a session is one `bulk_update` audit event and every snapshot goes through `upsertBalanceSnapshot` for today in `Europe/London`.
+- `needsConfirmation` asks before a change over 20% or a falling regular saver.
+- Never animate the editable value.
+- Preserve service-worker registration/update toast and static install metadata/icons without weakening cache/CSP boundaries.
+- Test cache exclusions/offline fallback and quick-update queue/confirmation/draft recovery/bulk save when affected. Local passkeys use localhost, not an IP.

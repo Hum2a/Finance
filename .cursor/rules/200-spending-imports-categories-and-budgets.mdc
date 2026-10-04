@@ -1,0 +1,15 @@
+---
+description: "Finance: Spending imports categories and budgets"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 200 - Spending imports categories and budgets
+
+- Spending: `transactions` (negative pence is money out; unique on user, source and `external_ref` when set), `categories` (`kind` spending, income or transfer), `category_rules` (lowest `priority` first, first match wins), `imports`, `budgets` and `import_presets` are user-scoped.
+- CSVs from Emma and Monzo are parsed in the browser with `packages/shared/src/spending.ts` (always show the column mapping; dates to `Europe/London` calendar days; amounts from decimal strings to pence without floats; non-GBP rows rejected) and sent to `POST /api/imports` in batches of `IMPORT_BATCH_SIZE`.
+- Rows without a reference are held back as possible duplicates unless confirmed.
+- Imports never create contributions or ISA subscriptions; a transfer-kind transaction may only link to an existing contribution (`contribution_id`).
+- Transfer categories are excluded from spending.
+- Transactions stream from `GET /api/export/transactions.csv` (routes that stream set `keepDbOpen`); the other spending tables are in the CSV zip, and all are in the version 2 backup as one all-or-nothing group.

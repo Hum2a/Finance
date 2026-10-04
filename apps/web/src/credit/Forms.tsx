@@ -18,6 +18,7 @@ import {
   type CreditStatement,
   type CreditTransferInput,
 } from '@finance/shared';
+import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
 import { Button } from '../components/ui/button';
 import { AnimatedButton } from '../components/animate-ui/button';
@@ -232,8 +233,7 @@ export function CardForm({
         <div className="form-pair">
           <label>
             Card opened
-            <input
-              type="date"
+            <DateField
               value={draft.openedOn}
               max={data.asOf}
               onChange={(event) => {
@@ -246,8 +246,7 @@ export function CardForm({
           </label>
           <label>
             Opening balance date
-            <input
-              type="date"
+            <DateField
               value={draft.openingRecordedOn}
               min={draft.openedOn}
               max={data.asOf}
@@ -321,8 +320,7 @@ export function CardForm({
               </label>
               <label>
                 Purchase promo ends
-                <input
-                  type="date"
+                <DateField
                   value={draft.purchasePromoEndsOn ?? ''}
                   onChange={(event) => change('purchasePromoEndsOn', event.target.value || null)}
                 />
@@ -341,8 +339,7 @@ export function CardForm({
               </label>
               <label>
                 Transfer promo ends
-                <input
-                  type="date"
+                <DateField
                   value={draft.transferPromoEndsOn ?? ''}
                   onChange={(event) => change('transferPromoEndsOn', event.target.value || null)}
                 />
@@ -601,8 +598,7 @@ export function CreditEntryForm({
         <div className="form-pair">
           <label>
             Posted date
-            <input
-              type="date"
+            <DateField
               value={date}
               onChange={(event) => {
                 setDate(event.target.value);
@@ -659,8 +655,7 @@ export function CreditEntryForm({
                 {funding && (
                   <label>
                     Cash debit date
-                    <input
-                      type="date"
+                    <DateField
                       value={debited}
                       max={date}
                       onChange={(event) => setDebited(event.target.value)}
@@ -823,8 +818,7 @@ export function StatementForm({
         <div className="form-pair">
           <label>
             Statement closing date
-            <input
-              type="date"
+            <DateField
               value={date}
               max={data.asOf}
               onChange={(event) => {
@@ -836,8 +830,7 @@ export function StatementForm({
           </label>
           <label>
             Payment due date
-            <input
-              type="date"
+            <DateField
               value={due}
               min={date}
               onChange={(event) => setDue(event.target.value)}
@@ -998,8 +991,7 @@ export function CreditTransferForm({
         <div className="form-pair">
           <label>
             Cleared from old card
-            <input
-              type="date"
+            <DateField
               value={sent}
               onChange={(event) => {
                 setSent(event.target.value);
@@ -1011,8 +1003,7 @@ export function CreditTransferForm({
           </label>
           <label>
             Posted to new card
-            <input
-              type="date"
+            <DateField
               value={received}
               onChange={(event) => {
                 setReceived(event.target.value);

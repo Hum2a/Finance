@@ -1,0 +1,20 @@
+---
+description: "Finance: Interest PSA and taxable savings"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 150 - Interest PSA and taxable savings
+
+- Personal Savings Allowance: `PSA_RULES_BY_TAX_YEAR` in `packages/shared/src/psa.ts` stores sourced allowances and savings tax rates (20/40/45% for 2026/27, 22/42/47% for 2027/28); later years are explicitly assumed.
+- `projectPsa` counts posted non-ISA cash savings interest in its payment tax year, excludes ISA, pension and liability interest, separates plans and estimates, and de-duplicates each projected payment period against logged/planned interest.
+- `accounts.interest_payment` is monthly, annually or at_maturity (database default monthly; term and regular-saver creation/legacy defaults are maturity).
+- `user_settings.date_of_birth`, `tax_band_by_year` and `other_income_pence_by_year` are user-scoped.
+- Unknown other income assumes no extra relief; calculate starting-rate relief and the personal-allowance taper in integer pence, and use estimated freelance profit when that feature is available.
+- Show projection assumptions and missing inputs.
+- PSA reminders use stable tax-year keys at 80% and 100%, respecting preferences and delivery de-duplication.
+- CSV and version 3 backups include payment timing and tax/age preferences; versions 1 and 2 restore with defaults and preserve omitted preferences.
+- Exclude delivery history and notification leases/tokens from backups.
+- Reuse shared `interest.ts`/`interest-earned.ts`; distinguish posted interest, plans, estimates and reconciliation gaps. Only posted interest belongs in current income/liability/reports.
+- For years with freelance records, logged profit overrides manual other income. Reuse shared relief rather than add a second tax implementation. Unknown report tax bands remain unknown.

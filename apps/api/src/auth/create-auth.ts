@@ -3,9 +3,9 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { betterAuth } from 'better-auth';
 import { emailOTP, magicLink } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
-import { authSchema } from '@finance/db';
+import { authSchema, setRlsUser, type FinanceAuthDb } from '@finance/db';
 import { LOGIN_MESSAGE, RATE_LIMIT_MESSAGE } from '@finance/shared';
-import { isAllowedEmail } from './allowlist';
+import { normalizeEmail } from './allowlist';
 import { clientIp, consumeOtpRequest, type RateLimitStore } from './rate-limit';
 import { currentLoginDraft, noteLoginLink, noteLoginOtp } from './draft';
 import { consumePasskeyAttempt, relyingParty } from './passkey';
@@ -16,7 +16,8 @@ const TEN_MINUTES_SECONDS = 10 * 60;
 export type CreateAuthOptions = {
   db: unknown;
   secret: string;
-  allowedEmail: string;
+  /** Email this request may create an account for. Empty blocks user creation. */
+  loginEmail: () => string;
   baseURL: string;
   secureCookies: boolean;
   rateLimit: RateLimitStore;
@@ -75,10 +76,9 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
       user: {
         create: {
           before: async (user) => {
-            if (!isAllowedEmail(String(user.email), options.allowedEmail)) {
-              return false;
-            }
-            const email = String(user.email).trim().toLowerCase();
+            const email = normalizeEmail(String(user.email));
+            // A passkey request never sets this, so a passkey cannot create a user.
+            if (!email || options.loginEmail() !== email) return false;
             return {
               data: {
                 ...user,
@@ -86,6 +86,22 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
                 name: user.name?.trim() ? user.name : email,
               },
             };
+          },
+        },
+      },
+      account: {
+        create: {
+          before: async (account) => {
+            if (account.userId) await setRlsUser(options.db as FinanceAuthDb, account.userId);
+            return { data: account };
+          },
+        },
+      },
+      session: {
+        create: {
+          before: async (session) => {
+            if (session.userId) await setRlsUser(options.db as FinanceAuthDb, session.userId);
+            return { data: session };
           },
         },
       },
@@ -113,18 +129,11 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
             if (limit === 'limited') throw new APIError('TOO_MANY_REQUESTS', { message: RATE_LIMIT_MESSAGE });
           }
 
-          if (
-            path.includes('/sign-in/email-otp') &&
-            email &&
-            !isAllowedEmail(email, options.allowedEmail)
-          ) {
-            throw new APIError('BAD_REQUEST', { message: 'Invalid OTP' });
-          }
         }),
     },
     plugins: [
-      // Registration needs a fresh session, so only the signed-in allowed user can add one;
-      // a passkey never creates a user (user creation still runs the allowlist hook).
+      // Registration needs a fresh session. User creation stays on the code and
+      // magic-link path, so a passkey never creates a user.
       passkey({ rpID: party.rpID, rpName: party.rpName, origin: party.origins }),
       emailOTP({
         otpLength: 6,

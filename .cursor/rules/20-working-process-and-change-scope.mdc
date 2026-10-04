@@ -1,0 +1,16 @@
+---
+description: "Finance: Working process and change scope"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 20 - Working process and change scope
+
+- Inspect `git status` and relevant diffs first. Preserve unrelated user work; do not reset, overwrite or include it in your commits. Match surrounding style and keep the change focused on the request.
+- Trace changes across shared contracts, database, API, browser adapters, UI, calculations, exports/restores, notifications and tests as applicable. Implement real behaviour, not placeholder features or speculative infrastructure.
+- Finish implementation and relevant tests before one focused verification batch. Address failures together; recheck only failed checks or areas affected by fixes. Avoid full-suite runs after every small edit.
+- New logic needs Vitest coverage; user-visible behaviour needs Playwright coverage. Prioritize financial calculations, ownership, atomic writes and main user flows.
+- Inspect applicable skills before using them. Project skills are pinned in `skills-lock.json`; do not change installed skill copies to rewrite project instructions.
+- Update applicable rules and feature documents in the same change (see the final maintenance category). Summarize changes, checks, assumptions and limitations accurately; never claim an unverified test, migration or deploy succeeded.
+- Creating commits, pushing, merging, live migrations and deployment are separate from implementation/local validation. Follow the user's authorization and established repository workflow.

@@ -133,6 +133,9 @@ export async function loadReminderContext(
       settings[0]?.taxCollectedAtSourcePenceByYear ?? {},
     mtdQualifyingIncomePenceByYear:
       settings[0]?.mtdQualifyingIncomePenceByYear ?? {},
+    salaryGrossPenceByYear: settings[0]?.salaryGrossPenceByYear ?? {},
+    salaryPayePenceByYear: settings[0]?.salaryPayePenceByYear ?? {},
+    salaryEntryByYear: settings[0]?.salaryEntryByYear ?? {},
     taxPotBalancePence: potBalance,
     taxPotBalanceOn: potSnapshot?.recordedOn ?? null,
     dateOfBirth: settings[0]?.dateOfBirth ?? null,

@@ -22,6 +22,7 @@ import { accountCategory } from '@finance/shared';
 import { createAccount, createProvider, createRate, deleteAccount, updateAccount } from './api';
 import { accountEditPatch, lockedIsaType, parseAccountForm, penceToPoundsInput } from './account-form';
 import { TYPE_LABELS } from './model';
+import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { BankPicker, CUSTOM_PROVIDER } from '../providers/BankPicker';
@@ -345,7 +346,7 @@ export function Drawer({
             </label>
             <label>
               Ends
-              <input type="date" value={endsOn} onChange={(event) => setEndsOn(event.target.value)} />
+              <DateField value={endsOn} onChange={(event) => setEndsOn(event.target.value)} />
             </label>
           </>
         ) : null}
@@ -375,8 +376,7 @@ export function Drawer({
         </label>
         <label>
           Opened
-          <input
-            type="date"
+          <DateField
             value={openedOn}
             onChange={(event) => setOpenedOn(event.target.value)}
             required
@@ -418,8 +418,7 @@ export function Drawer({
         {showMaturity ? (
           <label>
             Matures
-            <input
-              type="date"
+            <DateField
               value={maturesOn}
               onChange={(event) => setMaturesOn(event.target.value)}
             />

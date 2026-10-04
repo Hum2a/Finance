@@ -1,0 +1,19 @@
+---
+description: "Finance: Reference rates real returns and idle cash"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 160 - Reference rates real returns and idle cash
+
+- `reference_rates` (`user_id`, `kind`, `rate_bps`, `effective_from`) holds the Bank of England base rate (`boe_base`) and the manual best-available benchmarks (`benchmark_easy_access`, `benchmark_notice`, `benchmark_cash_isa`, `benchmark_fixed_1y`; `effective_from` is the day checked).
+- It is user-scoped and unique on user, kind, and day.
+- Read the current value with `latestReferenceRate`.
+- The base rate is fetched server-side from the Bank of England series `IUDBEDR` by `POST /api/reference-rates/refresh`; a failed fetch keeps the last value and never blocks a page.
+- Blended AER and cost of idle cash come from `blendedAer` and `idleCashCost` in `packages/shared/src/rate-gap.ts`; fixed terms before maturity and regular savers are never counted as idle.
+- The table is in the CSV export and the JSON backup (version 2; version 1 backups still restore and leave reference rates untouched).
+- `cpi_annual` holds the ONS CPI annual rate (series D7G7, dataset MM23) for the month starting on `effective_from`; it is the only kind that may be negative.
+- Real rates use `realRateBps` (Fisher).
+- `POST /api/reference-rates/refresh-cpi` refreshes CPI.
+- `refreshReferenceRates` is injected into `createScheduled`, so it runs only if that handler is invoked; failures keep the last values.

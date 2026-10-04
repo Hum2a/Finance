@@ -10,10 +10,12 @@ export const PopoverTrigger = PopoverPrimitive.Trigger;
 export function PopoverContent({
   children,
   className,
+  label,
   onOpenAutoFocus,
 }: {
   children: ReactNode;
   className?: string;
+  label?: string;
   onOpenAutoFocus?: ComponentProps<typeof PopoverPrimitive.Content>['onOpenAutoFocus'];
 }) {
   const reduced = useReducedMotion();
@@ -24,6 +26,7 @@ export function PopoverContent({
         align="start"
         sideOffset={8}
         collisionPadding={12}
+        {...(label ? { 'aria-label': label } : {})}
         {...(onOpenAutoFocus ? { onOpenAutoFocus } : {})}
       >
         <motion.div

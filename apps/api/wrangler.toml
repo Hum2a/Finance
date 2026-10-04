@@ -19,7 +19,6 @@ not_found_handling = "single-page-application"
 run_worker_first = [ "/api/*" ]
 
 [vars]
-ALLOWED_EMAIL = "humzab1711@hotmail.com"
 WEB_ORIGIN = "https://finance.humza.website"
 # Do not set OTP_TEST_HOOK here. The dev hook lives in .dev.vars and is ignored on https.
 

@@ -102,6 +102,22 @@ describe('recorded tax-year reports', () => {
     expect(buildTaxYearReport(ctx, '2026/27').taxableInterest.totalPence).toBe(
       12345
     );
+    expect(r.salary).toBeNull();
+    expect(
+      buildTaxYearReport(
+        input({
+          salaryGrossPenceByYear: { '2025/26': 3_600_000 },
+          salaryPayePenceByYear: { '2025/26': 480_000 },
+          salaryEntryByYear: { '2025/26': 'monthly' },
+        }),
+        '2025/26'
+      ).salary
+    ).toEqual({
+      grossPence: 3_600_000,
+      monthlyPence: 300_000,
+      payePence: 480_000,
+      entry: 'monthly',
+    });
   });
   it('carries statements forward to each 5 April without pulling the next tax year into closing', () => {
     const r = buildTaxYearReport(

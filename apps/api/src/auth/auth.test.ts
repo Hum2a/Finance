@@ -34,7 +34,6 @@ function buildApp(db: Awaited<ReturnType<typeof testDb>>, sent: LoginEmail[]) {
   const deps: AppDeps = {
     openDb: () => ({ db: db as unknown as FinanceAuthDb }),
     secret,
-    allowedEmail: allowed,
     resendApiKey: 're_test',
     webOrigin: origin,
     secureCookies: false,
@@ -78,10 +77,10 @@ describe('login allowlist', () => {
       body: JSON.stringify({ email: 'again@example.com' }),
     });
     expect(limited.status).toBe(429);
-    expect(sent).toEqual([]);
+    expect(sent).toHaveLength(5);
   });
 
-  it('returns the generic message and sends nothing for other emails', async () => {
+  it('sends one email for any valid address and the same message', async () => {
     const app = buildApp(db, sent);
     const response = await app.request('/api/auth/login/request', {
       method: 'POST',
@@ -91,6 +90,20 @@ describe('login allowlist', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ message: LOGIN_MESSAGE });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.to).toBe('someone-else@example.com');
+    expect(sent[0]?.otp).toMatch(/^\d{6}$/);
+    expect(sent[0]?.url).toContain('/api/auth/magic-link/verify');
+  });
+
+  it('rejects an invalid email without sending', async () => {
+    const app = buildApp(db, sent);
+    const response = await app.request('/api/auth/login/request', {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify({ email: 'not-an-email' }),
+    });
+    expect(response.status).toBe(400);
     expect(sent).toEqual([]);
   });
 

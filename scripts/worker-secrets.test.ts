@@ -21,7 +21,7 @@ describe('worker secrets', () => {
       DATABASE_URL: 'postgres://db',
       DATABASE_URL_UNPOOLED: 'postgres://direct',
       NEON_BRANCH: 'production',
-      ALLOWED_EMAIL: 'owner@humza.website',
+      WEB_ORIGIN: 'https://finance.example.com',
       RESEND_API_KEY: '',
     });
     expect(selected.secrets).toEqual({ DATABASE_URL: 'postgres://db' });
@@ -39,11 +39,11 @@ describe('worker secrets', () => {
 
   it('updates secret lines in .dev.vars without dropping the OTP hook', () => {
     const merged = mergeDevVars(
-      '# local\nDATABASE_URL=\nALLOWED_EMAIL=owner@humza.website\nOTP_TEST_HOOK=1\n',
+      '# local\nDATABASE_URL=\nWEB_ORIGIN=http://127.0.0.1:5173\nOTP_TEST_HOOK=1\n',
       { DATABASE_URL: 'postgres://db', RESEND_API_KEY: 're_test' },
     );
     expect(merged).toBe(
-      '# local\nDATABASE_URL=postgres://db\nALLOWED_EMAIL=owner@humza.website\nOTP_TEST_HOOK=1\nRESEND_API_KEY=re_test\n',
+      '# local\nDATABASE_URL=postgres://db\nWEB_ORIGIN=http://127.0.0.1:5173\nOTP_TEST_HOOK=1\nRESEND_API_KEY=re_test\n',
     );
   });
 

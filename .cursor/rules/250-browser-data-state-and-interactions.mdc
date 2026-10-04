@@ -1,0 +1,16 @@
+---
+description: "Finance: Browser data state and interactions"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 250 - Browser data state and interactions
+
+- Use `AppShell`, `RequireAuth`, React Router and existing TanStack Query patterns. Keep navigation/route registration/lazy loading consistent with `main.tsx`.
+- Reuse same-origin `request`/`ApiError` in `sheet/api.ts` and feature adapters: credentials, shared response schemas and 401 sign-in handling. Never bundle secrets/database clients into web code.
+- Successful mutations invalidate/update all affected queries: balances, overview, history, ISA, interest, net worth, planning/tax summaries as applicable. Do not leave stale totals appearing current.
+- Include useful empty/loading/error/success states. Prevent duplicate submissions, preserve draft input on failure and reflect actual saving/completion status.
+- Display exact editable amounts with shared parsing/validation. Financial optimistic updates must follow existing patterns and roll back accurately.
+- Preserve theme/preferences and sheet/table keyboard/touch behaviour. Browser storage is for appropriate drafts/preferences, never credentials or a hidden authoritative ledger.
+- Controls act on real data; no decorative buttons, fabricated finances or placeholder production features.

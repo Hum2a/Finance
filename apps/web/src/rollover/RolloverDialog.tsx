@@ -11,6 +11,7 @@ import {
   type RolloverRequest,
 } from '@finance/shared';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
@@ -150,7 +151,7 @@ export function RolloverDialog({
           </label>
           <label>
             Money moved on
-            <input type="date" value={movedOn} min={maturesOn} max={asOf} data-testid="rollover-date" onChange={(event) => setMovedOn(event.target.value)} />
+            <DateField value={movedOn} min={maturesOn} max={asOf} data-testid="rollover-date" onChange={(event) => setMovedOn(event.target.value)} />
           </label>
         </div>
         <label className="check">

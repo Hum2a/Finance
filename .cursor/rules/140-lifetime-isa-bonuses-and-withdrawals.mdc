@@ -1,0 +1,21 @@
+---
+description: "Finance: Lifetime ISA bonuses and withdrawals"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 140 - Lifetime ISA bonuses and withdrawals
+
+- Lifetime ISA: `LIFETIME_ISA_RULES` in `packages/shared/src/lifetime-isa.ts` cites GOV.UK.
+- Government bonuses use `kind = 'government_bonus'`, positive integer pence, `affects_balance = true`, and `isa_treatment = 'none'`; they never consume ISA allowance.
+- `bonus_for_tax_year` attributes a payment to its contribution year while `tax_year` remains the actual payment year.
+- Bonus entitlement is capped across all LISAs using per-year limits, excludes planned subscriptions, and stops for contributions made on or after the 50th birthday.
+- Late bonuses earned before 50 can still be received.
+- Round cumulative annual bonuses and withdrawal charges to the nearest penny, exact halves up, with integer arithmetic.
+- First-home eligibility starts 12 months after the first payment; an opening-date fallback is explicitly estimated.
+- Any further bonus potential assumes unchanged annual limits.
+- Withdrawal own-money loss assumes a fully bonused pot with no growth.
+- An opted-in planned bonus saves atomically with the new contribution; it never posts automatically.
+- CSV and JSON backups preserve bonus attribution, with older records defaulting to their payment tax year.
+- Pending-bonus reminders fire after 60 days with contribution keys; contribution-room reminders run from February with one key per tax year, respecting notification preferences.

@@ -1,0 +1,19 @@
+---
+description: "Finance: Notifications and disabled schedules"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 240 - Notifications and disabled schedules
+
+- Do not add Cron Triggers.
+- `apps/api/wrangler.toml` keeps `[triggers] crons = []` so a deploy removes schedules; omitting `crons` would leave the old ones in place.
+- The `scheduled` handler stays in the Worker and its tests, but nothing invokes it in production.
+- If it runs, it acts only at 07:00 `Europe/London`, using the tested shared gate and the scheduled timestamp.
+- Create one pinned database connection per scheduled invocation, `SET ROLE finance_app`, list users with `app.auth_scope = schedule`, then set `app.user_id` for each user. Honour notification settings, de-duplicate successful sends and serialize delivery with a per-user lease. That scope does not unlock financial tables.
+- Use `ctx.waitUntil`, isolate failing checks/daily/weekly sends, and report failures through Workers observability.
+- Weekly digests run on Sunday.
+- Planned entries never count as paid deposits or logged interest.
+- Reuse established stable delivery keys and retry semantics for FSCS, PSA, LISA and income checks; edits/failures must not produce duplicate successful sends. Escape dynamic email content.
+- Older feature docs may describe a daily job as active. The empty production Cron configuration is authoritative; correct such wording when editing those docs. Retaining scheduled tests does not authorize adding a schedule.

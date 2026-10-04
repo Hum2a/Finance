@@ -1,0 +1,34 @@
+---
+description: "Finance: Design system UI toolbox and motion"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 260 - Design system UI toolbox and motion
+
+### Use the libraries broadly
+
+- Every UI creation/change must actively use the established toolbox: shadcn/ui for accessible foundations, Animate UI for animated controls, Magic UI for polished accents and read-only number transitions, React Bits for distinctive visual treatments, and Motion (`motion/react`) for gestures, transitions and layout. Backend-only work needs no visual dependencies.
+- Maximize useful reuse of Motion, Animate UI, React Bits and Magic UI across new screens and redesigned elements. Inspect all four for suitable components before designing; implement the suitable choices rather than merely noting that the libraries were consulted. Prefer existing library-based components over plain replacements or bespoke animation code.
+- Use Animate UI broadly for buttons, tabs, popovers and other available animated controls; Motion for hover/press/release, entrances/exits, disclosure and layout; Magic UI for summaries, status accents and read-only numbers; React Bits for tasteful headers, borders, empty states and other suitable visual details. These are roles to evaluate, not permission to add placeholder UI.
+- Combine complementary libraries across a screen wherever their roles fit. Make broad use of the toolbox while keeping each element coherent: avoid stacking several competing effects on one control, obscuring financial data, or adding continuous decoration to dense tables.
+- Reuse `apps/web/src/components/ui`, `components/animate-ui`, `components/magic-ui` and `components/react-bits`. Registry aliases live in `apps/web/components.json`; check current official docs before adding components, use official registry source and retain attribution. Keep dependencies in the npm web workspace.
+- Match Manrope typography, green accents, neutral surfaces, generous spacing, rounded panels, clear hierarchy and shared `app.css` tokens. Support light/dark themes; icon-only Lucide controls have accessible names. New screens use responsive `AppShell` and real empty/loading/error/success states and actions.
+
+### Fast fluid interaction states
+
+- With normal motion enabled, every changing visual state must transition smoothly into and out of its state. Cover hover/hover-out, active/pressed, pointer or keyboard release, focus/blur, selection, expanded/collapsed, loading and disabled appearance wherever applicable. No instant visual snapping, including when a pointer leaves or a press is cancelled.
+- Default interaction timing: hover/color/border/shadow changes 120-200 ms; press feedback 80-120 ms; release/return 140-200 ms. Popovers/dialogs enter and exit in 160-240 ms; layout/disclosure transitions use 180-280 ms. These are design targets, not a claim that all existing controls already comply; align shared timing/easing defaults when implementing new UI.
+- Start feedback immediately with zero deliberate delay, then interpolate over the short duration. Use gentle ease-out or a short well-damped Motion spring with minimal overshoot. Controls remain responsive; never delay the actual action, keyboard focus, validation, disabling or accurate data updates until an animation finishes.
+- Declare CSS transitions on the base element so both entry and return animate; explicitly list the properties that change, such as color, background-color, border-color, box-shadow, opacity and transform. Never rely on hover-only transition declarations, `transition: all`, or zero-duration normal-motion overrides.
+- Motion controls need defined resting, hover and pressed states with an explicit shared transition so release returns smoothly. Prefer `whileHover`/`whileTap` and existing animated controls; keyboard and touch feedback must work too. CSS and Motion must not compete to animate the same property on the same element.
+- Animate both entrance and exit for conditionally mounted panels/overlays using the existing presence patterns or `AnimatePresence`; preserve Radix semantics and focus handling. Interrupted or rapidly repeated interactions continue from the current visual value without resetting, flashing, jumping or leaving a stuck pressed state.
+- Prefer opacity/transform for movement and avoid layout shifts from hover or press. Keep timing/easing consistent through shared components and motion/style tokens; when introducing a new control, improve its reusable primitive where appropriate so sibling instances share the behaviour.
+
+### Accessibility and verification
+
+- Honour `MotionConfig reducedMotion="user"`, the existing reduced-motion hook and `prefers-reduced-motion` CSS. Reduced motion is the explicit exception to the no-instant-transition rule: remove nonessential movement/number animation and allow immediate or minimal non-spatial state changes. Essential focus, status and financial information remain visible and timely.
+- Never animate editable values or use animation to calculate money. Read-only animated money rounds to integer pence and exposes the exact amount to assistive technology. Background effects stay finite, subtle and away from dense financial data.
+- Preserve keyboard access, visible focus, labelled fields, contrast and Radix dialog focus management. Verify hover-in/out, press/release/cancel, rapid repetition, keyboard/touch, enter/exit and interrupted states on desktop/mobile, both themes and reduced motion. Add relevant Playwright coverage and Vitest tests for new logic; avoid timing-fragile assertions.
+- Before finishing UI work, review actual library reuse and state transitions, including the return to rest. Explain any suitable library/component omitted for a concrete accessibility, clarity or performance reason; do not default to minimal library use out of convenience.

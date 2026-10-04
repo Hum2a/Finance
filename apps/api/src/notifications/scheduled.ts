@@ -1,6 +1,5 @@
-import { createDb, user } from '@finance/db';
+import { createAuthDb, user, type RlsContext } from '@finance/db';
 import { londonNotificationSchedule } from '@finance/shared';
-import { eq, sql } from 'drizzle-orm';
 import type { ApiBindings } from '../app';
 import { sendNotificationEmail } from './email';
 import { refreshReferenceRates } from '../reference/routes';
@@ -14,9 +13,15 @@ import {
   type NotificationDb,
 } from './service';
 
-/** Inject only the database factory in tests; production creates a fresh HTTP client per invocation. */
+type OpenedDb = {
+  db: NotificationDb;
+  setContext?: (ctx: RlsContext) => Promise<void>;
+  end?: () => Promise<void>;
+};
+
+/** Inject the database in tests. Production pins one connection and sets the role. */
 export function createScheduled(
-  openDb: (url: string) => NotificationDb = createDb,
+  openDb: (url: string) => NotificationDb | OpenedDb | Promise<NotificationDb | OpenedDb> = createAuthDb,
   refreshRates: typeof refreshReferenceRates = refreshReferenceRates
 ) {
   return function scheduled(
@@ -28,55 +33,62 @@ export function createScheduled(
     if (!schedule.daily) return;
     ctx.waitUntil(
       (async () => {
-        const db = openDb(env.DATABASE_URL);
-        const [owner] = await db
-          .select()
-          .from(user)
-          .where(
-            eq(
-              sql`lower(${user.email})`,
-              env.ALLOWED_EMAIL.trim().toLowerCase()
-            )
-          );
-        if (!owner) return;
-        // Base rate and CPI (prompts 08 and 12). Never blocks reminders; failures keep the last values.
-        await refreshRates(db, owner.id, schedule.today);
-        await withNotificationLease(db, owner.id, async () => {
-          const settings = await getNotificationSettings(db, owner.id);
-          const context = await loadReminderContext(
-            db,
-            owner.id,
-            schedule.today
-          );
-          const origin = env.WEB_ORIGIN || 'https://finance.humza.website';
-          const send = (
-            email: Parameters<typeof sendNotificationEmail>[2],
-            key: string
-          ) =>
-            sendNotificationEmail(env.RESEND_API_KEY, owner.email, email, key);
-          // Independent failures: a broken reminder/send must not suppress Sunday's digest.
-          try {
-            await sendDailyReminders(
-              db,
-              owner.id,
-              context,
-              settings,
-              origin,
-              send
-            );
-          } catch (error) {
-            notificationFailure('daily', error);
-          }
-          if (schedule.weekly && settings.weeklyDigest) {
+        const opened = await openedFrom(openDb(env.DATABASE_URL));
+        try {
+          await opened.setContext?.({ authScope: 'schedule' });
+          const owners = await opened.db.select({ id: user.id, email: user.email }).from(user);
+          for (const owner of owners) {
             try {
-              await sendWeeklyDigest(db, owner.id, context, origin, send);
+              await opened.setContext?.({ authScope: 'schedule', userId: owner.id });
+              await remindUser(opened.db, env, owner, schedule, refreshRates);
             } catch (error) {
-              notificationFailure('weekly', error);
+              notificationFailure('scheduled', error);
             }
           }
-        });
+        } finally {
+          await opened.end?.();
+        }
       })().catch((error) => notificationFailure('scheduled', error))
     );
   };
+}
+
+async function openedFrom(
+  value: NotificationDb | OpenedDb | Promise<NotificationDb | OpenedDb>,
+): Promise<OpenedDb> {
+  const opened = await value;
+  if (typeof opened === 'object' && opened !== null && 'db' in opened && 'setContext' in opened) return opened;
+  return { db: opened as NotificationDb };
+}
+
+async function remindUser(
+  db: NotificationDb,
+  env: ApiBindings,
+  owner: { id: string; email: string },
+  schedule: { today: string; weekly: boolean },
+  refreshRates: typeof refreshReferenceRates,
+): Promise<void> {
+  // Base rate and CPI stay on the last stored values when a fetch fails.
+  await refreshRates(db, owner.id, schedule.today);
+  await withNotificationLease(db, owner.id, async () => {
+    const settings = await getNotificationSettings(db, owner.id);
+    const context = await loadReminderContext(db, owner.id, schedule.today);
+    const origin = env.WEB_ORIGIN || 'https://finance.humza.website';
+    const send = (email: Parameters<typeof sendNotificationEmail>[2], key: string) =>
+      sendNotificationEmail(env.RESEND_API_KEY, owner.email, email, key);
+    // Independent failures: a broken reminder must not suppress Sunday's digest.
+    try {
+      await sendDailyReminders(db, owner.id, context, settings, origin, send);
+    } catch (error) {
+      notificationFailure('daily', error);
+    }
+    if (schedule.weekly && settings.weeklyDigest) {
+      try {
+        await sendWeeklyDigest(db, owner.id, context, origin, send);
+      } catch (error) {
+        notificationFailure('weekly', error);
+      }
+    }
+  });
 }
 export const scheduled = createScheduled();

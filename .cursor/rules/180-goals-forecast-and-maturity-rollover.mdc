@@ -1,0 +1,19 @@
+---
+description: "Finance: Goals forecast and maturity rollover"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 180 - Goals forecast and maturity rollover
+
+- `goals` (`target_pence`, `target_date`, optional `manual_pence`, `archived_at`) link to accounts through `goal_accounts` (`goal_id`, `account_id`, `user_id`; a join table so links stay valid and cascade with the account).
+- `forecast_settings` (one row per user: `monthly_pence`, `monthly_account_id`, `destinations` jsonb of account → rollover account) feeds `forecastSavings` in `packages/shared/src/forecast.ts`, which compounds monthly in integer pence and returns its assumptions; always show them and never present the forecast as certain.
+- Goal maths is `summariseGoal`.
+- Deleting a goal archives it unless `confirm=true`.
+- Goals and forecast settings are in the CSV export and the version 2 backup; a backup without them keeps the current ones.
+- Maturity rollover: `POST /api/accounts/:id/rollover` writes everything from `buildRollover` (`packages/shared/src/rollover.ts`) in one transaction: the final balance (end-of-day statements include that day's movements, so a same-day move closes the matured account at £0), optional interest, a linked transfer via `recordTransfer` (shared with `/api/transfers`), and `status = 'matured'` with `accounts.rolled_into_account_id`.
+- It records the `rollover` audit action with only account ids and the amount.
+- The overview returns active accounts unless `?include=matured`; totals never include matured accounts.
+- The `audit_events_action_ck` check is hand-written in migrations, so add new audit actions there too.
+- Validate surviving goal/monthly/destination links during restore/removal. Preserve unknown values and forecast assumptions; test rollover rollback and same-day destination/final balances.

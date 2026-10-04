@@ -187,6 +187,20 @@ test('issuer selection, exact spending, pending confirmation and retained archiv
   await page.goto('/cards');
   await page.getByRole('button', { name: 'Add credit card', exact: true }).click();
   const cardForm = page.getByTestId('credit-card-form');
+  const activityForm = cardForm.locator('form.activity-form');
+  await expect
+    .poll(() =>
+      activityForm.evaluate((node) => ({
+        overflows: node.scrollHeight > node.clientHeight + 8,
+        scrollable: getComputedStyle(node).overflowY === 'auto',
+      })),
+    )
+    .toEqual({ overflows: true, scrollable: true });
+  await activityForm.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  await expect.poll(() => activityForm.evaluate((node) => node.scrollTop)).toBeGreaterThan(40);
+  await expect(cardForm.getByRole('button', { name: 'Add card', exact: true })).toBeInViewport();
   await cardForm.getByTestId('bank-picker').click();
   await page.getByRole('combobox', { name: 'Search banks' }).fill('amex');
   await page

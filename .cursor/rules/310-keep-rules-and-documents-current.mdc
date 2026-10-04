@@ -1,0 +1,18 @@
+---
+description: "Finance: Keep rules and documents current"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 310 - Keep rules and documents current
+
+- Every new feature or meaningful change updates relevant numbered sections here and applicable `docs/`/README material in the same change. Documentation is part of completion, not an optional later task.
+- Review impact on routes/screens, contracts, tables/migrations, money/date/sign semantics, ownership/security, defaults/preferences, financial sources/assumptions, imports/exports/backups, reminders, UI patterns, commands and deployment.
+- Document actual implemented behaviour, named helpers/entry points, constraints, compatibility and tests. Replace stale statements rather than append contradictions; never claim research/planned features or disabled schedules are live.
+- Statutory tables/source URLs stay authoritative in shared code. Update rule summaries alongside them and verify official sources when changing legal/tax rules. Do not silently promote future assumptions to confirmed facts.
+- `AGENTS.md` is canonical. Level-two headings use `## 00 - Title`, then increasing multiples of 10 (10, 20, ...; three digits supported). Lower-level headings stay inside a category. Update the rule map if categories change; never edit generated rule copies.
+- `npm run agents:sync` generates numbered always-on `.cursor/rules/*.mdc`, full `CLAUDE.md`, `.windsurfrules`, `.github/copilot-instructions.md` and `.aider.conf.yml` (reads AGENTS.md). It removes obsolete rules carrying the project generated banner while preserving unrelated handwritten rules.
+- The same command generates ignore files from `scripts/ignore-base.mjs`, installs missing pinned skills from `skills-lock.json` and mirrors `.agents/skills` into `.claude/skills`/`.windsurf/skills`.
+- Run sync after changes to this file, ignore sources or the skill lock, then `npm run agents:check`. Commit canonical/generated updates together. Missing, edited or stale generated instructions fail checks; test generator changes in `scripts/agents.test.ts`.
+- Review rule/doc impact before finishing; if behaviour/guidance did not change, do not manufacture documentation churn. Never put secrets or personal financial records in guidance/examples.

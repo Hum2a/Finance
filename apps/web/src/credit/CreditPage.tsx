@@ -42,6 +42,7 @@ import {
   type CreditTransferInput,
 } from '@finance/shared';
 import { Button } from '../components/ui/button';
+import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
 import { BankLogo } from '../components/bank-logo';
 import { AnimatedButton } from '../components/animate-ui/button';
@@ -580,16 +581,14 @@ export function CreditPage() {
                 <div className="activity-filterbar credit-date-filters">
                   <label>
                     From
-                    <input
-                      type="date"
+                    <DateField
                       value={from}
                       onChange={(event) => setFrom(event.target.value)}
                     />
                   </label>
                   <label>
                     To
-                    <input
-                      type="date"
+                    <DateField
                       value={to}
                       min={from}
                       onChange={(event) => setTo(event.target.value)}

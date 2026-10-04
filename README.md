@@ -1,6 +1,6 @@
 # Finance
 
-Single-user savings tracker. The accounts page is a spreadsheet for balances. The dashboard shows history, ISA allowance, regular savers, and rates. Sign-in is passwordless.
+Personal finance tracker for savings, net worth, credit cards, spending, goals, freelance income and tax-year reports. Each signed-in person sees only their own rows. The accounts page is a spreadsheet for balances; the dashboard brings together savings, allowance, interest and risk summaries. Sign-in is passwordless, with registered passkeys also supported.
 
 Money is integer pence. Interest rates are integer basis points (5.25% AER is 525). Dates and the UK tax year (from 6 April) use `Europe/London`. See [AGENTS.md](AGENTS.md).
 
@@ -16,7 +16,7 @@ Money is integer pence. Interest rates are integer basis points (5.25% AER is 52
 
 ## Auth
 
-`POST /api/auth/login/request` with `{ "email" }` sends one Resend message from `Finance <noreply@humza.website>` with a 6-digit code and a magic link, and only when the address matches `ALLOWED_EMAIL`. Any other address gets the same generic response and no email. The first successful login creates the user.
+`POST /api/auth/login/request` with `{ "email" }` sends one Resend message from `Finance <noreply@humza.website>` with a 6-digit code and a magic link for any valid address. The response is the same whether or not the account already exists. The first successful code or magic link creates the user. A passkey cannot create an account.
 
 Sessions last 90 days, refresh on use, and use an httpOnly, SameSite=Lax cookie. The cookie is `Secure` when `WEB_ORIGIN` is https.
 
@@ -40,7 +40,6 @@ Fill in `.env` and `apps/api/.dev.vars`:
 | `DATABASE_URL` | `.env` and `.dev.vars` | Neon connection string. `neon env pull` writes it into `.env`. Drizzle reads `.env`. The Worker reads `.dev.vars` locally and a Worker secret in production. |
 | `RESEND_API_KEY` | `.dev.vars` | Resend API key. Worker secret in production. |
 | `BETTER_AUTH_SECRET` | `.dev.vars` | At least 32 characters. Worker secret in production. |
-| `ALLOWED_EMAIL` | `.dev.vars` and `wrangler.toml` `[vars]` | The only address that can sign in. Not a secret. |
 | `WEB_ORIGIN` | `.dev.vars` | `http://127.0.0.1:5173` locally. Production is `https://finance.humza.website`. |
 | `OTP_TEST_HOOK` | `.dev.vars` only | `1` lets Playwright read the login code. Ignored unless `WEB_ORIGIN` is `http://` and is not `finance.humza.website`. |
 
@@ -80,8 +79,8 @@ The login email is sent from `noreply@humza.website`. In Resend, add the domain 
 Signed-in routes:
 
 - `GET /api/export/csv` downloads a zip of one CSV per table.
-- `GET /api/backup` downloads a version 1 JSON backup of savings rows.
-- `POST /api/backup/restore` with `{ "confirm": true, "backup": { ... } }` replaces that user's savings rows inside a transaction. It rewrites `user_id` to the signed-in user and does not touch the auth user or session. The Audit page can upload a backup after you tick "Replace all savings data".
+- `GET /api/backup` downloads a version 4 JSON backup of financial records and supported preferences. Notification delivery history and operational leases/tokens are excluded.
+- `POST /api/backup/restore` with `{ "confirm": true, "backup": { ... } }` restores that user's records inside a transaction. Versions 1-4 are accepted, with older versions preserving omitted optional domains/preferences. Incomplete domain groups or invalid links are rejected; a pre-card backup cannot replace an existing card workspace while omitting its debt and linked cash. Ownership is rewritten to the signed-in user, without touching auth users or sessions. The Audit page provides the explicit replacement confirmation.
 - `GET /api/audit` lists login, OTP requested, bulk update, delete, and restore. The log never stores the code or the magic link.
 
 The Audit page is `/audit`.
@@ -131,8 +130,18 @@ That refreshes `.env` from the linked Neon branch, copies those three values int
 
 `npm run secrets:rotate-auth` generates a new `BETTER_AUTH_SECRET`, writes it to `.env` and `apps/api/.dev.vars`, and deploys that same Worker with the new secret. Other Worker secrets stay as they are. Sessions signed with the previous secret stop working.
 
-`ALLOWED_EMAIL` is a plain var in `apps/api/wrangler.toml`.
+The Worker connects as `finance_app`. That role has no bypass of row security, so a query returns rows only for the signed-in user. The Neon SQL editor, using the table owner, sees no financial rows until `select set_config('app.user_id', '<id>', false)`.
 
 ## Agents
 
-Edit [AGENTS.md](AGENTS.md), `scripts/ignore-base.mjs`, or `skills-lock.json`, then run `npm run agents:sync`. `npm run agents:check` fails if the generated files drift.
+[AGENTS.md](AGENTS.md) is the canonical source for all project instructions. It has 32 numbered categories, from `00` through `310`, covering workflow, architecture, financial features, security, UI, verification and operations. Every agent should read it before changing the project.
+
+`npm run agents:sync` generates one always-applicable `.cursor/rules/<number>-<title>.mdc` per numbered section, along with complete instructions for Claude, Windsurf and Copilot and an Aider configuration that reads `AGENTS.md`. Edit the canonical file rather than generated copies. Renaming/removing a section removes its obsolete generated rule; handwritten rules without the project banner are preserved. The previous single `finance.mdc` is replaced by the numbered files.
+
+Use level-two headings such as `## 00 - Project and rule map`, with numbers increasing in multiples of 10. Use level-three headings within categories. Numbering organizes topics, rather than establishing precedence.
+
+New UI follows the [design and motion rule](.cursor/rules/260-design-system-ui-toolbox-and-motion.mdc): broadly reuse Motion, Animate UI, React Bits and Magic UI, and provide fast, smooth transitions into and out of interaction states, including hover, press and release. Reduced-motion preferences are an explicit exception; editable financial values remain exact and unanimated.
+
+For each new feature or meaningful behaviour change, update the affected categories and feature docs in the same change. The [maintenance rule](.cursor/rules/310-keep-rules-and-documents-current.mdc) makes this part of completing the work; it covers contracts, data, security, calculations, compatibility, UI and operational changes.
+
+After editing `AGENTS.md`, `scripts/ignore-base.mjs` or `skills-lock.json`, run `npm run agents:sync` and then `npm run agents:check`. Include canonical and generated changes together. The check detects missing, edited and obsolete generated rules, ignore drift and skill-mirror drift. The sync also regenerates ignore files and restores/mirrors pinned project skills. Generator changes have focused tests in `scripts/agents.test.ts`.

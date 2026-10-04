@@ -20,8 +20,11 @@ import {
   type TaxPreferences,
 } from './psa';
 import {
+  employmentIncomeByYear,
   freelanceProfit,
   freelanceProfitByYear,
+  monthlySalaryPence,
+  recordedSalary,
   taxPaymentSchema,
   type Invoice,
   type BusinessExpense,
@@ -116,6 +119,14 @@ export const taxYearReportSchema = z.object({
       paymentsDuringYear: z.array(taxPaymentSchema),
     })
     .nullable(),
+  salary: z
+    .object({
+      grossPence: pence,
+      monthlyPence: pence,
+      payePence: pence,
+      entry: z.enum(['monthly', 'annual']),
+    })
+    .nullable(),
   balances: z.array(
     accountIdentity.extend({
       openedOn: calendarDateSchema,
@@ -135,6 +146,9 @@ export type ReportInput = ActivityResponse &
     invoices?: Invoice[];
     expenses?: BusinessExpense[];
     taxPayments?: TaxPayment[];
+    salaryGrossPenceByYear?: Record<string, number | null>;
+    salaryPayePenceByYear?: Record<string, number | null>;
+    salaryEntryByYear?: Record<string, 'monthly' | 'annual' | null>;
   };
 /** Paths use 2025-26; also accept the decoded slash from an encoded 2025%2F26. */
 export function reportTaxYearFromPath(path: string) {
@@ -289,6 +303,9 @@ export function buildTaxYearReport(
             asOf: to,
             entries: posted,
             estimatedFreelanceProfitPenceByYear: profitMap,
+            employmentIncomePenceByYear: employmentIncomeByYear(
+              input.salaryGrossPenceByYear
+            ),
           },
           taxYear
         )
@@ -335,6 +352,19 @@ export function buildTaxYearReport(
       ),
     };
   }
+  const salaryGross = recordedSalary(input.salaryGrossPenceByYear, taxYear);
+  const salary =
+    salaryGross == null
+      ? null
+      : {
+          grossPence: salaryGross,
+          monthlyPence: monthlySalaryPence(salaryGross),
+          payePence: recordedSalary(input.salaryPayePenceByYear, taxYear) ?? 0,
+          entry:
+            input.salaryEntryByYear?.[taxYear] === 'monthly'
+              ? 'monthly'
+              : 'annual',
+        };
   const balances = input.accounts
     .filter(
       (a) =>
@@ -446,6 +476,7 @@ export function buildTaxYearReport(
         : null,
     },
     freelance,
+    salary,
     balances,
     notes: [
       'Only posted interest paid or credited in the selected tax year is included. Planned entries and projected accruals are excluded.',
@@ -454,6 +485,7 @@ export function buildTaxYearReport(
       'ISA subscriptions use the shared flexible-ISA treatment; formal ISA transfers and government bonuses do not consume subscription allowance.',
       'LISA bonuses credited during the year follow their payment date. Entitlement and pending bonus relate to contributions made in the selected year, as at the report cut-off.',
       'Cash-basis freelance income follows paid dates; expenses follow spent dates. Tax paid during the year and payments towards that year’s liability are separate totals.',
+      'Employment salary is the yearly gross entered for this tax year. A monthly figure means twelve equal months. PAYE is income tax already taken from pay; Class 1 National Insurance is not included. A missing salary is left out rather than treated as zero.',
       'This is a summary of your recorded data, not a complete tax return or tax advice.',
       ...(input.asOf <= to
         ? [
@@ -591,6 +623,19 @@ export function taxYearReportCsvRows(
             (psa.rulesAssumed ? 'Rules not yet confirmed' : ''),
         });
     }
+  }
+  if (report.salary) {
+    for (const [metric, value] of [
+      ['gross', report.salary.grossPence],
+      ['monthly_equivalent', report.salary.monthlyPence],
+      ['paye', report.salary.payePence],
+    ] as const)
+      add('salary', metric, value, {
+        notes:
+          report.salary.entry === 'monthly'
+            ? 'Entered as twelve equal months'
+            : 'Entered as a yearly total',
+      });
   }
   if (report.freelance) {
     const data = report.freelance;

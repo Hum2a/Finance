@@ -112,7 +112,7 @@ export const psaResponseSchema = z.object({
   bandAssumed: z.boolean(),
   rulesAssumed: z.boolean(),
   otherIncomePence: penny.nullable(),
-  incomeSource: z.enum(['manual', 'freelance', 'unknown']),
+  incomeSource: z.enum(['manual', 'freelance', 'salary', 'unknown']),
   allowancePence: penny,
   startingRateAvailablePence: penny,
   personalAllowancePence: penny,
@@ -145,6 +145,7 @@ export type PsaContext = Pick<
 > &
   Partial<TaxPreferences> & {
     estimatedFreelanceProfitPenceByYear?: Record<string, number>;
+    employmentIncomePenceByYear?: Record<string, number>;
   };
 
 /** Taxable cash savings only. ISA, pension growth and interest on liabilities are excluded. */
@@ -164,8 +165,11 @@ export function projectPsa(
   const end = taxYearEndDate(taxYear);
   const band = input.taxBandByYear?.[taxYear] ?? 'basic';
   const freelance = input.estimatedFreelanceProfitPenceByYear?.[taxYear];
+  const salary = input.employmentIncomePenceByYear?.[taxYear];
   const otherIncome =
-    freelance ?? input.otherIncomePenceByYear?.[taxYear] ?? null;
+    freelance != null || salary != null
+      ? (freelance ?? 0) + (salary ?? 0)
+      : input.otherIncomePenceByYear?.[taxYear] ?? null;
   const accounts = input.accounts.filter(isTaxableSavingsAccount);
   const payments: Payment[] = [];
   const assumptions = new Set<string>([
@@ -178,7 +182,9 @@ export function projectPsa(
     );
   else
     assumptions.add(
-      'Other income is treated as adjusted income before adding savings interest; pension and Gift Aid adjustments are not modelled.'
+      salary != null
+        ? 'Other income is employment salary plus freelance profit, before savings interest. Pension, Gift Aid and property income are not modelled.'
+        : 'Other income is treated as adjusted income before adding savings interest; pension and Gift Aid adjustments are not modelled.'
     );
   if (config.assumed)
     assumptions.add(
@@ -298,7 +304,9 @@ export function projectPsa(
     rulesAssumed: config.assumed,
     otherIncomePence: otherIncome,
     incomeSource:
-      freelance != null
+      salary != null
+        ? 'salary'
+        : freelance != null
         ? 'freelance'
         : otherIncome != null
         ? 'manual'

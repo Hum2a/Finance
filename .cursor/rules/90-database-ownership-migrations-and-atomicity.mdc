@@ -1,0 +1,18 @@
+---
+description: "Finance: Database ownership migrations and atomicity"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 90 - Database ownership migrations and atomicity
+
+- Every financial/settings query/mutation filters authenticated `user_id`, including joins, aggregates, updates, deletes, exports and restore validation. IDs never replace ownership checks.
+- Migration `0018_row_level_security` creates `NOLOGIN` role `finance_app` (`NOBYPASSRLS`), grants it table access, and enables forced row security on every table. Financial and settings policies allow a row only when `user_id` equals `app.user_id`. An unset setting matches nothing. Auth-table policies allow the login email, the session token, or the passkey credential for that request. Audit rows with a null `user_id` can be inserted only while `app.audit_pre_user` is set, and they are not readable. `packages/db/seed.ts` sets `app.user_id` for the user it seeds.
+- New user-owned tables include `user_id`, a forced policy, and a grant to `finance_app`. Enforce relevant foreign keys, unique constraints and checks. Verify referenced account/provider/category/client/card ownership before writing.
+- Schema changes update `packages/db/src/schema/`, reviewed SQL migrations and Drizzle metadata. Generate with `db:generate`; review defaults/backfills/checks and existing-data compatibility. Do not rewrite applied history.
+- `scripts/migrations.mjs` and the PGlite server consume the ordered migration journal. Keep metadata/SQL consistent and test the actual chain.
+- Transfers, rollovers, linked card payments/transfers, opted-in LISA plans, imports and restores save/edit/delete atomically. Test rollback and relationship integrity, not just success.
+- Provider/account/goal deletion defaults to archive; use existing `confirm=true` for permanent deletion. Archive clients and retain invoice history. Preserve scoped restore behaviour.
+- Statement snapshots are authoritative, not disposable cache. Latest selection uses `latestBalancesForUser`; same-day writes use `upsertBalanceSnapshot`.
+- Generating/testing migrations is separate from applying them to a live database. Never run production migrations or seeds merely to verify a change.

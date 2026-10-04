@@ -5,7 +5,7 @@ import {
   type ServerResponse,
 } from 'node:http';
 import { PGlite } from '@electric-sql/pglite';
-import { accounts, contributions, providers, schema, user } from '@finance/db';
+import { accounts, contributions, providers, schema, setRlsContext, user, type RlsContext } from '@finance/db';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { createApp } from './app';
@@ -17,12 +17,15 @@ const apiPort = Number(process.env.FINANCE_E2E_API_PORT ?? 8787);
 const webPort = Number(process.env.FINANCE_E2E_WEB_PORT ?? 5173);
 const client = new PGlite();
 await client.exec(sql);
+await client.exec('SET ROLE finance_app');
 const db = drizzle(client, { schema });
 
 const app = createApp(() => ({
-  openDb: () => ({ db: db as never }),
+  openDb: () => ({
+    db: db as never,
+    setContext: (ctx: RlsContext) => setRlsContext(db, ctx),
+  }),
   secret: 'e2e-secret-at-least-32-characters-long',
-  allowedEmail: 'owner@humza.website',
   resendApiKey: 're_test',
   webOrigin: `http://127.0.0.1:${webPort}`,
   secureCookies: false,
@@ -33,8 +36,13 @@ const app = createApp(() => ({
   sendNotification: async () => {},
 }));
 
+let requestGate = Promise.resolve();
 const server = createServer((req, res) => {
-  void handle(req, res);
+  const run = requestGate.then(() => handle(req, res));
+  requestGate = run.then(
+    () => undefined,
+    () => undefined,
+  );
 });
 
 server.listen(apiPort, '127.0.0.1', () => {

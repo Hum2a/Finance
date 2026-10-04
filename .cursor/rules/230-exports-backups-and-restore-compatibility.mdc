@@ -1,0 +1,15 @@
+---
+description: "Finance: Exports backups and restore compatibility"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 230 - Exports backups and restore compatibility
+
+- Current JSON export version is 4; shared `backupSchema` accepts 1-4. Version 2 added reference/planning/spending, version 3 payment timing/tax-age preferences, version 4 income/preferences. Preserve supported old versions, defaults and omitted optional sections.
+- Restore requires `confirm: true`, validates all relationships, rewrites ownership to the signed-in user and replaces only their data inside the atomic restore boundary. Never replace auth users/sessions; reject incomplete domain groups.
+- Preserve the pre-card backup safeguard: it cannot overwrite an existing credit workspace while omitting debt and linked cash. Validate all retained goal/forecast/tax-pot/contribution/category references.
+- Export delivery history in CSV only; JSON excludes notification logs, leases/tokens and secrets. New persistence needs deliberate CSV/JSON coverage and backward-compatibility decisions.
+- Reuse `apps/api/src/export/csv.ts` for quoting/formula protection. Report amounts remain integer pence; filtered feature CSVs retain their documented formats. Streaming routes set `keepDbOpen` until response completion.
+- Test round trips, old versions, missing/incomplete groups, malformed links, user scope, exact amounts and rollback. Update relevant feature/README backup documentation when formats change.

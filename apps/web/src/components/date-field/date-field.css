@@ -1,0 +1,259 @@
+.date-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.savebar .date-field {
+  width: auto;
+  flex: 1;
+  min-width: 148px;
+}
+
+.date-field input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  padding: 10px 8px 10px 12px;
+}
+
+.date-field input::placeholder {
+  color: transparent;
+}
+
+.date-field.is-editing input {
+  color: inherit;
+  caret-color: inherit;
+}
+
+.date-field.is-editing input::placeholder {
+  color: var(--muted);
+}
+
+.date-field input:focus-visible {
+  outline: none;
+}
+
+.date-field:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.date-field-face {
+  position: absolute;
+  inset: 0 36px 0 0;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.date-field.is-editing .date-field-face,
+.date-field.is-empty .date-field-face {
+  color: var(--muted);
+}
+
+.date-field.is-editing .date-field-face {
+  visibility: hidden;
+}
+
+.date-field-open {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-right: 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  padding: 0;
+  cursor: pointer;
+}
+
+.date-field-open:hover {
+  background: var(--soft);
+  color: var(--foreground);
+}
+
+.date-field:has(input:disabled) {
+  opacity: 0.45;
+}
+
+.date-field:has(input:disabled) .date-field-open {
+  pointer-events: none;
+}
+
+.savebar .date-field input,
+.savebar .date-field-face {
+  padding-top: 7px;
+  padding-bottom: 7px;
+  font-size: 10px;
+}
+
+.savebar .date-field-open {
+  width: 28px;
+  height: 28px;
+}
+
+.date-popover {
+  z-index: 40;
+  width: min(292px, calc(100vw - 24px));
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 16px 40px #10271926;
+}
+
+.date-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.date-popover-head select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.date-popover-nav {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--soft);
+  color: var(--foreground);
+  padding: 0;
+}
+
+.date-popover-nav:disabled {
+  opacity: 0.35;
+}
+
+.date-weekdays,
+.date-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.date-weekdays span {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.date-grid {
+  position: relative;
+}
+
+.date-day,
+.date-month {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+}
+
+.date-day {
+  height: 34px;
+  border-radius: 8px;
+}
+
+.date-day[data-today='true']:not([aria-selected='true']),
+.date-month[data-today='true']:not([aria-selected='true']) {
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+}
+
+.date-day:disabled,
+.date-month:disabled {
+  color: var(--muted);
+  opacity: 0.35;
+}
+
+.date-day-fill,
+.date-month-fill {
+  position: absolute;
+  inset: 2px;
+  border-radius: 8px;
+  background: var(--primary);
+  z-index: 0;
+}
+
+.date-day[aria-selected='true'],
+.date-month[aria-selected='true'] {
+  color: var(--primary-foreground);
+  font-weight: 700;
+}
+
+.date-day > span,
+.date-month > span {
+  position: relative;
+  z-index: 1;
+}
+
+.date-months {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.date-month {
+  height: 40px;
+  border-radius: 10px;
+}
+
+.date-popover-foot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.date-popover-foot button {
+  border: 0;
+  background: var(--soft);
+  color: var(--foreground);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .date-day-fill,
+  .date-month-fill {
+    transition: none;
+  }
+}

@@ -1,0 +1,19 @@
+---
+description: "Finance: Credit cards debt and repayments"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 190 - Credit cards debt and repayments
+
+- Credit cards/statements/entries use separate user-owned tables and shared `credit.ts`. Debt is positive integer pence; purchases/advances/interest/fees increase it, refunds/repayments reduce it. Negative balances are issuer-held credit, distinct from debt.
+- Opening checkpoints can be start-of-day or closing. Closing statements include same-day entries; historical reconciliation must not count them twice.
+- Pending charges reserve credit without changing posted debt; pending refunds/repayments free no credit until confirmed. Plans and Direct Debit settings never automatically post payments.
+- Minimum payments/due dates come from issuer statements, not guessed percentages. Refunds do not automatically satisfy minimum repayments. Preserve receipt-date/explicit-statement matching, superseded cycles and late-payment history.
+- Linked posted repayments debit an active non-ISA cash account with separate cash-debit/card-receipt dates. Both records save/edit/delete atomically; cash movements are `card_payment`, not new funding or duplicate withdrawals.
+- Balance transfers atomically reduce source debt, increase destination debt and record actual fees. Debt in transit remains overall debt; transfers stay out of purchase/repayment totals and fees remain costs.
+- Promotions/expiry dates are reminders/context, not automatically charged interest. Frozen/closed/archived cards retain balances/history; restore archived cards before editing. Available credit is never savings/net cash.
+- Payoff estimates disclose fixed APR, monthly interest/fixed payments and exclusions: new spending/fees, promotional changes, mixed rates and issuer allocation. Statements establish actual charges.
+- CSV import previews errors/duplicates, supports up to 200 rows and saves atomically; linked payments/transfers use their forms. Backups retain cards/statements/entries/links; a pre-card backup cannot overwrite an existing card workspace while omitting debt/linked cash.
+- Never store full card numbers, expiry dates, CVVs or bank credentials. Read/update `docs/credit-cards.md` for lifecycle and statement-matching details.

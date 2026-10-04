@@ -54,8 +54,8 @@ export const verification = pgTable('verification', {
 });
 
 /**
- * Better Auth passkey plugin (`@better-auth/passkey`). Only the signed-in,
- * allowed user can register one; it never creates a user.
+ * Better Auth passkey plugin (`@better-auth/passkey`). Only a signed-in user
+ * can register one, and a passkey never creates a user.
  */
 export const passkey = pgTable(
   'passkey',

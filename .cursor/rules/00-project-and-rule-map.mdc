@@ -1,0 +1,19 @@
+---
+description: "Finance: Project and rule map"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+# Finance - Agent Instructions
+
+> Canonical guidance for every coding agent. Edit this file, then run `npm run agents:sync` and `npm run agents:check`. Numbered sections generate individual `.cursor/rules/<number>-<title>.mdc` files; generated copies carry a "do not edit" banner.
+
+## 00 - Project and rule map
+
+- Finance is a personal finance tracker at `finance.humza.website`. Each signed-in person sees only their own rows. It covers accounts, dashboard, payments/activity, credit cards, interest, goals/forecast, spending, freelance income/tax, reports, quick updates, settings and audit/backup.
+- Stack: TypeScript, React 19 + Vite, Hono, one Cloudflare Worker, Neon Postgres + Drizzle, npm workspaces + Turborepo, Better Auth + Resend, Vitest and Playwright. Packages remain private; Changesets provides version notes.
+- Read this entire file before changing the project. All generated numbered rules always apply; numbers organize topics rather than define precedence. Read relevant implementation, tests and feature documents before editing.
+- Rule map: 00-50 project/workflow/contracts/numbers/time; 60-100 Worker/security/auth/database/audit; 110-240 financial features; 250-280 web/UI/PWA; 290-310 testing/operations/documentation maintenance.
+- `AGENTS.md` is the only editable source of agent instructions. Do not introduce independently maintained or contradictory instruction copies. Higher-level instructions and explicit user requests take precedence over project guidance.
+- Code and tests establish implemented behaviour. `docs/prompts/` contains historical briefs and `docs/decisions/` contains decisions/research; neither proves a feature is implemented. Resolve discrepancies explicitly and update applicable guidance.

@@ -1,0 +1,16 @@
+---
+description: "Finance: Accounts balances and net worth"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 110 - Accounts balances and net worth
+
+- `providers`, `accounts`, `balance_snapshots`, `rate_history` and `contributions` are user-owned. Latest statements use `latestBalancesForUser`; same-day statements use `upsertBalanceSnapshot` (unique account/day).
+- Use `accountCategory` in shared `net-worth.ts`: cash, investment (stocks & shares/innovative finance), pension (`pension_workplace`, `pension_sipp`) or liability (`loan`, `student_loan`, `mortgage`, `other_liability`). Never duplicate ad-hoc type lists.
+- `countsAsSavings` admits cash/investment to savings analytics; domain helpers narrow eligibility further (FSCS deposits, taxable cash interest, ISA subscriptions). Pensions/liabilities do not enter savings/rate/interest/forecast calculations.
+- Liabilities store positive debt; `netWorth` subtracts it and credit-card debt. Cards use separate tables and are never account types; available credit is not cash.
+- Pass each account's `stale_after_days` (default 30) to `isBalanceStale`. Missing balances stay unknown, not fabricated zeroes.
+- Overview defaults to active accounts; `?include=matured` includes history, and savings totals exclude matured accounts. Provider/account deletion archives unless `confirm=true`.
+- Reuse shared carry-forward/activity helpers. Observations before a range can supply opening values; a date with no prior observation remains unknown.

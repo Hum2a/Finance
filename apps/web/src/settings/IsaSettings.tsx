@@ -6,6 +6,7 @@ import {
   notificationSettingsResponseSchema,
 } from '@finance/shared';
 import { request } from '../sheet/api';
+import { DateField } from '../components/date-field/DateField';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
 
@@ -50,9 +51,8 @@ export function IsaSettings({ dateOfBirth }: { dateOfBirth: string | null }) {
       <form className="activity-form isa-settings-form" onSubmit={submit}>
         <label>
           Date of birth <span className="hint">(optional)</span>
-          <input
+          <DateField
             aria-label="Date of birth"
-            type="date"
             value={birthDate}
             max={londonDate()}
             disabled={save.isPending}

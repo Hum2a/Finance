@@ -1,0 +1,16 @@
+---
+description: "Finance: TypeScript and shared contracts"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 40 - TypeScript and shared contracts
+
+- Shared Zod schemas/types belong in `@finance/shared`. Web/API import them; do not duplicate contracts. Shared calculations stay independent of browser, Worker and database state.
+- Validate untrusted bodies, route parameters, imported files and response shapes at boundaries. Reuse `actor`, `readJson`, `parseInput`, `HttpError`, `defined` and `write` from `apps/api/src/savings/http.ts` as appropriate.
+- Obtain authenticated database/user from request context. Never trust submitted `user_id`, linked IDs or backup ownership without server-side validation.
+- Preserve strict TypeScript checks and model unknown/null values honestly. Do not hide invalid data with broad casts, `any`, suppressed errors or invented defaults.
+- Preserve transport conventions: database columns commonly use snake_case, shared/UI models camelCase. Extend existing row adapters rather than leak storage details into screens.
+- Expected validation/conflicts use existing API error helpers. Unexpected errors return generic responses; never expose SQL, connection strings or raw provider responses.
+- Reuse existing calculators, formatters, CSV helpers and API clients. Document non-obvious financial assumptions alongside implementation and tests.

@@ -36,6 +36,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Button } from '../components/ui/button';
+import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { AnimatedTabs, TabPanel } from '../components/animate-ui/tabs';
@@ -486,12 +487,11 @@ export function ActivityPage() {
           </label>
           <label>
             From
-            <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+            <DateField value={from} onChange={(event) => setFrom(event.target.value)} />
           </label>
           <label>
             To
-            <input
-              type="date"
+            <DateField
               value={to}
               min={from}
               onChange={(event) => setTo(event.target.value)}

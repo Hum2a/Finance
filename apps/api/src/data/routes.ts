@@ -116,7 +116,7 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
       ),
     ];
     const settingsRows = await db.select().from(userSettings).where(eq(userSettings.userId, userId));
-    files.push(csvFile('user_settings.csv', ['userId', 'dateOfBirth', 'taxBandByYear', 'otherIncomePenceByYear', 'taxPotAccountId', 'previousYearLiabilityPenceByYear', 'taxCollectedAtSourcePenceByYear', 'mtdQualifyingIncomePenceByYear'], settingsRows));
+    files.push(csvFile('user_settings.csv', ['userId', 'dateOfBirth', 'taxBandByYear', 'otherIncomePenceByYear', 'taxPotAccountId', 'previousYearLiabilityPenceByYear', 'taxCollectedAtSourcePenceByYear', 'mtdQualifyingIncomePenceByYear', 'salaryGrossPenceByYear', 'salaryPayePenceByYear', 'salaryEntryByYear'], settingsRows));
     const incomeRows = await incomeBackup(db, userId);
     files.push(csvFile('clients.csv', ['id', 'userId', 'name', 'notes', 'archivedAt'], incomeRows.clients));
     files.push(csvFile('invoices.csv', ['id', 'userId', 'clientId', 'number', 'issuedOn', 'dueOn', 'paidOn', 'amountPence', 'status', 'notes'], incomeRows.invoices));
@@ -249,7 +249,7 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
 
 async function savingsTaxBackup(db: ReturnType<typeof actor>['db'], userId: string) {
   const [row] = await db.select().from(userSettings).where(eq(userSettings.userId, userId));
-  return { taxPotAccountId: row?.taxPotAccountId ?? null, previousYearLiabilityPenceByYear: row?.previousYearLiabilityPenceByYear ?? {}, taxCollectedAtSourcePenceByYear: row?.taxCollectedAtSourcePenceByYear ?? {}, mtdQualifyingIncomePenceByYear: row?.mtdQualifyingIncomePenceByYear ?? {}, dateOfBirth: row?.dateOfBirth ?? null, taxBandByYear: row?.taxBandByYear ?? {}, otherIncomePenceByYear: row?.otherIncomePenceByYear ?? {} };
+  return { taxPotAccountId: row?.taxPotAccountId ?? null, previousYearLiabilityPenceByYear: row?.previousYearLiabilityPenceByYear ?? {}, taxCollectedAtSourcePenceByYear: row?.taxCollectedAtSourcePenceByYear ?? {}, mtdQualifyingIncomePenceByYear: row?.mtdQualifyingIncomePenceByYear ?? {}, salaryGrossPenceByYear: row?.salaryGrossPenceByYear ?? {}, salaryPayePenceByYear: row?.salaryPayePenceByYear ?? {}, salaryEntryByYear: row?.salaryEntryByYear ?? {}, dateOfBirth: row?.dateOfBirth ?? null, taxBandByYear: row?.taxBandByYear ?? {}, otherIncomePenceByYear: row?.otherIncomePenceByYear ?? {} };
 }
 
 async function incomeBackup(db: ReturnType<typeof actor>['db'], userId: string) {

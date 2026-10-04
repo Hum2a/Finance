@@ -3,7 +3,6 @@
 DATABASE_URL=
 RESEND_API_KEY=
 BETTER_AUTH_SECRET=
-ALLOWED_EMAIL=
 WEB_ORIGIN=http://127.0.0.1:5173
 
 # Dev only. Ignored unless WEB_ORIGIN is http:// and is not finance.humza.website.

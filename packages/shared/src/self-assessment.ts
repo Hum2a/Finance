@@ -133,6 +133,16 @@ export const incomePreferencesSchema = z.object({
   mtdQualifyingIncomePenceByYear: z
     .record(taxYearSchema, money.nullable())
     .default({}),
+  // Yearly gross and PAYE. Monthly entry is converted to twelve equal months before it is stored.
+  salaryGrossPenceByYear: z
+    .record(taxYearSchema, money.nullable())
+    .default({}),
+  salaryPayePenceByYear: z
+    .record(taxYearSchema, money.nullable())
+    .default({}),
+  salaryEntryByYear: z
+    .record(taxYearSchema, z.enum(['monthly', 'annual']).nullable())
+    .default({}),
 });
 export type IncomePreferences = z.infer<typeof incomePreferencesSchema>;
 
@@ -297,32 +307,77 @@ export function freelanceProfitByYear(
     ])
   );
 }
+export type SalaryEntry = 'monthly' | 'annual';
+
+/** Monthly pay is twelve equal months of the tax year. The stored figure is always the yearly total. */
+export function annualSalaryPence(entry: SalaryEntry, amountPence: number) {
+  if (!Number.isSafeInteger(amountPence) || amountPence < 0)
+    throw new Error('Money must be integer pence.');
+  const annual = entry === 'monthly' ? amountPence * 12 : amountPence;
+  if (!Number.isSafeInteger(annual) || annual > 2_147_483_647)
+    throw new Error('Money must be integer pence.');
+  return annual;
+}
+
+/** Half-up to the nearest penny. Exact halves round up. */
+export function monthlySalaryPence(annualPence: number) {
+  if (!Number.isSafeInteger(annualPence) || annualPence < 0)
+    throw new Error('Money must be integer pence.');
+  return Math.floor((annualPence + 6) / 12);
+}
+
+export function recordedSalary(
+  map: Record<string, number | null> | undefined,
+  year: string
+) {
+  const value = map?.[year];
+  return typeof value === 'number' ? value : null;
+}
+
+export function employmentIncomeByYear(
+  map: Record<string, number | null> | undefined
+) {
+  return Object.fromEntries(
+    Object.entries(map ?? {}).filter(
+      (entry): entry is [string, number] => typeof entry[1] === 'number'
+    )
+  );
+}
+
 export function estimateSelfAssessmentTax(
   profitPence: number,
   savingsInterestPence: number,
-  taxYear: string
+  taxYear: string,
+  salaryPence = 0
 ) {
   if (
     !Number.isSafeInteger(profitPence) ||
     !Number.isSafeInteger(savingsInterestPence) ||
-    savingsInterestPence < 0
+    savingsInterestPence < 0 ||
+    !Number.isSafeInteger(salaryPence) ||
+    salaryPence < 0
   )
     throw new Error('Money must be integer pence.');
   const config = selfAssessmentRulesForTaxYear(taxYear);
   const profit = Math.max(0, profitPence);
+  const salary = salaryPence;
+  const nonSavings = salary + profit;
   const pa = Math.max(
     0,
     config.personalAllowancePence -
       Number(
         BigInt(
-          Math.max(0, profit + savingsInterestPence - config.taperStartsPence)
+          Math.max(
+            0,
+            nonSavings + savingsInterestPence - config.taperStartsPence
+          )
         ) / BigInt(config.taperDivisor)
       )
   );
-  const taxableProfit = Math.max(0, profit - pa);
+  const taxableNonSavings = Math.max(0, nonSavings - pa);
   const totalTaxable =
-    taxableProfit +
-    Math.max(0, savingsInterestPence - Math.max(0, pa - profit));
+    taxableNonSavings +
+    Math.max(0, savingsInterestPence - Math.max(0, pa - nonSavings));
   const band =
     totalTaxable > config.higherLimitPence
       ? 'additional'
@@ -330,17 +385,22 @@ export function estimateSelfAssessmentTax(
       ? 'higher'
       : 'basic';
   // Same relief helper as projectPsa, with actual paid interest for the allowance taper.
-  const relief = savingsTaxRelief(taxYear, band, profit, savingsInterestPence);
+  const relief = savingsTaxRelief(
+    taxYear,
+    band,
+    nonSavings,
+    savingsInterestPence
+  );
   const free = Math.min(
     Math.max(0, savingsInterestPence - relief.personalAllowanceAvailablePence),
     relief.allowancePence + relief.startingRateAvailablePence
   );
   const savingsRates = psaRulesForTaxYear(taxYear).savingsTaxRateBps;
   const incomeTaxPence = roundTax(
-    bandNumerator(0, taxableProfit, config, config.incomeRatesBps)
+    bandNumerator(0, taxableNonSavings, config, config.incomeRatesBps)
   );
   const savingsTaxPence = roundTax(
-    bandNumerator(taxableProfit + free, totalTaxable, config, [
+    bandNumerator(taxableNonSavings + free, totalTaxable, config, [
       savingsRates.basic,
       savingsRates.higher,
       savingsRates.additional,
@@ -363,7 +423,7 @@ export function estimateSelfAssessmentTax(
       : profit < config.class4UpperPence
       ? config.class4MainBps
       : config.class4UpperBps;
-  const taxableAtNextPenny = Math.max(0, profit + 1 - pa);
+  const taxableAtNextPenny = Math.max(0, nonSavings + 1 - pa);
   const incomeRate =
     taxableAtNextPenny === 0
       ? 0
@@ -373,7 +433,7 @@ export function estimateSelfAssessmentTax(
       ? config.incomeRatesBps[1]
       : config.incomeRatesBps[2];
   const taperRate =
-    profit + savingsInterestPence >= config.taperStartsPence && pa > 0
+    nonSavings + savingsInterestPence >= config.taperStartsPence && pa > 0
       ? Number(BigInt(config.incomeRatesBps[1]) / BigInt(config.taperDivisor))
       : 0;
   return {
@@ -447,6 +507,9 @@ export const selfAssessmentSummarySchema = z.object({
   creditPence: money,
   suggestedSetAsideBps: z.number().int(),
   rulesAssumed: z.boolean(),
+  salaryGrossPence: money.nullable(),
+  salaryMonthlyPence: money.nullable(),
+  salaryPayePence: money.nullable(),
   deadlines: z.array(deadlineSchema),
   previousLiabilityKnown: z.boolean(),
   mtdRequired: z.boolean(),
@@ -483,9 +546,16 @@ export function summariseSelfAssessment(
           (r) => !r.isPlanned && r.contributedOn <= input.asOf
         ),
         estimatedFreelanceProfitPenceByYear: profitMap,
+        employmentIncomePenceByYear: employmentIncomeByYear(
+          input.salaryGrossPenceByYear
+        ),
       },
       year
     ).usedPence;
+  const salaryFor = (year: string) =>
+    recordedSalary(input.salaryGrossPenceByYear, year);
+  const payeFor = (year: string) =>
+    recordedSalary(input.salaryPayePenceByYear, year);
   const liabilityFor = (year: string) => {
     const manual = input.previousYearLiabilityPenceByYear?.[year];
     if (manual != null) return manual;
@@ -494,18 +564,21 @@ export function summariseSelfAssessment(
       freelanceProfit(input.invoices, input.expenses, year, input.asOf)
         .profitPence,
       interestFor(year),
-      year
+      year,
+      salaryFor(year) ?? 0
     ).totalPence;
   };
   const knownYear = (year: string) =>
     input.previousYearLiabilityPenceByYear?.[year] != null ||
-    profitMap[year] != null;
+    profitMap[year] != null ||
+    salaryFor(year) != null;
   const paidFor = (year: string) =>
     input.taxPayments.filter(
       (p) => p.taxYear === year && p.paidOn <= input.asOf
     );
   const sourceFor = (year: string) =>
-    input.taxCollectedAtSourcePenceByYear?.[year] ?? 0;
+    (input.taxCollectedAtSourcePenceByYear?.[year] ?? 0) +
+    (payeFor(year) ?? 0);
   const current = freelanceProfit(
     input.invoices,
     input.expenses,
@@ -513,10 +586,12 @@ export function summariseSelfAssessment(
     input.asOf
   );
   const interest = interestFor(taxYear);
+  const gross = salaryFor(taxYear);
   const estimate = estimateSelfAssessmentTax(
     current.profitPence,
     interest,
-    taxYear
+    taxYear,
+    gross ?? 0
   );
   const previous = adjacentTaxYear(taxYear, -1);
   const currentCalendarYear = ukTaxYear(input.asOf);
@@ -524,6 +599,9 @@ export function summariseSelfAssessment(
     ...Object.keys(profitMap),
     ...Object.keys(input.previousYearLiabilityPenceByYear ?? {}),
     ...input.taxPayments.map((p) => p.taxYear),
+    ...Object.keys(input.salaryGrossPenceByYear ?? {}).filter(
+      (year) => salaryFor(year) != null
+    ),
     taxYear,
     adjacentTaxYear(taxYear, 1),
     previous,
@@ -662,6 +740,9 @@ export function summariseSelfAssessment(
     taxYear,
     ...current,
     ...estimate,
+    salaryGrossPence: gross,
+    salaryMonthlyPence: gross == null ? null : monthlySalaryPence(gross),
+    salaryPayePence: gross == null ? null : payeFor(taxYear) ?? 0,
     savingsInterestPence: interest,
     alreadyPaidPence: alreadyPaid,
     stillDuePence: stillDue,
@@ -690,7 +771,7 @@ export function summariseSelfAssessment(
     assumptions: [
       'Estimates, not tax advice. England, Wales and Northern Ireland income-tax bands; cash basis: income when paid, expenses when spent.',
       'Uses logged income, allowable business expenses and posted savings interest only. No annualisation or future-interest tax is included.',
-      'Pensions, Gift Aid, other employment/property income, dividends, capital gains, student loans, historic loss relief and voluntary Class 2 are not modelled. Class 4 assumes you are liable.',
+      'Employment is the gross salary and PAYE entered for each tax year. A monthly figure means twelve equal months, and PAYE reduces the amount still to set aside. Class 1 National Insurance is not part of this bill. Pensions, Gift Aid, property income, dividends, capital gains, student loans, historic loss relief and voluntary Class 2 are not modelled. Class 4 is charged on freelance profit only and assumes you are liable.',
       'Payments on account use the previous tax-year bill, before payments on account, less tax collected at source. Confirm reductions and credits with HMRC.',
       'MTD is based on gross self-employment and property income from the relevant earlier return. Logged freelance income is used only when no HMRC figure is supplied; continuing obligations and exemptions need confirmation with HMRC.',
       ...(knownYear(previous)

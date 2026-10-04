@@ -16,6 +16,7 @@ import {
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import { CalendarCheck, LayoutGrid, Table2, Plus, Search, RefreshCw, X, Wallet, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { DateField } from '../components/date-field/DateField';
 import { RolloverDialog } from '../rollover/RolloverDialog';
 import { motion } from 'motion/react';
 import { AnimatedButton } from '../components/animate-ui/button';
@@ -594,8 +595,7 @@ export function Sheet() {
       <div className={`savebar${changeCount > 0 ? ' has-changes' : ''}`}>
         <label>
           Balance date
-          <input
-            type="date"
+          <DateField
             data-testid="balance-date"
             value={recordedOn}
             onChange={(event) => setPickedDate(event.target.value)}

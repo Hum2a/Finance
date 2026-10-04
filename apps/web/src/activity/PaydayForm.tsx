@@ -8,6 +8,7 @@ import {
   type ActivityResponse,
 } from '@finance/shared';
 import { useRef, useState, type FormEvent } from 'react';
+import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
 import { Button } from '../components/ui/button';
 import { AnimatedButton } from '../components/animate-ui/button';
@@ -148,8 +149,7 @@ export function PaydayForm({
                   </label>
                   <label>
                     Date for {account.name}
-                    <input
-                      type="date"
+                    <DateField
                       min={account.openedOn}
                       value={row.date}
                       disabled={!row.selected}

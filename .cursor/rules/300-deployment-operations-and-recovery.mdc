@@ -1,0 +1,16 @@
+---
+description: "Finance: Deployment operations and recovery"
+alwaysApply: true
+---
+
+<!-- do not edit — generated from AGENTS.md -->
+
+## 300 - Deployment operations and recovery
+
+- `apps/api/wrangler.toml` configures Worker `finance`, `finance.humza.website/*`, Vite `../web/dist` assets, SPA fallback, API-first routing, disabled workers.dev/preview URLs and `[triggers] crons = []`. Preserve one origin.
+- For local Worker validation on Windows, build required assets/packages then run `node node_modules/wrangler/bin/wrangler.js deploy --dry-run=true --config apps/api/wrangler.toml` directly and confirm `--dry-run: exiting now`. Do not use `npm exec`, which can consume the dry-run option. Deployment is separate.
+- `deploy:worker` builds/publishes the app. Live migration/deployment requires the corresponding task authorization, not merely an implementation request.
+- CI check precedes migrate then deploy on main pushes; migrate/deploy use the production GitHub environment. Preserve protections and migrate-before-publish ordering.
+- `secrets:sync` can pull Neon config, write local secret files and deploy. `secrets:rotate-auth` writes/deploys a new secret and invalidates previous sessions. Do not run casually or disclose values.
+- Preserve rate-limit KV, observability and security headers. Diagnose with sanitized error/status information; never dump environment values or sensitive requests.
+- Recovery respects statements, history/audit and supported backup versions. Avoid destructive resets/seeds on real data and preserve explicit archive/delete/restore confirmations.
