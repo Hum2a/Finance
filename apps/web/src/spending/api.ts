@@ -25,9 +25,17 @@ export const loadCategories = () => request('/api/categories').then((body) => ca
 export const loadRules = () => request('/api/category-rules').then((body) => categoryRuleSchema.array().parse(body));
 export const loadPresets = () => request('/api/import-presets').then((body) => importPresetSchema.array().parse(body));
 
-export function loadTransactions(params: { from?: string; to?: string; account?: string }) {
+export async function loadTransactions(params: { from?: string; to?: string; account?: string }) {
   const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value) as [string, string][]);
-  return request(`/api/transactions?${query}`).then((body) => transactionSchema.array().parse(body));
+  query.set('limit', '1000');
+  const result: ReturnType<typeof transactionSchema.parse>[] = [];
+  for (let page = 0; page < 200; page++) {
+    const rows = transactionSchema.array().parse(await request(`/api/transactions?${query}`));
+    result.push(...rows);
+    if (rows.length < 1000) return result;
+    query.set('cursorDate', rows.at(-1)!.postedOn); query.set('cursorId', rows.at(-1)!.id);
+  }
+  throw new Error('This history is too large to display completely. Select a narrower date range.');
 }
 
 export const updateTransaction = (id: string, input: TransactionUpdate) =>

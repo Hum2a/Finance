@@ -32,6 +32,7 @@ const GoalsPage = lazy(() => import('./planning/GoalsPage').then((module) => ({ 
 const IncomePage = lazy(() => import('./income/IncomePage').then((module) => ({ default: module.IncomePage })));
 const ReportsPage = lazy(() => import('./reports/ReportsPage').then((module) => ({ default: module.ReportsPage })));
 const SpendingPage = lazy(() => import('./spending/SpendingPage').then((module) => ({ default: module.SpendingPage })));
+const BillsPage = lazy(() => import('./bills/BillsPage').then((module) => ({ default: module.BillsPage })));
 const QuickUpdatePage = lazy(() => import('./quick-update/QuickUpdatePage').then((module) => ({ default: module.QuickUpdatePage })));
 const SettingsPage = lazy(() => import('./settings/SettingsPage').then((module) => ({ default: module.SettingsPage })));
 const CreditPage = lazy(() => import('./credit/CreditPage').then((module) => ({ default: module.CreditPage })));
@@ -63,6 +64,7 @@ createRoot(root).render(
             <Route path="/reports" element={<RequireAuth><ReportsPage /></RequireAuth>} />
             <Route path="/reports/:taxYear" element={<RequireAuth><ReportsPage /></RequireAuth>} />
             <Route path="/spending" element={<RequireAuth><SpendingPage /></RequireAuth>} />
+            <Route path="/bills" element={<RequireAuth><BillsPage /></RequireAuth>} />
             <Route path="/quick-update" element={<RequireAuth><QuickUpdatePage /></RequireAuth>} />
             <Route path="/settings" element={<RequireAuth><SettingsPage /></RequireAuth>} />
             <Route

@@ -1,5 +1,6 @@
 import {
   accounts,
+  billAllocations,
   budgets,
   categories,
   categoryRules,
@@ -26,7 +27,7 @@ import {
   transactionSchema,
   transactionUpdateSchema,
 } from '@finance/shared';
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { ApiEnv } from '../app';
@@ -77,6 +78,9 @@ export const TRANSACTION_COLUMNS = [
 ] as const;
 
 const transactionQuerySchema = z.object({
+  offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  limit: z.coerce.number().int().min(1).max(5000).default(5000),
+  cursorDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), cursorId: z.string().min(1).optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   account: z.string().min(1).optional(),
@@ -115,6 +119,10 @@ export function registerSpendingRoutes(app: Hono<ApiEnv>): void {
     const { db, userId } = actor(c);
     const id = c.req.param('id');
     const input = parseInput(categoryInputSchema.partial(), await readJson(c));
+    if (input.kind && input.kind !== 'spending') {
+      const linked = await db.select({ id: billAllocations.id }).from(billAllocations).innerJoin(transactions, and(eq(transactions.id, billAllocations.transactionId), eq(transactions.userId, userId))).where(and(eq(billAllocations.userId, userId), eq(transactions.categoryId, id)));
+      if (linked.length) throw new HttpError(409, 'Unlink bill receipts before changing this category’s financial kind.');
+    }
     if (input.parentId) {
       if (input.parentId === id) throw new HttpError(400, 'A category cannot be its own parent.');
       await ownedCategory(db, userId, input.parentId);
@@ -169,6 +177,7 @@ export function registerSpendingRoutes(app: Hono<ApiEnv>): void {
     const { db, userId } = actor(c);
     const query = parseInput(transactionQuerySchema, c.req.query());
     const filters = [eq(transactions.userId, userId)];
+    if (query.cursorDate && query.cursorId) filters.push(or(lt(transactions.postedOn, query.cursorDate), and(eq(transactions.postedOn, query.cursorDate), gt(transactions.id, query.cursorId)))!);
     if (query.from) filters.push(gte(transactions.postedOn, query.from));
     if (query.to) filters.push(lte(transactions.postedOn, query.to));
     if (query.account) filters.push(eq(transactions.accountId, query.account));
@@ -183,7 +192,7 @@ export function registerSpendingRoutes(app: Hono<ApiEnv>): void {
       .from(transactions)
       .where(and(...filters))
       .orderBy(desc(transactions.postedOn), asc(transactions.id))
-      .limit(5_000);
+      .limit(query.limit).offset(query.offset);
     return c.json(rows.map(transactionJson));
   });
 
@@ -198,12 +207,16 @@ export function registerSpendingRoutes(app: Hono<ApiEnv>): void {
         .where(and(eq(contributions.userId, userId), eq(contributions.id, input.contributionId)));
       if (!linked) throw new HttpError(404, 'Savings movement not found');
     }
-    const [row] = await db
-      .update(transactions)
-      .set(defined(input))
-      .where(and(eq(transactions.userId, userId), eq(transactions.id, c.req.param('id'))))
-      .returning();
-    if (!row) throw new HttpError(404, 'Transaction not found');
+    const row = await write(() => db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(transactions).where(and(eq(transactions.userId, userId), eq(transactions.id, c.req.param('id')))).for('update');
+      if (!existing) throw new HttpError(404, 'Transaction not found');
+      const links = await tx.select().from(billAllocations).where(and(eq(billAllocations.userId, userId), eq(billAllocations.transactionId, existing.id)));
+      const category = input.categoryId ? await ownedCategory(tx, userId, input.categoryId) : null;
+      if (links.length && (input.contributionId || category?.kind === 'transfer' || category?.kind === 'income' && links.some((a) => a.kind === 'payment')))
+        throw new HttpError(409, 'Unlink this receipt from Bills before treating it as a transfer, savings movement or income.');
+      const [saved] = await tx.update(transactions).set(defined(input)).where(and(eq(transactions.userId, userId), eq(transactions.id, existing.id))).returning();
+      return saved!;
+    }));
     return c.json(transactionJson(row));
   });
 
@@ -320,6 +333,17 @@ export function registerSpendingRoutes(app: Hono<ApiEnv>): void {
     return c.json(rows.map(importJson));
   });
 
+  app.post('/api/budgets/copy', async (c) => {
+    const { db, userId } = actor(c);
+    const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+    const input = parseInput(z.object({ from: month, to: month }).strict(), await readJson(c));
+    if (input.from === input.to) throw new HttpError(400, 'Choose different months.');
+    await write(() => db.transaction(async (tx) => {
+      const rows = await tx.select().from(budgets).where(and(eq(budgets.userId, userId), eq(budgets.month, input.from)));
+      if (rows.length) await tx.insert(budgets).values(rows.map((r) => ({ id: crypto.randomUUID(), userId, categoryId: r.categoryId, month: input.to, amountPence: r.amountPence }))).onConflictDoNothing();
+      await recordAudit(tx, { userId, action: 'bulk_update', entity: 'budget_copy', detail: { count: rows.length } });
+    })); return c.json({ saved: true });
+  });
   app.get('/api/budgets', async (c) => {
     const { db, userId } = actor(c);
     const month = c.req.query('month');
@@ -401,7 +425,7 @@ export function registerSpendingRoutes(app: Hono<ApiEnv>): void {
 }
 
 async function ownedCategory(db: Store, userId: string, id: string) {
-  const [row] = await db.select({ id: categories.id }).from(categories).where(and(eq(categories.userId, userId), eq(categories.id, id)));
+  const [row] = await db.select({ id: categories.id, kind: categories.kind }).from(categories).where(and(eq(categories.userId, userId), eq(categories.id, id)));
   if (!row) throw new HttpError(404, 'Category not found');
   return row;
 }

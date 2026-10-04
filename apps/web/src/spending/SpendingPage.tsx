@@ -1,6 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { billOccurrences, billSummary, cardSpendingEvidence } from '@finance/shared';
+import { loadCredit } from '../credit/api';
+import { loadBills } from '../bills/api';
+import { BillsSummary } from '../bills/BillsSummary';
 import {
   addCalendarMonths,
+  addCalendarDays,
   budgetProgress,
   calendarDaysBetween,
   daysInCalendarMonth,
@@ -18,7 +24,7 @@ import { ChevronLeft, ChevronRight, Download, Link2, ReceiptText, Search, Wand2 
 import { AnimatedTabs, TabPanel } from '../components/animate-ui/tabs';
 import { Button } from '../components/ui/button';
 import { MoneyTicker } from '../components/magic-ui/number-ticker';
-import { ApiError, loadOverview } from '../sheet/api';
+import { ApiError, loadOverview, request } from '../sheet/api';
 import { loadContributions } from '../planning/api';
 import { ImportWizard } from './ImportWizard';
 import {
@@ -42,6 +48,8 @@ export function SpendingPage() {
   const [tab, setTab] = useState<(typeof TABS)[number]['value']>('overview');
   const [month, setMonth] = useState(londonDate().slice(0, 7));
   const [status, setStatus] = useState<string | null>(null);
+  const [sources, setSources] = useState('cash');
+  const credit = useQuery({ queryKey: ['credit'], queryFn: loadCredit });
   const overview = useQuery({ queryKey: ['overview'], queryFn: () => loadOverview() });
   const categories = useQuery({ queryKey: SPENDING_KEYS.categories, queryFn: loadCategories });
   const from = `${addCalendarMonths(`${month}-01`, -1)}`;
@@ -51,8 +59,8 @@ export function SpendingPage() {
     queryFn: () => loadTransactions({ from, to }),
   });
   const summary = useMemo(
-    () => summariseMonth(transactions.data ?? [], categories.data ?? [], month),
-    [transactions.data, categories.data, month],
+    () => summariseMonth([...(sources !== 'cards' ? transactions.data ?? [] : []), ...(sources !== 'cash' ? cardSpendingEvidence(credit.data?.entries ?? [], categories.data ?? [], londonDate()) : [])], categories.data ?? [], month),
+    [transactions.data, categories.data, credit.data, sources, month],
   );
 
   return (
@@ -80,13 +88,17 @@ export function SpendingPage() {
           {status}
         </p>
       ) : null}
+      <label>Spending sources<select value={sources} onChange={(e) => setSources(e.target.value)}><option value="cash">Account transactions</option><option value="cards">Posted card spending</option><option value="all">Accounts & posted cards</option></select></label>
+      {sources !== 'cash' && credit.isError && <p role="alert">Card spending could not load; totals are incomplete.</p>}
+      <BillsSummary month={month} />
       <AnimatedTabs value={tab} onChange={(value) => setTab(value as typeof tab)} items={TABS} label="Spending views">
         <TabPanel value="overview">
           {transactions.isError ? <p role="alert" className="sheet-status">Could not load transactions.</p> : null}
-          {transactions.isPending ? <p className="sheet-status">Loading spending…</p> : null}
-          {transactions.data ? <Overview summary={summary} onImport={() => setTab('import')} hasAny={transactions.data.length > 0} /> : null}
+          {transactions.isPending || sources !== 'cash' && credit.isPending ? <p className="sheet-status">Loading spending…</p> : null}
+          {transactions.data && (sources === 'cash' || credit.data) ? <Overview summary={summary} onImport={() => setTab('import')} hasAny={transactions.data.length > 0} /> : null}
         </TabPanel>
         <TabPanel value="transactions">
+          <p className="hint">Editable account transactions below. Posted card receipts are managed in <Link to="/cards">Credit cards</Link>; the source selector above controls summary totals.</p>
           <Transactions
             rows={(transactions.data ?? []).filter((row) => row.postedOn.startsWith(month))}
             categories={categories.data ?? []}
@@ -103,7 +115,7 @@ export function SpendingPage() {
           />
         </TabPanel>
         <TabPanel value="budgets">
-          <Budgets month={month} categories={categories.data ?? []} summary={summary} />
+          <Budgets sources={sources} month={month} categories={categories.data ?? []} summary={summary} />
         </TabPanel>
       </AnimatedTabs>
     </motion.div>
@@ -217,11 +229,14 @@ function Transactions({
   onStatus: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const bills = useQuery({ queryKey: ['bills'], queryFn: () => loadBills() });
   const [search, setSearch] = useState('');
+  const [recurring, setRecurring] = useState(false);
   const [category, setCategory] = useState('all');
   const contributions = useQuery({ queryKey: ['contributions'], queryFn: loadContributions });
   const kindOf = (id: string | null) => categories.find((item) => item.id === id)?.kind;
   const visible = rows.filter((row) => {
+    if (recurring && !bills.data?.allocations.some((a) => a.transactionId === row.id)) return false;
     const text = `${row.merchant ?? ''} ${row.description}`.toLowerCase();
     if (search && !text.includes(search.trim().toLowerCase())) return false;
     if (category === 'none') return row.categoryId == null;
@@ -229,7 +244,7 @@ function Transactions({
   });
   const update = useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: Parameters<typeof updateTransaction>[1] }) => updateTransaction(id, patch),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['transactions'] }),
+    onSuccess: () => Promise.all(['transactions', 'bills'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
     onError: (error) => onStatus(error instanceof ApiError ? error.message : 'Could not update the transaction.'),
   });
   const always = useMutation({
@@ -242,7 +257,7 @@ function Transactions({
     },
     onSuccess: async (count, row) => {
       onStatus(`${row.merchant} will always be ${categories.find((item) => item.id === row.categoryId)?.name}. Updated ${count} more.`);
-      await queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      await Promise.all(['transactions', 'bills'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
       await queryClient.invalidateQueries({ queryKey: SPENDING_KEYS.rules });
     },
     onError: (error) => onStatus(error instanceof Error ? error.message : 'Could not create the rule.'),
@@ -266,7 +281,7 @@ function Transactions({
             ))}
           </select>
         </label>
-        <Button variant="outline" asChild>
+        <label className="bills-check"><input type="checkbox" checked={recurring} onChange={(e) => setRecurring(e.target.checked)} />Recurring receipts</label><Button variant="outline" asChild>
           <a href="/api/export/transactions.csv" data-testid="export-transactions">
             <Download size={15} /> Export CSV
           </a>
@@ -300,6 +315,9 @@ function Transactions({
                     <td>{row.postedOn}</td>
                     <td>
                       <strong>{row.merchant ?? row.description}</strong>
+                      {row.amountPence < 0 && !transfer && <Link to={`/bills?from=${encodeURIComponent(row.id)}&since=${row.postedOn}`}>Create bill / subscription</Link>}
+                      {row.amountPence < 0 && !transfer && kindOf(row.categoryId) !== "income" && <Link to={`/bills?receipt=${encodeURIComponent(row.id)}&since=${row.postedOn}`}>Link existing receipt to bill</Link>}
+                      {bills.data?.allocations.filter((a) => a.transactionId === row.id).map((a) => { const occurrence = bills.data!.overrides.find((o) => o.id === a.occurrenceId); return occurrence ? <Link key={a.id} to={`/bills?bill=${encodeURIComponent(occurrence.billId)}`}>Recurring · {bills.data!.bills.find((b) => b.id === occurrence.billId)?.name}</Link> : null; })}
                       {row.merchant ? <span className="hint">{row.description}</span> : null}
                     </td>
                     <td>
@@ -362,9 +380,12 @@ function Transactions({
   );
 }
 
-function Budgets({ month, categories, summary }: { month: string; categories: readonly Category[]; summary: ReturnType<typeof summariseMonth> }) {
+function Budgets({ month, categories, summary, sources }: { sources: string; month: string; categories: readonly Category[]; summary: ReturnType<typeof summariseMonth> }) {
   const queryClient = useQueryClient();
   const budgets = useQuery({ queryKey: SPENDING_KEYS.budgets(month), queryFn: () => loadBudgets(month) });
+  const bills = useQuery({ queryKey: ['bills'], queryFn: () => loadBills() });
+  const [copyPreview, setCopyPreview] = useState<Awaited<ReturnType<typeof loadBudgets>> | null>(null);
+  const [copyPending, setCopyPending] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
@@ -377,6 +398,8 @@ function Budgets({ month, categories, summary }: { month: string; categories: re
   return (
     <section className="panel" aria-labelledby="budgets-heading" data-testid="budgets">
       <h2 id="budgets-heading">Budgets for {monthName(month)}</h2>
+      <Button variant="outline" disabled={copyPending} onClick={() => { setCopyPending(true); void loadBudgets(addCalendarMonths(`${month}-01`, -1).slice(0, 7)).then((rows) => setCopyPreview(rows.filter((r) => !budgets.data?.some((b) => b.categoryId === r.categoryId)))).catch(() => setError('Could not load previous budgets.')).finally(() => setCopyPending(false)); }}>Preview previous month's budgets</Button>
+      {copyPreview && <div className="panel"><p>{copyPreview.length} missing category budgets will be copied to {month}. Existing budgets stay unchanged.</p><ul>{copyPreview.map((b) => <li key={b.id}>{categories.find((c) => c.id === b.categoryId)?.name} · {formatPence(b.amountPence)}</li>)}</ul><Button disabled={copyPending || !copyPreview.length} onClick={() => { setCopyPending(true); void request('/api/budgets/copy', { method: 'POST', body: JSON.stringify({ from: addCalendarMonths(`${month}-01`, -1).slice(0, 7), to: month }) }).then(() => { setCopyPreview(null); return queryClient.invalidateQueries({ queryKey: SPENDING_KEYS.budgets(month) }); }).catch(() => setError('Could not copy budgets.')).finally(() => setCopyPending(false)); }}>Confirm copy</Button><Button variant="ghost" onClick={() => setCopyPreview(null)}>Cancel copy</Button></div>}
       {error ? <p role="alert" className="form-error">{error}</p> : null}
       <ul className="plain budget-list">
         {spending.map((item) => {
@@ -388,6 +411,7 @@ function Budgets({ month, categories, summary }: { month: string; categories: re
                 <i className="swatch" style={{ background: item.colour }} />
                 {item.name}
                 <strong>{row ? `${formatPence(row.spentPence)} of ${formatPence(row.budgetPence)}` : 'No budget'}</strong>
+                {bills.data && (() => { const commitments = billSummary(billOccurrences(bills.data, `${month}-01`, addCalendarDays(addCalendarMonths(`${month}-01`, 1), -1), bills.data.asOf).filter((r) => r.config.categoryId === item.id && (!r.config.source || sources === 'all' || sources === 'cash' && r.config.source.kind === 'account' || sources === 'cards' && r.config.source.kind === 'card'))); return <span className="hint">Upcoming bills inside this budget: {formatPence(commitments.remainingPence)}{commitments.unknownCount ? ' plus unknown amounts' : ''}{row ? ` · Estimated room after bills: ${formatPence(row.remainingPence - commitments.remainingPence)}` : ''}</span>; })()}
               </span>
               {row ? (
                 <div className="bar" role="progressbar" aria-label={`${item.name} budget used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round((row.spentPence / Math.max(1, row.budgetPence)) * 100))}>

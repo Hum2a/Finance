@@ -22,6 +22,7 @@ import { motion } from 'motion/react';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
 import { SavingsSummary } from '../components/summary';
+import { BillsSummary } from '../bills/BillsSummary';
 import { createRate, loadOverview, loadProviders, saveBalances, updateAccount } from './api';
 import { Cards } from './Cards';
 import { SheetProvider, type SheetContextValue } from './context';
@@ -403,6 +404,7 @@ export function Sheet() {
         </div>
       </header>
       <SavingsSummary rows={activeRows} drafts={drafts} />
+      <BillsSummary />
       {awaiting.length > 0 ? (
         <section className="rollover-banner" data-testid="rollover-banner" aria-label="Matured accounts">
           <CalendarCheck size={18} aria-hidden="true" />

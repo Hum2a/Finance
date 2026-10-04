@@ -7,7 +7,7 @@ alwaysApply: true
 
 ## 10 - Repository layout and entry points
 
-- `apps/web/src/main.tsx` owns browser routes and lazy loading. `RequireAuth` guards signed-in pages; `AppShell` provides responsive navigation. `/` is Accounts; pages also include `/dashboard`, `/activity`, `/cards`, `/interest`, `/goals`, `/spending`, `/income`, `/reports`, `/quick-update`, `/settings`, `/audit` and `/login`.
+- `apps/web/src/main.tsx` owns browser routes and lazy loading. `RequireAuth` guards signed-in pages; `AppShell` provides responsive navigation. `/` is Accounts; pages also include `/dashboard`, `/activity`, `/cards`, `/interest`, `/goals`, `/spending`, `/bills`, `/income`, `/reports`, `/quick-update`, `/settings`, `/audit` and `/login`.
 - Web feature directories contain pages, forms and API adapters. Shared UI lives in `components/`, hooks in `hooks/`, tokens in `app.css`, static assets in `public/` and service-worker code in `src/sw/`.
 - `apps/api/src/index.ts` is the Worker entry; `app.ts` wires dependencies, middleware and feature route registrars. `savings/http.ts` supplies request/error helpers.
 - `packages/shared/src/` owns contracts and pure financial/calendar calculations; export additions through `index.ts`. `packages/db/src/` owns factories, balance queries and `schema/`; `packages/db/migrations/` owns SQL and Drizzle metadata.

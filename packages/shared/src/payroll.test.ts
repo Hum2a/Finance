@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { payrollPaymentInputSchema, payrollSourceInputSchema, payrollSuggestions, payrollYearTotals, resolvePayrollIncome, type PayrollPayment, type PayrollSource } from './payroll';
 
-const source: PayrollSource = { id: 'role', userId: 'owner', name: 'New job', kind: 'job', startedOn: '2026-08-10', endedOn: null, schedule: 'monthly', payDay: 31, usualNetPence: 20000, usualGrossPence: null, usualPayePence: null, usualTaxCode: null, archivedAt: null };
-const payment = (patch: Partial<PayrollPayment> = {}): PayrollPayment => ({ id: 'payment', userId: 'owner', sourceId: 'role', paidOn: '2026-08-31', periodMonth: '2026-08', netPence: 200000, grossPence: 250000, payePence: 20000, taxCode: null, notes: null, ...patch });
+const source: PayrollSource = { id: 'role', userId: 'owner', name: 'New job', kind: 'job', startedOn: '2026-08-10', endedOn: null, schedule: 'monthly', payDay: 31, usualNetPence: 20000, usualGrossPence: null, usualPayePence: null, usualTaxCode: null, salaryEstimate: null, archivedAt: null };
+const payment = (patch: Partial<PayrollPayment> = {}): PayrollPayment => ({ id: 'payment', userId: 'owner', sourceId: 'role', paidOn: '2026-08-31', periodMonth: '2026-08', netPence: 200000, grossPence: 250000, payePence: 20000, taxCode: null, amountsEstimated: false, notes: null, ...patch });
 describe('payroll suggestions and actual income', () => {
   it('suggests August and September for a role started August 10, flags partial pay and leaves October future', () => {
     const rows = payrollSuggestions(source, [], '2026/27', '2026-10-04');

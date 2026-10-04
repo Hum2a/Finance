@@ -101,7 +101,7 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
       return { imported, duplicates };
     },
     onSuccess: async ({ imported, duplicates }) => {
-      await queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      await Promise.all(['transactions', 'bills'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
       onDone(`Imported ${imported} transactions${duplicates ? `, skipped ${duplicates} already imported` : ''}.`);
       setTable(null);
       setMapping(null);

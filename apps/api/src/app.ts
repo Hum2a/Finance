@@ -38,6 +38,7 @@ import { registerPsaRoutes } from './interest/psa-routes';
 import { registerPlanningRoutes } from './planning/routes';
 import { registerRolloverRoutes } from './rollover/routes';
 import { registerSpendingRoutes } from './spending/routes';
+import { registerBillRoutes } from './bills/routes';
 import { registerNetWorthRoutes } from './net-worth/routes';
 import { registerNotificationRoutes } from './notifications/routes';
 import type { NotificationEmail } from './notifications/email';
@@ -246,6 +247,7 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
   registerPlanningRoutes(app);
   registerRolloverRoutes(app);
   registerSpendingRoutes(app);
+  registerBillRoutes(app);
   registerNetWorthRoutes(app);
   registerDataRoutes(app);
   registerIncomeRoutes(app);

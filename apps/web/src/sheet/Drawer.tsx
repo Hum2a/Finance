@@ -32,6 +32,7 @@ import { BankLogo } from '../components/bank-logo';
 import { Button } from '../components/ui/button';
 import { LifetimeIsaDetail } from './LifetimeIsaDetail';
 import { PennyChallengePanel } from './PennyChallengePanel';
+import { BillsSummary } from '../bills/BillsSummary';
 
 const COLOURS = [
   '#3b82f6',
@@ -254,6 +255,7 @@ export function Drawer({
       drawer
       testId="account-drawer"
     >
+      {editing && !editing.account.isIsa && <BillsSummary accountId={editing.account.id} />}
       <form onSubmit={submit}>
         {lineage?.rolledInto || lineage?.continuesFrom ? (
           <div className="entry-context" data-testid="account-lineage">

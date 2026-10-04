@@ -98,6 +98,7 @@ export const transactions = pgTable(
   },
   (table) => [
     index('transactions_user_day_idx').on(table.userId, table.postedOn),
+    uniqueIndex('transactions_owner_id_uidx').on(table.userId, table.id),
     index('transactions_account_day_idx').on(table.userId, table.accountId, table.postedOn),
     uniqueIndex('transactions_source_ref_uidx')
       .on(table.userId, table.source, table.externalRef)

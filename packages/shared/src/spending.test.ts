@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   budgetProgress,
+  cardSpendingEvidence,
   categoriseByRules,
   categoryRuleInputSchema,
   checkDuplicates,
@@ -13,6 +14,14 @@ import {
   parseMoneyText,
   summariseMonth,
 } from './spending';
+import { creditEntrySchema } from './credit';
+
+it('counts posted card purchases and refunds once and excludes repayment, transfer and pending entries', () => {
+  const entries = [
+    ['purchase', 'posted', 1200], ['refund', 'posted', -200], ['payment', 'posted', -1200], ['purchase', 'pending', 800], ['purchase', 'planned', 500], ['transfer_in', 'posted', 500],
+  ].map(([kind, status, amountPence], i) => creditEntrySchema.parse({ id: `entry-${i}`, userId: 'u', cardId: 'c', kind, status, amountPence, postedOn: '2026-10-04', merchant: 'Service', createdAt: '2026-10-04T00:00:00.000Z' }));
+  expect(cardSpendingEvidence(entries, [], '2026-10-04').map((e) => e.amountPence)).toEqual([-1200, 200]);
+});
 
 const fixture = (name: string) => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), 'utf8');
 

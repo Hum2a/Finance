@@ -48,6 +48,7 @@ import {
 } from '../savings/rows';
 import type { ApiEnv } from '../app';
 import { replaceUserData } from './restore';
+import { billsBackup } from '../bills/routes';
 import { creditCardJson, creditEntryJson, creditStatementJson } from '../credit/rows';
 import { referenceRateJson } from '../reference/routes';
 import { loadForecastSettings, loadGoals } from '../planning/routes';
@@ -122,8 +123,8 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
     files.push(csvFile('invoices.csv', ['id', 'userId', 'clientId', 'number', 'issuedOn', 'dueOn', 'paidOn', 'amountPence', 'status', 'notes'], incomeRows.invoices));
     files.push(csvFile('business_expenses.csv', ['id', 'userId', 'spentOn', 'amountPence', 'category', 'description'], incomeRows.businessExpenses));
     files.push(csvFile('tax_payments.csv', ['id', 'userId', 'taxYear', 'kind', 'paidOn', 'amountPence'], incomeRows.taxPayments));
-    files.push(csvFile('payroll_sources.csv', ['id', 'userId', 'name', 'kind', 'startedOn', 'endedOn', 'schedule', 'payDay', 'usualNetPence', 'usualGrossPence', 'usualPayePence', 'usualTaxCode', 'archivedAt'], incomeRows.payrollSources));
-    files.push(csvFile('payroll_payments.csv', ['id', 'userId', 'sourceId', 'paidOn', 'periodMonth', 'netPence', 'grossPence', 'payePence', 'taxCode', 'notes'], incomeRows.payrollPayments));
+    files.push(csvFile('payroll_sources.csv', ['id', 'userId', 'name', 'kind', 'startedOn', 'endedOn', 'schedule', 'payDay', 'usualNetPence', 'usualGrossPence', 'usualPayePence', 'usualTaxCode', 'salaryEstimate', 'archivedAt'], incomeRows.payrollSources));
+    files.push(csvFile('payroll_payments.csv', ['id', 'userId', 'sourceId', 'paidOn', 'periodMonth', 'netPence', 'grossPence', 'payePence', 'taxCode', 'amountsEstimated', 'notes'], incomeRows.payrollPayments));
     const cardRows = await db.select().from(creditCards).where(eq(creditCards.userId, userId));
     const entryRows = await db.select().from(creditEntries).where(eq(creditEntries.userId, userId));
     const statementRows = await db
@@ -164,6 +165,14 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
       ['import_presets.csv', ['id', 'userId', 'name', 'source', 'mapping'], (await db.select().from(importPresets).where(eq(importPresets.userId, userId))).map(presetJson)],
     ];
     for (const [name, columns, rows] of spendingFiles) files.push(csvFile(name, columns, rows));
+    const billRows = await billsBackup(db, userId);
+    for (const [name, rows, columns] of [
+      ['bills.csv', billRows.bills, ['id', 'userId', 'name', 'type', 'version', 'archivedAt']],
+      ['bill_revisions.csv', billRows.billRevisions, ['id', 'userId', 'billId', 'effectiveFrom', 'config']],
+      ['bill_occurrences.csv', billRows.billOccurrences, ['id', 'userId', 'billId', 'revisionId', 'ordinal', 'originalOn', 'dueOn', 'amountPence', 'disposition', 'settled', 'note']],
+      ['bill_allocations.csv', billRows.billAllocations, ['id', 'userId', 'occurrenceId', 'transactionId', 'creditEntryId', 'amountPence', 'kind']],
+      ['bill_attention.csv', billRows.billAttention, ['id', 'userId', 'until', 'dismissed']],
+    ] as const) files.push(csvFile(name, columns, rows));
     const zip = zipStore(files);
     const bytes = Uint8Array.from(zip);
     return c.body(bytes, 200, {
@@ -184,7 +193,8 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
       ]
     );
     const backup = backupSchema.parse({
-      version: 4,
+      version: 5,
+      ...await billsBackup(db, userId),
       ...await incomeBackup(db, userId),
       userSettings: await savingsTaxBackup(db, userId),
       providers: providerRows.map(providerJson),

@@ -39,6 +39,16 @@
 .tax-code-option > span { color: var(--muted); font-size: .8rem; }
 .tax-code-custom { width: 100%; justify-content: start; }
 .tax-code-custom-field { display: grid; gap: .4rem; overflow: hidden; }
+.take-home-preview { display: grid; gap: .8rem; padding: .75rem; min-width: 0; }
+.take-home-amount { display: block; font-size: 1.7rem; font-variant-numeric: tabular-nums; margin-top: .4rem; }
+.take-home-breakdown { display: grid; gap: .45rem; margin: 0; }
+.take-home-breakdown > div { display: flex; justify-content: space-between; gap: .7rem; }
+.take-home-breakdown dt { color: var(--muted); }
+.take-home-breakdown dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pay-disclosure > .payroll-disclosure { margin-top: .5rem; }
+.pay-disclosure > button { width: 100%; justify-content: space-between; white-space: normal; text-align: left; }
+.pay-disclosure ul { padding-left: 1.2rem; margin: .4rem 0; }
+.pay-disclosure li { margin-bottom: .5rem; }
 .payroll-form .unit-field input { border: 0; background: transparent; }
 .payroll-form .date-field input { border: 0; background: transparent; width: auto; color: transparent; caret-color: transparent; transition: background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out; }
 .payroll-form .date-field.is-editing input { color: var(--foreground); caret-color: var(--foreground); }

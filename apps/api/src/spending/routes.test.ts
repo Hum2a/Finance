@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { accounts, contributions, providers, schema, transactions, user } from '@finance/db';
+import { accounts, budgets, contributions, providers, schema, transactions, user } from '@finance/db';
 import { categorySchema, importResponseSchema, transactionSchema } from '@finance/shared';
 import { drizzle } from 'drizzle-orm/pglite';
 import { eq } from 'drizzle-orm';
@@ -48,6 +48,19 @@ beforeEach(async () => {
 });
 
 describe('spending routes', () => {
+  it('paginates dates and same-day IDs without losing or repeating receipts', async () => {
+    await db.insert(transactions).values(['c', 'a', 'b'].map((id) => ({ id, userId: 'owner', accountId: 'owner-current', postedOn: '2026-09-02', amountPence: -100, description: id, source: 'manual' })));
+    const first = await (await app.request('/api/transactions?limit=2')).json(); expect(first.map((r: { id: string }) => r.id)).toEqual(['a', 'b']);
+    const next = await (await app.request('/api/transactions?limit=2&cursorDate=2026-09-02&cursorId=b')).json(); expect(next.map((r: { id: string }) => r.id)).toEqual(['c']);
+  });
+  it('copies only missing budgets to the explicitly selected month and is retry safe', async () => {
+    const category = categorySchema.array().parse(await (await app.request('/api/categories')).json())[0]!;
+    await db.insert(budgets).values([{ id: 'prior-budget', userId: 'owner', categoryId: category.id, month: '2026-08', amountPence: 10000 }, { id: 'current-budget', userId: 'owner', categoryId: category.id, month: '2026-09', amountPence: 12000 }]);
+    expect((await send('/api/budgets/copy', 'POST', { from: '2026-08', to: '2026-09' })).status).toBe(200);
+    expect((await db.select().from(budgets).where(eq(budgets.id, 'current-budget')))[0]!.amountPence).toBe(12000);
+    await send('/api/budgets/copy', 'POST', { from: '2026-08', to: '2026-10' }); await send('/api/budgets/copy', 'POST', { from: '2026-08', to: '2026-10' });
+    expect(await db.select().from(budgets).where(eq(budgets.month, '2026-10'))).toHaveLength(1);
+  });
   it('seeds default categories once', async () => {
     const first = categorySchema.array().parse(await (await app.request('/api/categories')).json());
     const second = categorySchema.array().parse(await (await app.request('/api/categories')).json());

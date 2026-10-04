@@ -1,5 +1,6 @@
 import {
   accounts,
+  billAllocations,
   contributions,
   creditCards,
   creditEntries,
@@ -95,9 +96,14 @@ async function saveEntry(
   const [existing] = await db
     .select()
     .from(creditEntries)
-    .where(and(eq(creditEntries.userId, userId), eq(creditEntries.id, id)));
+    .where(and(eq(creditEntries.userId, userId), eq(creditEntries.id, id))).for('update');
   if (edit && !existing) throw new HttpError(404, 'Card movement not found');
   if (edit && existing) await ownedCard(db, userId, existing.cardId);
+  if (edit && existing) {
+    const links = await db.select().from(billAllocations).where(and(eq(billAllocations.userId, userId), eq(billAllocations.creditEntryId, id)));
+    if (links.length && (input.status !== 'posted' || input.cardId !== existing.cardId || input.kind !== existing.kind || Math.abs(input.amountPence) < links.reduce((sum, link) => sum + link.amountPence, 0)))
+      throw new HttpError(409, 'Unlink this receipt from Bills before changing its payment source, state, kind or allocated amount.');
+  }
   if (existing?.transferId)
     throw new HttpError(400, 'Edit both sides with the balance transfer form.');
   if (!edit && existing) {

@@ -110,6 +110,7 @@ export const creditEntries = pgTable(
   },
   (table) => [
     index('credit_entries_user_card_day_idx').on(table.userId, table.cardId, table.postedOn),
+    uniqueIndex('credit_entries_owner_id_uidx').on(table.userId, table.id),
     index('credit_entries_transfer_idx').on(table.userId, table.transferId),
     uniqueIndex('credit_entries_contribution_uidx')
       .on(table.contributionId)

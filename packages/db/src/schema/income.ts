@@ -1,16 +1,19 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  boolean,
   date,
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { user } from './auth';
+import type { SalaryEstimate } from '@finance/shared';
 
 export const payrollSources = pgTable('payroll_sources', {
   id: text('id').primaryKey(),
@@ -23,6 +26,7 @@ export const payrollSources = pgTable('payroll_sources', {
   payDay: integer('pay_day').notNull(),
   usualNetPence: integer('usual_net_pence'), usualGrossPence: integer('usual_gross_pence'), usualPayePence: integer('usual_paye_pence'),
   usualTaxCode: text('usual_tax_code'),
+  salaryEstimate: jsonb('salary_estimate').$type<SalaryEstimate>(),
   archivedAt: timestamp('archived_at', { withTimezone: true, mode: 'date' }),
 }, (t) => [
   uniqueIndex('payroll_sources_owner_id_unique').on(t.userId, t.id),
@@ -41,6 +45,7 @@ export const payrollPayments = pgTable('payroll_payments', {
   periodMonth: text('period_month'),
   netPence: integer('net_pence'), grossPence: integer('gross_pence'), payePence: integer('paye_pence'),
   taxCode: text('tax_code'),
+  amountsEstimated: boolean('amounts_estimated').notNull().default(false),
   notes: text('notes'),
 }, (t) => [
   foreignKey({ columns: [t.userId, t.sourceId], foreignColumns: [payrollSources.userId, payrollSources.id] }).onDelete('restrict'),

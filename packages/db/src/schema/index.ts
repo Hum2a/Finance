@@ -1,3 +1,4 @@
+import { bills, billRevisions, billOccurrencesTable, billAllocations, billAttention } from './bills';
 import { clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments } from './income';
 import { auditEvents } from './audit';
 import { notificationLog, userSettings } from './notifications';
@@ -16,6 +17,7 @@ import { budgets, categories, categoryRules, importPresets, imports, transaction
 import { AUTH_SCHEMA_SQL } from './sql';
 
 export const schema = {
+  bills, billRevisions, billOccurrencesTable, billAllocations, billAttention,
   clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments,
   ...authSchema,
   providers,
@@ -66,3 +68,4 @@ export { budgets, categories, categoryRules, importPresets, imports, transaction
 export { AUTH_SCHEMA_SQL };
 
 export { clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments } from './income';
+export { bills, billRevisions, billOccurrencesTable, billAllocations, billAttention } from './bills';

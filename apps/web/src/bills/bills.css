@@ -1,0 +1,228 @@
+.bills-page {
+  display: grid;
+  gap: 1.3rem;
+}
+.bills-toolbar,
+.bill-row,
+.bill-heading {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  align-items: center;
+}
+.bills-toolbar {
+  flex-wrap: wrap;
+}
+.bills-summaries {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+.bills-summaries > div {
+  display: grid;
+  gap: 0.4rem;
+  padding: 1.2rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+.bills-summaries strong {
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.bills-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: end;
+}
+.bills-filters label {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 140px;
+  flex: 1;
+}
+.bills-page :is(input, select, textarea),
+.bills-form :is(input, select, textarea) {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--surface);
+  color: var(--foreground);
+  transition: background-color 160ms ease-out, border-color 160ms ease-out,
+    box-shadow 160ms ease-out, color 160ms ease-out;
+}
+.bills-form .unit-field input,
+.bills-page .date-field input,
+.bills-form .date-field input {
+  border: 0;
+  background: transparent;
+}
+.bills-page .date-field input,
+.bills-form .date-field input {
+  width: auto;
+  color: transparent;
+  caret-color: transparent;
+}
+.bills-page .date-field.is-editing input,
+.bills-form .date-field.is-editing input {
+  color: inherit;
+  caret-color: inherit;
+}
+.bills-list,
+.bill-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.bill-row {
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  padding: 1rem;
+  flex-wrap: wrap;
+  background: var(--surface);
+}
+.bill-row > div:first-child {
+  flex: 1;
+  min-width: 170px;
+}
+.bill-row h3,
+.bill-row p {
+  margin: 0 0 0.3rem;
+}
+.bill-row .income-actions {
+  flex-wrap: wrap;
+}
+.bill-status {
+  display: inline-flex;
+  border-radius: 99px;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  background: var(--soft);
+}
+.bill-status.is-paid {
+  color: var(--primary);
+}
+.bill-status.is-failed,
+.bill-status.is-unpaid {
+  color: var(--negative);
+}
+.bill-preview {
+  display: grid;
+  gap: 0.5rem;
+  border: 1px solid var(--border);
+  background: var(--soft);
+  border-radius: 0.8rem;
+  padding: 1rem;
+}
+.bills-form fieldset {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.bills-form label {
+  display: grid;
+  gap: 0.4rem;
+}
+.bills-form label.bills-check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+.bills-check input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--primary);
+}
+.command-dialog.bill-dialog {
+  top: 1.5rem;
+  width: min(640px, calc(100% - 32px));
+  max-height: calc(100dvh - 3rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+}
+.bill-dialog .dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  padding: 1.25rem;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+}
+.bill-dialog > :not(.dialog-head) {
+  margin: 1.25rem;
+}
+.bills-form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.bills-form .payroll-disclosure {
+  display: grid;
+  gap: 0.8rem;
+  overflow: hidden;
+}
+.bills-form textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+.bill-money {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.bills-page button,
+.bills-form button {
+  transition: background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out,
+    box-shadow 160ms ease-out;
+}
+.bill-agenda-day {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1.3rem;
+}
+.bill-history li {
+  padding: 0.8rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.bill-plan-note {
+  max-width: 75ch;
+}
+.bills-error {
+  color: var(--negative);
+}
+@media (max-width: 700px) {
+  .bills-summaries {
+    grid-template-columns: 1fr;
+  }
+  .bill-row {
+    align-items: start;
+  }
+  .bill-row .income-actions {
+    width: 100%;
+  }
+  .bill-heading {
+    align-items: start;
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bills-page *,
+  .bills-form * {
+    transition-duration: 0s;
+  }
+}
+
+.bills-page label.bills-check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}

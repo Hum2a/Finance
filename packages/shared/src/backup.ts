@@ -1,5 +1,6 @@
 import { clientSchema, invoiceSchema, expenseSchema, taxPaymentSchema, incomePreferencesSchema } from './self-assessment';
 import { z } from 'zod';
+import { billSchema, billRevisionSchema, billOverrideSchema, billAllocationSchema, billAttentionSchema } from './bills';
 import { payrollSourceSchema, payrollPaymentSchema } from './payroll';
 import { creditCardSchema, creditEntrySchema, creditStatementSchema } from './credit';
 import {
@@ -27,10 +28,12 @@ export const backupSchema = z.object({
    * Version 2 adds optional sections (reference rates, goals, forecast settings).
    * Version 3 adds interest payment timing and savings tax/age preferences.
    * Version 4 adds optional income records and tax-pot preferences. Older versions preserve omitted sections.
+   * Version 5 adds optional bills, revisions, occurrences, allocations and attention as one group.
    * Optional bonusForTaxYear preserves Lifetime ISA contribution-year attribution.
    * A missing section leaves that data as it is. Versions 1 and 2 still restore.
    */
-  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
+  bills: billSchema.array().optional(), billRevisions: billRevisionSchema.array().optional(), billOccurrences: billOverrideSchema.array().optional(), billAllocations: billAllocationSchema.array().optional(), billAttention: billAttentionSchema.array().optional(),
   userSettings: taxPreferencesSchema.extend({ ...incomePreferencesSchema.partial().shape, dateOfBirth: calendarDateSchema.nullable().optional() }).optional(),
   clients: z.array(clientSchema).optional(),
   invoices: z.array(invoiceSchema).optional(),

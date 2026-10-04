@@ -8,7 +8,8 @@ export function toCsv(columns: readonly string[], rows: Record<string, unknown>[
 
 function cell(value: unknown): string {
   if (value == null) return '';
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'string') return /^[=+@\-\t\r]/.test(value) ? `'${value}` : value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   return JSON.stringify(value);
 }
 

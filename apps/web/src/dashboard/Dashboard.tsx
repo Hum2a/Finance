@@ -1,4 +1,5 @@
 import { TaxPotCard } from '../income/TaxPotCard';
+import { BillsSummary } from '../bills/BillsSummary';
 import '../income/income.css';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -210,6 +211,7 @@ export function Dashboard() {
       </header>
       <SavingsSummary rows={accounts} />
       <DebtSummary overview={overview.data} />
+      <BillsSummary />
       <NetWorthPanel rows={everything} range={range} />
       <section className="panel" data-testid="funding-analytics">
         <header className="panel-head">

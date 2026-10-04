@@ -43,6 +43,39 @@ beforeEach(async () => {
 afterAll(async () => { await pg.close(); });
 
 describe('multiple payrolls, contracts and income compatibility', () => {
+  it('persists annual salary settings and estimated months, then accepts individual actual overrides', async () => {
+    const role = await source({ salaryEstimate: { annualGrossPence: 3600000, pensionBps: 500, studentLoan: 'plan_2' } });
+    expect((await income()).payrollPayments).toHaveLength(0);
+    expect((await income()).payrollSources[0].salaryEstimate).toMatchObject({ annualGrossPence: 3600000, pensionBps: 500, studentLoan: 'plan_2', pensionMethod: 'salary_sacrifice' });
+    const response = await save([payment(role.id, { amountsEstimated: true })]); expect(response.status).toBe(201);
+    const [paid] = await response.json();
+    let data = await income(); expect(data.summary.salaryIncomplete).toBe(true);
+    expect(data.summary.salaryGrossPence).toBeNull(); expect(data.summary.salaryPayePence).toBeNull();
+    const report = await (await app.request('/api/reports/2026-27')).json(); expect(report.salary).toBeNull(); expect(report.notes.join(' ')).toContain('payslip details are incomplete');
+    expect((await send(`/api/payroll/sources/${role.id}`, { ...sourceInput, salaryEstimate: { annualGrossPence: 4800000 } }, 'PATCH')).status).toBe(200);
+    data = await income(); expect(data.payrollPayments[0]).toMatchObject({ netPence: 200000, grossPence: 250000, amountsEstimated: true });
+    // An older client must not confirm estimates merely by omitting the new field.
+    expect((await send(`/api/payroll/payments/${paid.id}`, payment(role.id), 'PATCH')).status).toBe(200);
+    expect((await income()).summary.salaryIncomplete).toBe(true);
+    expect((await send(`/api/payroll/payments/${paid.id}`, payment(role.id, { netPence: 201000, grossPence: 255000, payePence: 20500, amountsEstimated: false }), 'PATCH')).status).toBe(200);
+    data = await income(); expect(data.summary).toMatchObject({ salaryIncomplete: false, salaryGrossPence: 255000, salaryPayePence: 20500 });
+    expect((await send('/api/payroll/sources/private', { ...sourceInput, salaryEstimate: { annualGrossPence: 4800000 } }, 'PATCH')).status).toBe(404);
+    expect((await send(`/api/payroll/sources/${role.id}`, { ...sourceInput, salaryEstimate: { annualGrossPence: -1 } }, 'PATCH')).status).toBe(400);
+  });
+  it('round trips annual settings and estimated provenance and restores old payroll records with defaults', async () => {
+    const role = await source({ salaryEstimate: { annualGrossPence: 3600000 } }); await save([payment(role.id, { amountsEstimated: true })]);
+    const backup = await (await app.request('/api/backup')).json();
+    expect((await send('/api/backup/restore', { confirm: true, backup })).status).toBe(200);
+    expect((await income()).payrollSources[0].salaryEstimate.annualGrossPence).toBe(3600000);
+    expect((await income()).payrollPayments[0].amountsEstimated).toBe(true);
+    const csv = new TextDecoder().decode(await (await app.request('/api/export/csv')).arrayBuffer());
+    expect(csv).toContain('salaryEstimate'); expect(csv).toContain('3600000'); expect(csv).toContain('amountsEstimated');
+    for (const row of backup.payrollSources) delete row.salaryEstimate;
+    for (const row of backup.payrollPayments) delete row.amountsEstimated;
+    expect((await send('/api/backup/restore', { confirm: true, backup })).status).toBe(200);
+    expect((await income()).payrollSources[0].salaryEstimate).toBeNull();
+    expect((await income()).payrollPayments[0].amountsEstimated).toBe(false);
+  });
   it('keeps per-payment tax codes, preserves omitted fields and never recalculates actual PAYE', async () => {
     const role = await source({ usualTaxCode: ' 1257l ' }), requestId = crypto.randomUUID();
     const rows = [payment(role.id, { taxCode: '1257l m1' }), payment(role.id, { paidOn: '2026-09-30', periodMonth: '2026-09', taxCode: '1257L' })];
@@ -89,8 +122,8 @@ describe('multiple payrolls, contracts and income compatibility', () => {
     const response = await app.request('/api/export/csv'); expect(response.status).toBe(200);
     // The archive uses ZIP STORE, so the CSV entries remain uncompressed UTF-8.
     const csv = new TextDecoder().decode(await response.arrayBuffer());
-    expect(csv).toContain('usualPayePence,usualTaxCode,archivedAt\n');
-    expect(csv).toContain('payePence,taxCode,notes\n');
+    expect(csv).toContain('usualPayePence,usualTaxCode,salaryEstimate,archivedAt\n');
+    expect(csv).toContain('payePence,taxCode,amountsEstimated,notes\n');
     expect(csv).toContain(',SD3,'); expect(csv).toContain(',C1257L M1,');
     const audits = JSON.stringify(await db.select().from(auditEvents));
     expect(audits).not.toContain('SD3'); expect(audits).not.toContain('C1257L M1');

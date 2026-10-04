@@ -1,4 +1,7 @@
 import { assertIncomeBackup, restoreIncome } from './income-restore';
+import { assertBillsBackup, saveBills, restoreBills } from './bills-restore';
+import { categories, goals } from '@finance/db';
+import { loadGoals } from '../planning/routes';
 import {
   accounts,
   balanceSnapshots,
@@ -12,7 +15,7 @@ import {
   userSettings,
   type FinanceAuthDb,
 } from '@finance/db';
-import { pennyChallengeEligible, type Backup } from '@finance/shared';
+import { categorySchema, transactionSchema, pennyChallengeEligible, type Backup } from '@finance/shared';
 import { eq } from 'drizzle-orm';
 import { HttpError } from '../savings/http';
 import { assertPlanningBackup, restorePlanning, savePlanning } from './planning-restore';
@@ -99,6 +102,7 @@ export function assertBackupGraph(backup: Backup): void {
     referenceDays.add(key);
   }
   assertIncomeBackup(backup);
+  assertBillsBackup(backup);
   assertPlanningBackup(backup, accountIds);
   assertSpendingBackup(backup, accountIds);
   const cardIds = uniqueIds(
@@ -232,6 +236,9 @@ export async function replaceUserData(
     }
     const planning = await savePlanning(tx, userId);
     const spending = await saveSpending(tx, userId);
+    const retainedCategories = await tx.select().from(categories).where(eq(categories.userId, userId));
+    const retainedGoals = await loadGoals(tx, userId, true);
+    const savedBills = await saveBills(tx, userId);
     await tx.delete(creditEntries).where(eq(creditEntries.userId, userId));
     await tx.delete(creditStatements).where(eq(creditStatements.userId, userId));
     await tx.delete(creditCards).where(eq(creditCards.userId, userId));
@@ -366,6 +373,7 @@ export async function replaceUserData(
     const restoredAccounts = new Set(backup.accounts.map((row) => row.id));
     await restorePlanning(tx, userId, backup, planning, restoredAccounts);
     await restoreSpending(tx, userId, backup, spending, restoredAccounts);
+    await restoreBills(tx, userId, backup, savedBills, { categories: retainedCategories.map((r) => categorySchema.parse(r)), transactions: spending.filter((r) => restoredAccounts.has(r.accountId)).map((r) => transactionSchema.parse(r)), goals: retainedGoals });
     await restoreIncome(tx, userId, backup);
     const candidatePot = backup.userSettings?.taxPotAccountId !== undefined ? backup.userSettings.taxPotAccountId : priorSettings?.taxPotAccountId;
     const taxPotAccountId = candidatePot && restoredAccounts.has(candidatePot) ? candidatePot : null;

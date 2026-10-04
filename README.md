@@ -34,8 +34,9 @@ Money is integer pence. Rates are integer basis points, so 525 is 5.25% AER. Cal
 | **Credit cards** | Debt, statements, repayments and balance transfers. [Guide](docs/credit-cards.md) |
 | **Interest** | Posted interest, plans, and Personal Savings Allowance. |
 | **Goals** | Targets, a monthly forecast, and maturity rollover. |
-| **Spending** | Emma and Monzo imports, categories, rules and budgets. |
-| **Income** | Multiple payrolls, received salary, quick contract pay, freelance records and a tax pot. [Guide](docs/income-and-tax.md) · [Payroll](docs/payroll.md) |
+| **Spending** | Emma and Monzo imports, posted card analytics, categories, recurring receipt badges, budgets and expected commitments. |
+| **Bills & subscriptions** | Collection agenda, price revisions, trials/renewals, shared costs, payment reconciliation and calendar export. [Guide](docs/bills-and-subscriptions.md) |
+| **Income** | Multiple payrolls, annual salary/take-home estimates, editable monthly pay, quick contract receipts, freelance records and a tax pot. [Guide](docs/income-and-tax.md) · [Payroll](docs/payroll.md) |
 | **Reports** | One tax year, on screen, on paper, or as CSV. [Guide](docs/tax-year-reports.md) |
 | **Quick update** | Stale balances, confirmed, then saved in one step. |
 | **Audit** | Login, restores, deletes, and a versioned backup. |
@@ -143,8 +144,9 @@ GitHub Actions runs typecheck, lint, unit tests and Playwright on every push and
 | Route | What it does |
 | --- | --- |
 | `GET /api/export/csv` | A zip, one CSV per table. |
-| `GET /api/backup` | Version 4 JSON of financial records and supported preferences. Delivery history, leases and tokens stay out. |
-| `POST /api/backup/restore` | `{ "confirm": true, "backup": { ... } }` replaces that person's records in one transaction. Versions 1–4 restore. Older files keep omitted sections as they are. Incomplete groups and broken links are rejected. A backup from before credit cards cannot replace an existing card workspace. Ownership is rewritten to the signed-in person. Auth users and sessions stay. |
+| `GET /api/backup` | Version 5 JSON of financial records, bills and supported preferences. Delivery history, leases and tokens stay out. |
+| `POST /api/backup/restore` | `{ "confirm": true, "backup": { ... } }` replaces that person's records in one transaction. Versions 1–5 restore. Older files preserve omitted sections when retained links remain valid. Incomplete groups and broken links are rejected. A backup from before credit cards cannot replace an existing card workspace. Ownership is rewritten to the signed-in person. Auth users and sessions stay. |
+| `/api/bills` | User-owned definitions and effective-dated revisions, receipt allocations, review/bulk changes, attention and duplicate reconciliation. Reads never post payments. |
 | `GET /api/audit` | Login, OTP requested, bulk update, delete and restore. The log never stores the code or the magic link. |
 
 The Audit page is `/audit`, and that is where a restore is confirmed.

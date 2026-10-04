@@ -17,6 +17,7 @@ for (const theme of ['light', 'dark'] as const) test(`multiple payrolls, partial
   await workspace.getByRole('button', { name: 'Add role or payroll' }).click();
   await dialog.getByLabel('Role or payroll name').fill(`Main role ${suffix}`);
   await dialog.getByLabel('Started on').fill('2026-08-10');
+  await dialog.getByRole('combobox', { name: 'Salary input', exact: true }).selectOption('manual');
   await dialog.getByRole('button', { name: 'Default tax code', exact: true }).click();
   await page.getByRole('combobox', { name: 'Search tax codes' }).fill('1257L');
   await page.getByRole('option', { name: '1257L', exact: true }).click();
@@ -69,6 +70,7 @@ for (const theme of ['light', 'dark'] as const) test(`multiple payrolls, partial
   await workspace.getByRole('button', { name: 'Add role or payroll' }).click();
   await dialog.getByLabel('Role or payroll name').fill(`Second payroll ${suffix}`);
   await dialog.getByLabel('Started on').fill('2026-09-01');
+  await dialog.getByRole('combobox', { name: 'Salary input', exact: true }).selectOption('manual');
   await dialog.getByLabel('Usual monthly take-home').fill('200');
   await dialog.getByRole('button', { name: 'Save income source' }).click();
   await expect(dialog).toHaveCount(0);

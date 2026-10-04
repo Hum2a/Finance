@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, Wallet, ShieldCheck, ArrowLeftRight, CreditCard, Settings, Coins, Target, ReceiptText, BriefcaseBusiness, FileBarChart } from 'lucide-react';
+import { LayoutDashboard, Wallet, ShieldCheck, ArrowLeftRight, CreditCard, Settings, Coins, Target, ReceiptText, BriefcaseBusiness, FileBarChart, CalendarDays } from 'lucide-react';
 import { motion } from 'motion/react';
 
 export const NAV_ITEMS = [
@@ -15,6 +15,7 @@ export const NAV_ITEMS = [
   { to: '/interest', label: 'Interest', id: 'interest', icon: Coins },
   { to: '/goals', label: 'Goals', id: 'goals', icon: Target },
   { to: '/spending', label: 'Spending', id: 'spending', icon: ReceiptText },
+  { to: '/bills', label: 'Bills & subscriptions', id: 'bills', icon: CalendarDays },
   { to: '/income', label: 'Income & tax', id: 'income', icon: BriefcaseBusiness },
   { to: '/cards', label: 'Credit cards', id: 'cards', icon: CreditCard },
   { to: '/reports', label: 'Reports', id: 'reports', icon: FileBarChart },

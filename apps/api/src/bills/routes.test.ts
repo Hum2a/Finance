@@ -1,0 +1,582 @@
+import { PGlite } from '@electric-sql/pglite';
+import {
+  accounts,
+  auditEvents,
+  billAllocations,
+  bills,
+  billAttention,
+  creditCards,
+  creditEntries,
+  categories,
+  providers,
+  schema,
+  setRlsContext,
+  transactions,
+  user,
+} from '@finance/db';
+import {
+  addCalendarDays,
+  backupSchema,
+  billConfigSchema,
+  billOccurrences,
+  billsWorkspaceSchema,
+  creditCardCreateSchema,
+  creditEntryInputSchema,
+  londonDate,
+} from '@finance/shared';
+import { drizzle } from 'drizzle-orm/pglite';
+import { eq } from 'drizzle-orm';
+import { Hono } from 'hono';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { migrationSql } from '../../../../scripts/migrations.mjs';
+import type { ApiEnv } from '../app';
+import { HttpError } from '../savings/http';
+import { registerSpendingRoutes } from '../spending/routes';
+import { registerDataRoutes } from '../data/routes';
+import { registerBillRoutes } from './routes';
+import { registerCreditRoutes } from '../credit/routes';
+const pg = new PGlite(),
+  db = drizzle(pg, { schema }),
+  app = new Hono<ApiEnv>(),
+  today = londonDate();
+app.use('*', async (c, next) => {
+  c.set('db', db as never);
+  c.set('user', { id: 'owner', name: 'Owner', email: 'owner@example.com' });
+  await next();
+});
+app.onError((e, c) => c.json({ error: e.message }, e instanceof HttpError ? e.status : 500));
+registerBillRoutes(app);
+registerDataRoutes(app);
+registerSpendingRoutes(app);
+registerCreditRoutes(app);
+const send = (path: string, body?: unknown, method = 'POST') =>
+  app.request(path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+const workspace = async () =>
+  billsWorkspaceSchema.parse(await (await app.request('/api/bills')).json());
+async function add(patch: Record<string, unknown> = {}) {
+  const response = await send('/api/bills', {
+    name: 'Broadband',
+    type: 'bill',
+    config: {
+      anchorOn: today,
+      amountPence: 1000,
+      source: { kind: 'account', id: 'owner-cash' },
+      ...patch,
+    },
+  });
+  expect(response.status).toBe(201);
+  const { id } = await response.json();
+  const d = await workspace();
+  return {
+    bill: d.bills.find((b) => b.id === id)!,
+    row: billOccurrences(d, today, today, today).find((r) => r.billId === id)!,
+  };
+}
+const pay = (id: string, patch: Record<string, unknown> = {}) =>
+  send(`/api/bills/occurrences/${encodeURIComponent(id)}/pay`, {
+    requestId: crypto.randomUUID(),
+    kind: 'payment',
+    amountPence: 1000,
+    paidOn: today,
+    source: { kind: 'account', id: 'owner-cash' },
+    evidenceId: null,
+    fullSettlement: true,
+    ...patch,
+  });
+beforeAll(async () => {
+  await pg.exec(migrationSql());
+  for (const id of ['owner', 'other']) {
+    await db.insert(user).values({
+      id,
+      name: id,
+      email: `${id}@example.com`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await db
+      .insert(providers)
+      .values({ id: `${id}-bank`, userId: id, name: 'Bank', colour: '#333' });
+    await db.insert(accounts).values({
+      id: `${id}-cash`,
+      userId: id,
+      providerId: `${id}-bank`,
+      name: 'Current',
+      type: 'current_account',
+      openedOn: '2020-01-01',
+    });
+  }
+  const card = creditCardCreateSchema.parse({
+    name: 'Card',
+    issuer: 'American Express',
+    creditLimitPence: 500000,
+    openedOn: '2020-01-01',
+    openingRecordedOn: today,
+    openingBalancePence: 0,
+    purchaseAprBps: 2000,
+  });
+  await db.insert(creditCards).values({ ...card, id: 'owner-card', userId: 'owner' });
+});
+beforeEach(async () => {
+  await pg.exec('RESET ROLE; ALTER TABLE audit_events DROP CONSTRAINT IF EXISTS reject_bill_test;');
+  await db.delete(bills);
+  await db.delete(billAttention);
+  await db.delete(transactions);
+  await db.delete(creditEntries);
+  await db.delete(auditEvents);
+  await pg.exec('SET ROLE finance_app');
+  await setRlsContext(db, { userId: 'owner' });
+});
+afterAll(async () => {
+  await pg.close();
+});
+describe('bills ownership, payment evidence and backups', () => {
+  it('allows a future first collection’s terms to change before that collection', async () => {
+    const anchor = addCalendarDays(today, 30);
+    const response = await send('/api/bills', {
+      name: 'Future bill',
+      type: 'bill',
+      config: { anchorOn: anchor, amountPence: 1000 },
+    });
+    expect(response.status).toBe(201);
+    const { id } = await response.json();
+    const d = await workspace();
+    expect(d.revisions[0]!.effectiveFrom).toBe(today);
+    expect(
+      (
+        await send(
+          `/api/bills/${id}`,
+          {
+            name: 'Future bill',
+            type: 'bill',
+            version: 1,
+            effectiveFrom: addCalendarDays(today, 1),
+            config: billConfigSchema.parse({ anchorOn: anchor, amountPence: 1500 }),
+          },
+          'PATCH'
+        )
+      ).status
+    ).toBe(200);
+    const updated = await workspace();
+    expect(billOccurrences(updated, anchor, anchor, today)).toHaveLength(1);
+    expect(billOccurrences(updated, anchor, anchor, today)[0]!.amountPence).toBe(1500);
+  });
+  it('rejects inactive accounts and manual receipts dated before the account opened', async () => {
+    const { row } = await add();
+    try {
+      await db.update(accounts).set({ openedOn: today }).where(eq(accounts.id, 'owner-cash'));
+      expect((await pay(row.id, { paidOn: addCalendarDays(today, -1) })).status).toBe(400);
+      expect((await workspace()).evidence).toHaveLength(0);
+      await db.update(accounts).set({ status: 'matured' }).where(eq(accounts.id, 'owner-cash'));
+      expect((await pay(row.id)).status).toBe(400);
+    } finally {
+      await db
+        .update(accounts)
+        .set({ status: 'active', openedOn: '2020-01-01' })
+        .where(eq(accounts.id, 'owner-cash'));
+    }
+  });
+  it('confirms batches atomically and only auto-links an opted-in unique exact receipt', async () => {
+    const first = await add({ autoMatch: true });
+    await db.insert(transactions).values({
+      id: 'exact',
+      userId: 'owner',
+      accountId: 'owner-cash',
+      postedOn: today,
+      amountPence: -1000,
+      description: 'Broadband',
+      merchant: 'Broadband',
+      source: 'monzo_csv',
+    });
+    expect((await send('/api/bills/reconcile')).status).toBe(200);
+    expect((await workspace()).allocations).toHaveLength(1);
+    await send('/api/bills/reconcile');
+    expect((await workspace()).allocations).toHaveLength(1);
+    const second = await add();
+    await db.insert(transactions).values({
+      id: 'other-exact',
+      userId: 'owner',
+      accountId: 'owner-cash',
+      postedOn: today,
+      amountPence: -1000,
+      description: 'Broadband',
+      source: 'monzo_csv',
+    });
+    const selections = [
+      { occurrenceId: second.row.id, evidenceId: 'other-exact', kind: 'account' },
+      { occurrenceId: first.row.id, evidenceId: 'missing', kind: 'account' },
+    ];
+    expect((await send('/api/bills/matches', { selections })).status).toBe(409);
+    expect((await workspace()).allocations).toHaveLength(1);
+    expect((await send('/api/bills/matches', { selections: selections.slice(0, 1) })).status).toBe(
+      200
+    );
+    expect((await workspace()).allocations).toHaveLength(2);
+  });
+  it('leaves ambiguous automatic matches for review and never creates evidence', async () => {
+    await add({ autoMatch: true });
+    await add({ autoMatch: true });
+    await db.insert(transactions).values({
+      id: 'ambiguous',
+      userId: 'owner',
+      accountId: 'owner-cash',
+      postedOn: today,
+      amountPence: -1000,
+      description: 'Broadband',
+      source: 'monzo_csv',
+    });
+    await send('/api/bills/reconcile');
+    expect((await workspace()).allocations).toHaveLength(0);
+    expect((await workspace()).evidence).toHaveLength(1);
+  });
+  it('treats a future collection in the matching window as ambiguity too', async () => {
+    await add({ autoMatch: true, windowDays: 31 });
+    await db.insert(transactions).values({
+      id: 'wide-window',
+      userId: 'owner',
+      accountId: 'owner-cash',
+      postedOn: today,
+      amountPence: -1000,
+      description: 'Broadband',
+      source: 'monzo_csv',
+    });
+    await send('/api/bills/reconcile');
+    expect((await workspace()).allocations).toHaveLength(0);
+  });
+  it('enforces composite ownership when an allocation references another user’s receipt', async () => {
+    const { row } = await add();
+    await pay(row.id, { amountPence: 100, fullSettlement: false });
+    await pg.exec('RESET ROLE');
+    await db.insert(transactions).values({
+      id: 'other-receipt',
+      userId: 'other',
+      accountId: 'other-cash',
+      postedOn: today,
+      amountPence: -1000,
+      description: 'Other bill',
+      source: 'manual',
+    });
+    await pg.exec('SET ROLE finance_app');
+    await setRlsContext(db, { userId: 'owner' });
+    await expect(
+      db.insert(billAllocations).values({
+        id: 'foreign-allocation',
+        userId: 'owner',
+        occurrenceId: row.id,
+        transactionId: 'other-receipt',
+        amountPence: 100,
+        kind: 'payment',
+      })
+    ).rejects.toThrow();
+    expect((await workspace()).allocations).toHaveLength(1);
+  });
+  it('bulk changes future revisions together and rejects a stale version without partial writes', async () => {
+    const first = await add(),
+      second = await add();
+    const body = {
+      items: [
+        { id: first.bill.id, version: first.bill.version },
+        { id: second.bill.id, version: 99 },
+      ],
+      effectiveFrom: addCalendarDays(today, 1),
+      patch: { essential: true },
+    };
+    expect((await send('/api/bills/bulk', body)).status).toBe(409);
+    expect((await workspace()).revisions).toHaveLength(2);
+    body.items[1]!.version = second.bill.version;
+    expect((await send('/api/bills/bulk', body)).status).toBe(200);
+    expect((await workspace()).revisions).toHaveLength(4);
+  });
+  it('reopens settlement when a canonical receipt is deleted, even with another partial receipt', async () => {
+    const { row } = await add();
+    await pay(row.id, { amountPence: 300, fullSettlement: false });
+    await pay(row.id, { amountPence: 700 });
+    const data = await workspace(),
+      removed = data.allocations.find((a) => a.amountPence === 700)!;
+    expect(
+      (await send(`/api/transactions/${removed.transactionId}`, undefined, 'DELETE')).status
+    ).toBe(200);
+    expect(billOccurrences(await workspace(), today, today, today)[0]).toMatchObject({
+      status: 'partial',
+      remainingPence: 700,
+    });
+  });
+  it('protects linked evidence against incompatible category and card corrections', async () => {
+    const cash = await add();
+    await pay(cash.row.id);
+    await db.insert(categories).values({
+      id: 'linked-transfer-category',
+      userId: 'owner',
+      name: 'Linked transfer',
+      colour: '#333',
+      kind: 'transfer',
+    });
+    const receipt = (await workspace()).allocations[0]!;
+    expect(
+      (
+        await send(
+          `/api/transactions/${receipt.transactionId}`,
+          { categoryId: 'linked-transfer-category' },
+          'PATCH'
+        )
+      ).status
+    ).toBe(409);
+    await db.delete(categories).where(eq(categories.id, 'linked-transfer-category'));
+    const card = await add({ source: { kind: 'card', id: 'owner-card' } });
+    await pay(card.row.id, { source: { kind: 'card', id: 'owner-card' } });
+    const [entry] = await db.select().from(creditEntries).where(eq(creditEntries.userId, 'owner'));
+    expect(
+      (
+        await send(
+          `/api/credit/entries/${entry!.id}`,
+          { ...creditEntryInputSchema.parse(entry), status: 'pending' },
+          'PATCH'
+        )
+      ).status
+    ).toBe(409);
+    expect(
+      (
+        await send(
+          `/api/credit/entries/${entry!.id}`,
+          { ...creditEntryInputSchema.parse(entry), amountPence: 100 },
+          'PATCH'
+        )
+      ).status
+    ).toBe(409);
+  });
+  it('clears optional deleted references and retains valid schedules in a backup', async () => {
+    await db.insert(categories).values({
+      id: 'deleted-bill-category',
+      userId: 'owner',
+      name: 'Temporary bill category',
+      colour: '#333',
+      kind: 'spending',
+    });
+    await add({ categoryId: 'deleted-bill-category' });
+    await db.delete(categories).where(eq(categories.id, 'deleted-bill-category'));
+    expect((await workspace()).revisions[0]!.config.categoryId).toBeNull();
+    const backup = await (await app.request('/api/backup')).json();
+    expect((await send('/api/backup/restore', { confirm: true, backup })).status).toBe(200);
+  });
+  it('creates schedules without posting money and records one idempotent manual receipt', async () => {
+    const { row } = await add();
+    expect((await workspace()).evidence).toHaveLength(0);
+    const requestId = crypto.randomUUID();
+    expect((await pay(row.id, { requestId })).status).toBe(201);
+    expect((await pay(row.id, { requestId })).status).toBe(201);
+    const d = await workspace();
+    expect(d.evidence).toHaveLength(1);
+    expect(d.allocations).toHaveLength(1);
+    expect(billOccurrences(d, today, today, today)[0]!.status).toBe('paid');
+    expect(
+      (await db.select().from(transactions).where(eq(transactions.userId, 'owner')))[0]!.amountPence
+    ).toBe(-1000);
+  });
+  it('allows partial allocations and prevents using the same funds twice', async () => {
+    const first = await add(),
+      second = await add();
+    await db.insert(transactions).values({
+      id: 'receipt',
+      userId: 'owner',
+      accountId: 'owner-cash',
+      postedOn: today,
+      amountPence: -1000,
+      description: 'Bill',
+      source: 'manual',
+    });
+    expect(
+      (await pay(first.row.id, { evidenceId: 'receipt', amountPence: 700, fullSettlement: false }))
+        .status
+    ).toBe(201);
+    expect((await pay(second.row.id, { evidenceId: 'receipt', amountPence: 400 })).status).toBe(
+      409
+    );
+    expect((await pay(second.row.id, { evidenceId: 'receipt', amountPence: 300 })).status).toBe(
+      201
+    );
+    const d = await workspace();
+    expect(
+      billOccurrences(d, today, today, today).find((r) => r.id === first.row.id)!.remainingPence
+    ).toBe(300);
+  });
+  it('keeps refunds separate from settlement and unlinking removes paid evidence', async () => {
+    const { row } = await add();
+    await pay(row.id);
+    await pay(row.id, { kind: 'refund', amountPence: 200 });
+    let d = await workspace();
+    expect(billOccurrences(d, today, today, today)[0]).toMatchObject({
+      status: 'paid',
+      refundsPence: 200,
+    });
+    await send(
+      `/api/bills/allocations/${d.allocations.find((a) => a.kind === 'payment')!.id}`,
+      undefined,
+      'DELETE'
+    );
+    d = await workspace();
+    expect(billOccurrences(d, today, today, today)[0]!.status).toBe('due');
+    expect(d.evidence).toHaveLength(2);
+  });
+  it('uses posted card purchase evidence and creates no cash debit for a card bill', async () => {
+    const { row } = await add({ source: { kind: 'card', id: 'owner-card' } });
+    expect((await pay(row.id, { source: { kind: 'card', id: 'owner-card' } })).status).toBe(201);
+    expect(
+      await db.select().from(transactions).where(eq(transactions.userId, 'owner'))
+    ).toHaveLength(0);
+    await db.insert(creditEntries).values({
+      id: 'pending',
+      userId: 'owner',
+      cardId: 'owner-card',
+      kind: 'purchase',
+      status: 'pending',
+      amountPence: 1000,
+      postedOn: today,
+    });
+    expect(
+      (await pay(row.id, { source: { kind: 'card', id: 'owner-card' }, evidenceId: 'pending' }))
+        .status
+    ).toBe(400);
+  });
+  it('rejects cross-user sources, future receipts and transfer evidence', async () => {
+    const { row } = await add();
+    expect((await pay(row.id, { source: { kind: 'account', id: 'other-cash' } })).status).toBe(400);
+    expect((await pay(row.id, { paidOn: addCalendarDays(today, 1) })).status).toBe(400);
+    await db.insert(categories).values({
+      id: 'transfer-category',
+      userId: 'owner',
+      name: 'Transfer test',
+      colour: '#333',
+      kind: 'transfer',
+    });
+    await db.insert(transactions).values({
+      id: 'transfer',
+      userId: 'owner',
+      accountId: 'owner-cash',
+      postedOn: today,
+      amountPence: -1000,
+      description: 'Transfer',
+      source: 'manual',
+      categoryId: 'transfer-category',
+    });
+    expect((await pay(row.id, { evidenceId: 'transfer' })).status).toBe(400);
+    await setRlsContext(db, { userId: 'other' });
+    expect(await db.select().from(bills)).toHaveLength(0);
+    await setRlsContext(db, { userId: 'owner' });
+    await db.delete(categories).where(eq(categories.id, 'transfer-category'));
+  });
+  it('retains old payment amounts when the future price changes and protects concurrent edits', async () => {
+    const { row, bill } = await add();
+    await pay(row.id);
+    const body = {
+      name: 'Broadband',
+      type: 'bill',
+      config: billConfigSchema.parse({ anchorOn: today, amountPence: 1500 }),
+      effectiveFrom: addCalendarDays(today, 1),
+      version: bill.version,
+    };
+    expect((await send(`/api/bills/${bill.id}`, body, 'PATCH')).status).toBe(200);
+    expect((await send(`/api/bills/${bill.id}`, body, 'PATCH')).status).toBe(409);
+    const d = await workspace();
+    expect(d.overrides[0]!.amountPence).toBe(1000);
+    expect(d.revisions).toHaveLength(2);
+  });
+  it('merges manual and imported evidence without creating duplicate spending', async () => {
+    const { row } = await add();
+    await pay(row.id);
+    const d = await workspace(),
+      manualId = d.evidence[0]!.id;
+    await db.insert(transactions).values({
+      id: 'imported',
+      userId: 'owner',
+      accountId: 'owner-cash',
+      postedOn: today,
+      amountPence: -1000,
+      description: 'Broadband',
+      source: 'monzo_csv',
+      externalRef: 'bank-ref',
+    });
+    await db
+      .insert(categories)
+      .values({ id: 'bank-transfer', userId: 'owner', name: 'Transfer', colour: '#333', kind: 'transfer' });
+    await db
+      .update(transactions)
+      .set({ categoryId: 'bank-transfer' })
+      .where(eq(transactions.id, 'imported'));
+    expect(
+      (await send('/api/bills/merge-evidence', { manualId, importedId: 'imported' })).status
+    ).toBe(400);
+    expect((await workspace()).allocations[0]!.transactionId).toBe(manualId);
+    expect((await workspace()).evidence).toHaveLength(2);
+    await db.update(transactions).set({ categoryId: null }).where(eq(transactions.id, 'imported'));
+    expect(
+      (await send('/api/bills/merge-evidence', { manualId, importedId: 'imported' })).status
+    ).toBe(200);
+    const updated = await workspace();
+    expect(updated.evidence).toHaveLength(1);
+    expect(updated.allocations[0]!.transactionId).toBe('imported');
+    expect(billOccurrences(updated, today, today, today)[0]!.status).toBe('paid');
+    const narrow = billsWorkspaceSchema.parse(
+      await (await app.request(`/api/bills?from=${addCalendarDays(today, 1)}`)).json()
+    );
+    expect(narrow.evidence.find((e) => e.id === 'imported')?.postedOn).toBe(today);
+  });
+  it('rolls back financial writes when the audit fails', async () => {
+    const { row } = await add();
+    await pg.exec(
+      "RESET ROLE; ALTER TABLE audit_events ADD CONSTRAINT reject_bill_test CHECK (entity <> 'bill_payment'); SET ROLE finance_app;"
+    );
+    expect((await pay(row.id)).status).toBe(500);
+    expect((await workspace()).evidence).toHaveLength(0);
+    expect((await workspace()).allocations).toHaveLength(0);
+  });
+  it('round-trips the complete bills group and protects incompatible older restores', async () => {
+    const { row } = await add();
+    await pay(row.id);
+    await send(
+      '/api/bills/attention',
+      { id: 'test-milestone', until: null, dismissed: true },
+      'PUT'
+    );
+    const backup = backupSchema.parse(await (await app.request('/api/backup')).json());
+    expect(backup.version).toBe(5);
+    expect(backup.billAllocations).toHaveLength(1);
+    const csv = new TextDecoder().decode(
+      await (await app.request('/api/export/csv')).arrayBuffer()
+    );
+    expect(csv).toContain('bill_revisions.csv');
+    expect((await send('/api/backup/restore', { confirm: true, backup })).status).toBe(200);
+    expect((await workspace()).allocations).toHaveLength(1);
+    const {
+      bills: _b,
+      billRevisions: _r,
+      billOccurrences: _o,
+      billAllocations: _a,
+      billAttention: _s,
+      ...old
+    } = backup;
+    expect(
+      (await send('/api/backup/restore', { confirm: true, backup: { ...old, version: 4 } })).status
+    ).toBe(200);
+    expect(
+      (
+        await send('/api/backup/restore', {
+          confirm: true,
+          backup: { ...old, version: 4, transactions: [] },
+        })
+      ).status
+    ).toBe(400);
+    expect((await workspace()).allocations).toHaveLength(1);
+    expect(
+      (
+        await send('/api/backup/restore', {
+          confirm: true,
+          backup: { ...backup, billAllocations: undefined },
+        })
+      ).status
+    ).toBe(400);
+  });
+});

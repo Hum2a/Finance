@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { addCalendarMonths } from './calendar';
 import { calendarDateSchema } from './savings';
 import { londonDate } from './tax-year';
+import type { CreditEntry } from './credit';
 
 /**
  * Spending from imported current-account CSVs (Emma, Monzo). This is separate
@@ -158,6 +159,10 @@ export type ImportResponse = z.infer<typeof importResponseSchema>;
 export type ImportRecord = z.infer<typeof importRecordSchema>;
 export type Budget = z.infer<typeof budgetSchema>;
 export type BudgetInput = z.infer<typeof budgetInputSchema>;
+/** Read-only adapter: a card purchase and its cash repayment are different events. */
+export function cardSpendingEvidence(entries: readonly CreditEntry[], categories: readonly Category[], asOf: string) {
+  return entries.filter((e) => e.status === 'posted' && e.postedOn <= asOf && ['purchase', 'refund', 'fee', 'interest'].includes(e.kind)).map((e) => ({ id: `card:${e.id}`, postedOn: e.postedOn, amountPence: -e.amountPence, merchant: e.merchant, description: e.kind, categoryId: categories.find((c) => c.name === e.category)?.id ?? null }));
+}
 export type ColumnMapping = z.infer<typeof columnMappingSchema>;
 export type ImportPreset = z.infer<typeof importPresetSchema>;
 

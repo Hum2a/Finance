@@ -6,6 +6,7 @@ const dir = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   schema: [
+    join(dir, 'src/schema/bills.ts').replaceAll('\\', '/'),
     join(dir, 'src/schema/income.ts').replaceAll('\\', '/'),
     join(dir, 'src/schema/auth.ts').replaceAll('\\', '/'),
     join(dir, 'src/schema/savings.ts').replaceAll('\\', '/'),

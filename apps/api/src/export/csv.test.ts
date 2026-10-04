@@ -13,4 +13,9 @@ describe('csv and zip export', () => {
     expect(zip[1]).toBe(0x4b);
     expect(new TextDecoder().decode(zip)).toContain('providers.csv');
   });
+
+  it('protects spreadsheet text while retaining numeric negative pence', () => {
+    expect(toCsv(['name', 'amount'], [{ name: '=HYPERLINK("x")', amount: -1250 }])).toBe('name,amount\n"\'=HYPERLINK(""x"")",-1250\n');
+    expect(toCsv(['text'], [{ text: '+sum(1)' }, { text: '@formula' }, { text: '\tformula' }])).toBe("text\n'+sum(1)\n'@formula\n'\tformula\n");
+  });
 });
