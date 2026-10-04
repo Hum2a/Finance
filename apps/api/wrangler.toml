@@ -43,6 +43,7 @@ id = "bd57e3fd82f74cf3a3b163bfb7b3ad30"
 # with DATABASE_URL, RESEND_API_KEY, and BETTER_AUTH_SECRET from .env
 # after `neon env pull`. Local copies live in .dev.vars.
 
-# UTC triggers: the scheduled handler gates both to 07:00 Europe/London.
+# Empty on purpose. Omitting crons would leave the deployed schedules in place.
+# The scheduled handler remains, but nothing invokes it.
 [triggers]
-crons = ["0 6,7 * * *"]
+crons = []

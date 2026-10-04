@@ -1,6 +1,6 @@
 # Email reminders
 
-The Worker runs `0 6,7 * * *` in UTC. `londonNotificationSchedule` uses the scheduled timestamp and acts only at 07:00 Europe/London; Sunday also sends the digest. No signed-in user means no email. Notification preferences default to enabled and are stored as extensible JSON in `user_settings`.
+The Worker has no cron trigger (`crons = []`). `londonNotificationSchedule` uses the scheduled timestamp and acts only at 07:00 Europe/London; Sunday also sends the digest. Nothing invokes the handler until a schedule is added again. No signed-in user means no email. Notification preferences default to enabled and are stored as extensible JSON in `user_settings`.
 
 Daily email combines new reminders in urgency order. Deposit keys are per account/month; maturity and bonus keys include their milestone. Stale balances use week keys and a rolling seven-day cooldown. ISA reminders run daily between 1 March and 5 April while allowance remains. Add future checks through `REMINDER_CHECKS` and a shared setting.
 
@@ -10,7 +10,7 @@ The digest uses authoritative statement balances plus posted activity, reports i
 
 ## Going live
 
-Apply the ordered database migrations before deploying the Worker, including `0004_notifications.sql`. Confirm the Cloudflare account has capacity for the cron trigger; leave other applications' schedules intact. Then deploy the Worker with the existing secrets and test delivery through Settings.
+Apply the ordered database migrations before deploying the Worker, including `0004_notifications.sql`. Deploy with the existing secrets. Morning and Sunday email do not send while `crons` is empty; test delivery through Settings still works.
 
 For a local bundle check on Windows, invoke the installed CLI directly:
 
