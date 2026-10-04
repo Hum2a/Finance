@@ -137,6 +137,8 @@ export const loginRequestSchema = z.object({
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
 export * from './self-assessment';
+export * from './payroll';
+export * from './tax-code';
 export * from './report';
 export * from './penny-challenge';
 export { pennyChallengeConfigSchema, pennyChallengeSchema } from './savings';

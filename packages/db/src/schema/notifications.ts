@@ -44,6 +44,7 @@ export const userSettings = pgTable('user_settings', {
   salaryGrossPenceByYear: jsonb('salary_gross_pence_by_year').$type<Record<string, number | null>>().notNull().default({}),
   salaryPayePenceByYear: jsonb('salary_paye_pence_by_year').$type<Record<string, number | null>>().notNull().default({}),
   salaryEntryByYear: jsonb('salary_entry_by_year').$type<Record<string, 'monthly' | 'annual' | null>>().notNull().default({}),
+  salaryRecordModeByYear: jsonb('salary_record_mode_by_year').$type<Record<string, 'records' | 'annual'>>().notNull().default({}),
   // Serialize sends across cron retries and the test endpoint. Expired leases recover after a crash.
   notificationLeaseUntil: timestamp('notification_lease_until', {
     withTimezone: true,

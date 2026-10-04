@@ -13,6 +13,7 @@ alwaysApply: true
 - Liabilities store positive debt; `netWorth` subtracts it and credit-card debt. Cards use separate tables and are never account types; available credit is not cash.
 - Pass each account's `stale_after_days` (default 30) to `isBalanceStale`. Missing balances stay unknown, not fabricated zeroes.
 - Overview defaults to active accounts; `?include=matured` includes history, and savings totals exclude matured accounts. Provider/account deletion archives unless `confirm=true`.
+- Account provider choices and aliases live in `apps/web/src/providers/banks.ts`, including PayPal and Revolut; these are providers, not new account types. Reuse `providerOptions`/`existingProviderForName` to avoid duplicating saved aliases. PayPal appears under Payment providers. Catalogue categories describe the picker only, not product eligibility or deposit protection. Logos are local assets with official URLs in `public/banks/sources.json`; import selected brands with `npm run assets:bank-logos -- <ids>`.
 - Reuse shared carry-forward/activity helpers. Observations before a range can supply opening values; a date with no prior observation remains unknown.
 
 ### Daily 1p challenges

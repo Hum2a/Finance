@@ -3,6 +3,7 @@ import {
   clients,
   invoices,
   taxPayments,
+  payrollSources, payrollPayments,
   type FinanceAuthDb,
 } from '@finance/db';
 import { accountCategory, type Backup } from '@finance/shared';
@@ -16,6 +17,17 @@ const sections = [
   'taxPayments',
 ] as const;
 export function assertIncomeBackup(backup: Backup) {
+  if ((backup.payrollSources !== undefined) !== (backup.payrollPayments !== undefined)) throw new HttpError(400, 'Include both payroll sections, or neither.');
+  const sources = new Map((backup.payrollSources ?? []).map((s) => [s.id, s]));
+  if (sources.size !== backup.payrollSources?.length && backup.payrollSources) throw new HttpError(400, 'Duplicate payroll source id.');
+  const paymentIds = new Set<string>(), months = new Set<string>();
+  for (const p of backup.payrollPayments ?? []) {
+    const source = sources.get(p.sourceId);
+    if (!source || p.paidOn < source.startedOn) throw new HttpError(400, 'Payroll source is missing or payment predates it.');
+    const month = `${p.sourceId}:${p.periodMonth}`;
+    if (paymentIds.has(p.id) || (p.periodMonth && months.has(month))) throw new HttpError(400, 'Duplicate payroll payment or period.');
+    paymentIds.add(p.id); if (p.periodMonth) months.add(month);
+  }
   const present = sections.filter((key) => backup[key] !== undefined);
   if (present.length && present.length !== sections.length)
     throw new HttpError(400, 'Include every income section, or none.');
@@ -47,6 +59,12 @@ export async function restoreIncome(
   userId: string,
   backup: Backup
 ) {
+  if (backup.payrollSources) {
+    await db.delete(payrollPayments).where(eq(payrollPayments.userId, userId));
+    await db.delete(payrollSources).where(eq(payrollSources.userId, userId));
+    if (backup.payrollSources.length) await db.insert(payrollSources).values(backup.payrollSources.map((r) => ({ ...r, userId, archivedAt: r.archivedAt ? new Date(r.archivedAt) : null })));
+    if (backup.payrollPayments?.length) await db.insert(payrollPayments).values(backup.payrollPayments.map((r) => ({ ...r, userId })));
+  }
   // Older backups do not contain this independent area; leave it intact.
   if (!backup.clients) return;
   await db.delete(invoices).where(eq(invoices.userId, userId));

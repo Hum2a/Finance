@@ -10,12 +10,14 @@ import {
   providers,
   rateHistory,
   userSettings,
+  payrollSources, payrollPayments,
 } from '@finance/db';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import {
   DEFAULT_NOTIFICATION_SETTINGS,
   freelanceProfitByYear,
   activityBalances,
+  incomePreferencesSchema, resolvePayrollIncome, employmentIncomeByYear,
   REMINDER_CHECKS,
   newReminders,
   notificationSettingsSchema,
@@ -86,6 +88,7 @@ export async function loadReminderContext(
     expenseRows,
     payments,
     latest,
+    sourceRows, salaryRows,
   ] = await Promise.all([
     db.select().from(accounts).where(eq(accounts.userId, userId)),
     db.select().from(providers).where(eq(providers.userId, userId)),
@@ -103,8 +106,12 @@ export async function loadReminderContext(
       .where(eq(businessExpenses.userId, userId)),
     db.select().from(taxPayments).where(eq(taxPayments.userId, userId)),
     latestBalancesForUser(db, userId, today),
+    db.select().from(payrollSources).where(eq(payrollSources.userId, userId)),
+    db.select().from(payrollPayments).where(eq(payrollPayments.userId, userId)),
   ]);
   const activityEntries = entries.map(contributionJson);
+  const preferences = incomePreferencesSchema.parse(settings[0] ?? {});
+  const resolved = resolvePayrollIncome(preferences, salaryRows, today);
   const potId = settings[0]?.taxPotAccountId ?? null;
   const potSnapshot = latest.find((row) => row.accountId === potId);
   const potBalance = potId
@@ -121,6 +128,9 @@ export async function loadReminderContext(
     invoices: invoiceRows,
     expenses: expenseRows,
     taxPayments: payments,
+    payrollSources: sourceRows.map((r) => ({ ...r, archivedAt: r.archivedAt?.toISOString() ?? null })),
+    payrollPayments: salaryRows,
+    incomePreferences: preferences,
     estimatedFreelanceProfitPenceByYear: freelanceProfitByYear(
       invoiceRows,
       expenseRows,
@@ -133,9 +143,8 @@ export async function loadReminderContext(
       settings[0]?.taxCollectedAtSourcePenceByYear ?? {},
     mtdQualifyingIncomePenceByYear:
       settings[0]?.mtdQualifyingIncomePenceByYear ?? {},
-    salaryGrossPenceByYear: settings[0]?.salaryGrossPenceByYear ?? {},
-    salaryPayePenceByYear: settings[0]?.salaryPayePenceByYear ?? {},
-    salaryEntryByYear: settings[0]?.salaryEntryByYear ?? {},
+    ...resolved,
+    employmentIncomePenceByYear: employmentIncomeByYear(resolved.salaryGrossPenceByYear),
     taxPotBalancePence: potBalance,
     taxPotBalanceOn: potSnapshot?.recordedOn ?? null,
     dateOfBirth: settings[0]?.dateOfBirth ?? null,

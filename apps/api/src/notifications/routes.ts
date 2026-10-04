@@ -35,6 +35,7 @@ export function registerNotificationRoutes(
       salaryGrossPenceByYear: row?.salaryGrossPenceByYear ?? {},
       salaryPayePenceByYear: row?.salaryPayePenceByYear ?? {},
       salaryEntryByYear: row?.salaryEntryByYear ?? {},
+      salaryRecordModeByYear: row?.salaryRecordModeByYear ?? {},
       dateOfBirth: row?.dateOfBirth ?? null,
       taxBandByYear: row?.taxBandByYear ?? {},
       otherIncomePenceByYear: row?.otherIncomePenceByYear ?? {},
@@ -53,7 +54,7 @@ export function registerNotificationRoutes(
     const patch = parseInput(userSettingsUpdateSchema, await readJson(c));
     const {
       taxPotAccountId, previousYearLiabilityPenceByYear, taxCollectedAtSourcePenceByYear, mtdQualifyingIncomePenceByYear,
-      salaryGrossPenceByYear, salaryPayePenceByYear, salaryEntryByYear,
+      salaryGrossPenceByYear, salaryPayePenceByYear, salaryEntryByYear, salaryRecordModeByYear,
       dateOfBirth,
       taxBandByYear,
       otherIncomePenceByYear,
@@ -73,6 +74,7 @@ export function registerNotificationRoutes(
       ...(salaryGrossPenceByYear ? { salaryGrossPenceByYear } : {}),
       ...(salaryPayePenceByYear ? { salaryPayePenceByYear } : {}),
       ...(salaryEntryByYear ? { salaryEntryByYear } : {}),
+      ...(salaryRecordModeByYear ? { salaryRecordModeByYear } : {}),
     };
     // Merge in PostgreSQL so concurrent partial updates and future fields are preserved.
     await db
@@ -95,6 +97,7 @@ export function registerNotificationRoutes(
           ...(salaryGrossPenceByYear ? { salaryGrossPenceByYear: sql`${userSettings.salaryGrossPenceByYear} || ${JSON.stringify(salaryGrossPenceByYear)}::jsonb` } : {}),
           ...(salaryPayePenceByYear ? { salaryPayePenceByYear: sql`${userSettings.salaryPayePenceByYear} || ${JSON.stringify(salaryPayePenceByYear)}::jsonb` } : {}),
           ...(salaryEntryByYear ? { salaryEntryByYear: sql`${userSettings.salaryEntryByYear} || ${JSON.stringify(salaryEntryByYear)}::jsonb` } : {}),
+          ...(salaryRecordModeByYear ? { salaryRecordModeByYear: sql`${userSettings.salaryRecordModeByYear} || ${JSON.stringify(salaryRecordModeByYear)}::jsonb` } : {}),
           notifications: sql`${userSettings.notifications} || ${JSON.stringify(
             notifications
           )}::jsonb`,

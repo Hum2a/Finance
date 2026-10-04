@@ -4,11 +4,27 @@ export type Bank = {
   website: string;
   colour: string;
   aliases: readonly string[];
-  category: 'Bank' | 'Building society' | 'Savings & investments' | 'Card issuer';
+  category: 'Bank' | 'Building society' | 'Savings & investments' | 'Card issuer' | 'Payment provider';
 };
 
 /** Provider names and branding only. Product availability and interest rates are entered by the user. */
 export const BANKS: readonly Bank[] = [
+  {
+    id: 'paypal',
+    name: 'PayPal',
+    website: 'https://www.paypal.com/uk/',
+    colour: '#003087',
+    aliases: ['Pay Pal', 'PayPal UK'],
+    category: 'Payment provider',
+  },
+  {
+    id: 'revolut',
+    name: 'Revolut',
+    website: 'https://www.revolut.com/',
+    colour: '#191C1F',
+    aliases: ['Revolut UK'],
+    category: 'Bank',
+  },
   {
     id: 'american-express',
     name: 'American Express',

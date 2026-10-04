@@ -110,6 +110,7 @@ test('adds a client and invoice, marks it paid and updates the tax estimate and 
     'max',
     String(data.summary.taxPot.setAsideTargetToDatePence)
   );
+  await page.getByText('Yearly salary total (alternative to payment records)', { exact: true }).click();
   await page.getByRole('button', { name: 'Monthly', exact: true }).click();
   await page.getByTestId('salary-gross').fill('3000');
   await page.getByTestId('salary-paye').fill('400');

@@ -13,6 +13,7 @@ export function Dialog({
   children,
   drawer = false,
   testId,
+  className,
 }: {
   open: boolean;
   onClose: () => void;
@@ -21,6 +22,7 @@ export function Dialog({
   children: ReactNode;
   drawer?: boolean;
   testId?: string;
+  className?: string;
 }) {
   const returnFocus = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(false);
@@ -51,7 +53,7 @@ export function Dialog({
           }}
         >
           <motion.div
-            className={drawer ? 'drawer' : 'command-dialog'}
+            className={`${drawer ? 'drawer' : 'command-dialog'}${className ? ` ${className}` : ''}`}
             data-testid={testId}
             initial={{ opacity: 0, x: drawer ? 24 : 0, y: drawer ? 0 : 8 }}
             animate={{ opacity: 1, x: 0, y: 0 }}

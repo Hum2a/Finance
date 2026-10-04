@@ -126,6 +126,12 @@
     "file": "oaknorth.png"
   },
   {
+    "bank": "PayPal",
+    "file": "paypal.png",
+    "website": "https://www.paypal.com/uk/",
+    "source": "https://www.paypalobjects.com/marketing/web/icons/monogram/pp258.png"
+  },
+  {
     "bank": "Plum",
     "file": "plum.png",
     "website": "https://withplum.com/",

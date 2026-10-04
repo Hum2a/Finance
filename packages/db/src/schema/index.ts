@@ -1,4 +1,4 @@
-import { clients, invoices, businessExpenses, taxPayments } from './income';
+import { clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments } from './income';
 import { auditEvents } from './audit';
 import { notificationLog, userSettings } from './notifications';
 import { creditCards, creditEntries, creditStatements } from './credit';
@@ -16,7 +16,7 @@ import { budgets, categories, categoryRules, importPresets, imports, transaction
 import { AUTH_SCHEMA_SQL } from './sql';
 
 export const schema = {
-  clients, invoices, businessExpenses, taxPayments,
+  clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments,
   ...authSchema,
   providers,
   accounts,
@@ -65,4 +65,4 @@ export { forecastSettings, goalAccounts, goals } from './planning';
 export { budgets, categories, categoryRules, importPresets, imports, transactions } from './spending';
 export { AUTH_SCHEMA_SQL };
 
-export { clients, invoices, businessExpenses, taxPayments } from './income';
+export { clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments } from './income';

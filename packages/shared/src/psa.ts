@@ -146,6 +146,7 @@ export type PsaContext = Pick<
   Partial<TaxPreferences> & {
     estimatedFreelanceProfitPenceByYear?: Record<string, number>;
     employmentIncomePenceByYear?: Record<string, number>;
+    salaryIncompleteByYear?: Record<string, boolean>;
   };
 
 /** Taxable cash savings only. ISA, pension growth and interest on liabilities are excluded. */
@@ -191,6 +192,7 @@ export function projectPsa(
       'Future savings tax rules are not yet confirmed; the latest confirmed rules are assumed.'
     );
   const missingAccountIds: string[] = [];
+  if (input.salaryIncompleteByYear?.[taxYear]) assumptions.add('Employment payslip details are incomplete. Savings tax relief uses only known gross income; net pay is not gross pay.');
   for (const account of accounts) {
     const logged = input.entries.filter(
       (row) =>

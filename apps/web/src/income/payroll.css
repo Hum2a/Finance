@@ -1,0 +1,55 @@
+.payroll-workspace { display: grid; gap: 1.2rem; min-width: 0; padding: 1.25rem; }
+.payroll-workspace h2, .payroll-source h3 { margin: 0; }
+.payroll-workspace h2 { display: flex; gap: .5rem; align-items: center; }
+.payroll-workspace .income-section-head { flex-wrap: wrap; align-items: start; }
+.payroll-totals, .payroll-sources { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.payroll-totals > div { display: grid; gap: .4rem; background: var(--soft); padding: 1rem; border-radius: 12px; }
+.payroll-totals strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.payroll-totals span { color: var(--muted); }
+.payroll-source { border: 1px solid var(--border); border-radius: 14px; padding: 1rem; display: grid; align-content: start; gap: .8rem; min-width: 0; transition: border-color 160ms ease-out, box-shadow 160ms ease-out; }
+.payroll-source:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); box-shadow: var(--shadow); }
+.payroll-source h3, .payroll-history strong { overflow-wrap: anywhere; }
+.payroll-source-meta { display: flex; justify-content: space-between; gap: .6rem; flex-wrap: wrap; font-size: .9rem; }
+.payroll-source-meta span { display: inline-flex; align-items: center; gap: .3rem; }
+.payroll-basis { border-left: 3px solid var(--primary); padding-left: 1rem; display: flex; justify-content: space-between; gap: .8rem; flex-wrap: wrap; }
+.payroll-empty { display: flex; gap: 1rem; align-items: center; padding: .5rem; }
+.payroll-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 1rem; }
+.payroll-filters label { display: grid; gap: .4rem; }
+.payroll-filters label > span { display: flex; align-items: center; gap: .3rem; }
+.payroll-needs-details { color: var(--warning); font-size: .85rem; }
+.command-dialog.payroll-dialog { top: 1.5rem; max-height: calc(100dvh - 3rem); overflow-y: auto; overscroll-behavior: contain; padding: 0; }
+.payroll-dialog .dialog-head { position: sticky; top: 0; z-index: 2; background: var(--surface); padding: 1.25rem; margin: 0; border-bottom: 1px solid var(--border); }
+.payroll-form { padding: 1.25rem; }
+.payroll-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 1rem; }
+.payroll-form label { min-width: 0; }
+.payroll-disclosure { display: grid; gap: .8rem; overflow: hidden; }
+.payroll-draft { border: 1px solid var(--border); padding: 1rem; border-radius: 12px; display: grid; gap: .8rem; }
+.payroll-draft:has(input[type=checkbox]:not(:checked)) { opacity: .65; }
+.payroll-remove { border-top: 1px solid var(--border); padding-top: .75rem; }
+.tax-code-field { display: grid; gap: .4rem; min-width: 0; }
+.tax-code-trigger { justify-content: space-between; width: 100%; font-variant-numeric: tabular-nums; }
+.tax-code-trigger > span { min-width: 0; overflow-wrap: anywhere; }
+.tax-code-popover { z-index: 90; width: var(--radix-popover-trigger-width); max-width: calc(100vw - 24px); overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--foreground); box-shadow: var(--shadow); }
+.tax-code-popover [cmdk-input] { border: 0; border-radius: 0; background: transparent; }
+.tax-code-popover [cmdk-input]:focus-visible { outline: none; }
+.tax-code-popover [cmdk-input-wrapper]:focus-within { box-shadow: inset 0 -2px var(--primary); }
+.tax-code-popover [cmdk-list] { max-height: min(300px, calc(var(--radix-popover-content-available-height) - 96px)); overscroll-behavior: contain; }
+.tax-code-popover [cmdk-item] { justify-content: space-between; cursor: pointer; min-height: 44px; transition: color 160ms ease-out, background-color 160ms ease-out; }
+.tax-code-option { display: grid; gap: .15rem; }
+.tax-code-option > span { color: var(--muted); font-size: .8rem; }
+.tax-code-custom { width: 100%; justify-content: start; }
+.tax-code-custom-field { display: grid; gap: .4rem; overflow: hidden; }
+.payroll-form .unit-field input { border: 0; background: transparent; }
+.payroll-form .date-field input { border: 0; background: transparent; width: auto; color: transparent; caret-color: transparent; transition: background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out; }
+.payroll-form .date-field.is-editing input { color: var(--foreground); caret-color: var(--foreground); }
+.payroll-form label.payroll-check { display: flex; align-items: center; gap: .6rem; position: relative; cursor: pointer; }
+.payroll-form .payroll-check input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.payroll-check > span { display: inline-flex; align-items: center; justify-content: center; width: 1.4rem; height: 1.4rem; border: 1px solid var(--border); border-radius: .35rem; background: var(--surface); transition: background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out; }
+.payroll-check svg { opacity: 0; transform: scale(.8); transition: opacity 160ms ease-out, transform 160ms ease-out; }
+.payroll-check input:checked + span { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+.payroll-check input:checked + span svg { opacity: 1; transform: scale(1); }
+.payroll-check:hover > span { box-shadow: 0 0 0 3px var(--soft); }
+.payroll-check input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 3px; }
+.payroll-workspace :is(input, select), .payroll-form :is(input, select), .payroll-draft { transition: color 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out, opacity 160ms ease-out, box-shadow 160ms ease-out; }
+@media (max-width: 700px) { .payroll-totals, .payroll-sources, .payroll-filters { grid-template-columns: 1fr; } .payroll-workspace .income-actions { flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) { .payroll-workspace *, .payroll-form *, .tax-code-popover * { transition-duration: 0s; } }

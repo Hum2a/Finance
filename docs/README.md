@@ -17,6 +17,7 @@ These notes match the code. Amounts are integer pence. Dates are London calendar
 | [Daily 1p challenges](penny-challenge.md) | Setting up a saver that catches up calculated daily deposits when you open the app |
 | [Credit cards](credit-cards.md) | Adding a card, a statement, a repayment or a balance transfer |
 | [Income and tax](income-and-tax.md) | Logging freelance cash, salary, or the tax pot |
+| [Payroll and contracts](payroll.md) | Handling several jobs, monthly payroll, short roles or paid contract work |
 | [Tax-year reports](tax-year-reports.md) | Reading or exporting one tax year |
 | [Email reminders](email-reminders.md) | Checking what a morning email would contain |
 

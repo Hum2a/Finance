@@ -381,6 +381,16 @@ describe('bills, payments and tax pot', () => {
       startingRateAvailablePence: 0,
     });
   });
+  it('flags incomplete payroll and suppresses amount-based reminders while retaining filing dates', () => {
+    const input = { ...context({ asOf: '2027-01-01', salaryGrossPenceByYear: { '2026/27': 3_000_000 }, salaryIncompleteByYear: { '2026/27': true }, previousYearLiabilityPenceByYear: { '2025/26': 200_000 } }), providers: [] };
+    expect(summariseSelfAssessment(input).salaryIncomplete).toBe(true);
+    expect(summariseSelfAssessment({ ...input, salaryRecordModeByYear: { '2026/27': 'records' } }).salaryPayePence).toBeNull();
+    expect(summariseSelfAssessment(input).assumptions.some((note) => note.includes('Employment records are incomplete'))).toBe(true);
+    expect(taxPotReminders(input)).toEqual([]);
+    expect(taxDeadlineReminders(input).every((r) => !r.key.includes('payment_on_account'))).toBe(true);
+    expect(taxDeadlineReminders(input).some((r) => r.key.includes('filing'))).toBe(true);
+    expect(summariseSelfAssessment(context({ salaryGrossPenceByYear: { '2025/26': 3_000_000 }, salaryIncompleteByYear: { '2025/26': true } })).previousLiabilityKnown).toBe(false);
+  });
   it('creates stable reminder keys for tax deadlines, overdue invoices and weekly pot shortfalls', () => {
     const reminderInput = {
       ...context({

@@ -98,6 +98,9 @@ export type Reminder = {
 export type ReminderContext = ActivityResponse &
   Partial<TaxPreferences> & Partial<IncomeContext> & {
     estimatedFreelanceProfitPenceByYear?: Record<string, number>;
+    incomePreferences?: import("./self-assessment").IncomePreferences;
+    payrollSources?: import("./payroll").PayrollSource[];
+    payrollPayments?: import("./payroll").PayrollPayment[];
   };
 
 /** Cron timestamps are instants; calendar dates remain London dates throughout. */
@@ -422,7 +425,7 @@ export function lifetimeIsaAllowanceReminders(context: ReminderContext): Reminde
 export function taxDeadlineReminders(context: ReminderContext): Reminder[] {
   if (!context.invoices || !context.expenses || !context.taxPayments) return [];
   const summary = summariseSelfAssessment({ ...context, invoices: context.invoices, expenses: context.expenses, taxPayments: context.taxPayments, taxPotBalancePence: context.taxPotBalancePence ?? null, taxPotBalanceOn: context.taxPotBalanceOn ?? null });
-  return summary.deadlines.filter((d) => (d.kind === 'filing' || d.kind === 'mtd' || d.outstandingPence > 0) && [30, 7].includes(calendarDaysBetween(context.asOf, d.dueOn))).map((d) => ({ key: `tax-deadline:${d.key}:${calendarDaysBetween(context.asOf, d.dueOn)}`, dueOn: d.dueOn, type: 'taxDeadlines', urgency: 'upcoming', title: d.title, detail: `${d.dueOn}${d.outstandingPence > 0 ? ` · ${formatPence(d.outstandingPence)} outstanding` : ''}. Figures are estimates; confirm with HMRC.`, path: '/income' }));
+  return summary.deadlines.filter((d) => (d.kind === 'filing' || d.kind === 'mtd' || (d.outstandingPence > 0 && !summary.salaryIncomplete)) && [30, 7].includes(calendarDaysBetween(context.asOf, d.dueOn))).map((d) => ({ key: `tax-deadline:${d.key}:${calendarDaysBetween(context.asOf, d.dueOn)}`, dueOn: d.dueOn, type: 'taxDeadlines', urgency: 'upcoming', title: d.title, detail: `${d.dueOn}${d.outstandingPence > 0 ? ` · ${formatPence(d.outstandingPence)} outstanding` : ''}. Figures are estimates; confirm with HMRC.`, path: '/income' }));
 }
 export function overdueInvoiceReminders(context: ReminderContext): Reminder[] {
   return (context.invoices ?? []).filter((r) => r.status === 'sent' && calendarDaysBetween(r.dueOn, context.asOf) >= 14).map((r) => ({ key: `invoice-overdue:${r.id}:${r.dueOn}`, dueOn: r.dueOn, type: 'invoiceOverdue', urgency: 'overdue', title: `Invoice ${r.number} is overdue`, detail: `${formatPence(r.amountPence)} remains unpaid, due ${r.dueOn}.`, path: '/income' }));
@@ -431,6 +434,7 @@ export function taxPotReminders(context: ReminderContext): Reminder[] {
   if (!context.taxPotAccountId || context.taxPotBalancePence == null || !context.invoices || !context.expenses || !context.taxPayments) return [];
   const summary = summariseSelfAssessment({ ...context, invoices: context.invoices, expenses: context.expenses, taxPayments: context.taxPayments, taxPotBalancePence: context.taxPotBalancePence, taxPotBalanceOn: context.taxPotBalanceOn ?? null });
   const surplus = summary.taxPot.surplusPence;
+  if (summary.salaryIncomplete) return [];
   return surplus != null && surplus < 0 ? [{ key: `tax-pot:${context.taxPotAccountId}:${notificationWeek(context.asOf)}`, dueOn: context.asOf, type: 'taxPotShortfall', urgency: 'review', title: 'Your tax pot is short', detail: `${formatPence(-surplus)} short of estimated unpaid bills due in the next 12 months, including overdue payments.`, path: '/income' }] : [];
 }
 

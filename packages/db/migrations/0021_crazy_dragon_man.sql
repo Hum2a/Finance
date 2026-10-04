@@ -1,0 +1,4 @@
+ALTER TABLE "payroll_payments" ADD COLUMN "tax_code" text;--> statement-breakpoint
+ALTER TABLE "payroll_sources" ADD COLUMN "usual_tax_code" text;--> statement-breakpoint
+ALTER TABLE "payroll_payments" ADD CONSTRAINT "payroll_payments_tax_code_ck" CHECK ("payroll_payments"."tax_code" IS NULL OR (length("payroll_payments"."tax_code") BETWEEN 1 AND 24 AND "payroll_payments"."tax_code" ~ '^[A-Z0-9]+( [A-Z0-9]+)*$'));--> statement-breakpoint
+ALTER TABLE "payroll_sources" ADD CONSTRAINT "payroll_sources_tax_code_ck" CHECK ("payroll_sources"."usual_tax_code" IS NULL OR (length("payroll_sources"."usual_tax_code") BETWEEN 1 AND 24 AND "payroll_sources"."usual_tax_code" ~ '^[A-Z0-9]+( [A-Z0-9]+)*$'));

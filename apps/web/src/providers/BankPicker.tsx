@@ -36,7 +36,13 @@ export function BankPicker({
     {
       label: 'Banks, card issuers & building societies',
       items: options.filter(
-        (option) => option.providerId == null && option.bank?.category !== 'Savings & investments'
+        (option) => option.providerId == null && option.bank?.category !== 'Savings & investments' && option.bank?.category !== 'Payment provider'
+      ),
+    },
+    {
+      label: 'Payment providers',
+      items: options.filter(
+        (option) => option.providerId == null && option.bank?.category === 'Payment provider'
       ),
     },
     {

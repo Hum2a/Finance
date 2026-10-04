@@ -4,6 +4,10 @@
 
 Open **Payments**, or **History** on an account, to record its exact movements. Amounts are stored as integer pence; all dates are London calendar dates.
 
+## Choosing a provider
+
+In **Add account**, search **Bank or provider** for PayPal or Revolut alongside the existing providers. PayPal appears under Payment providers; Revolut appears with banks. Their colours are supplied automatically, with local icons where available and initials otherwise; an existing saved provider is reused. Choose the account type for the actual balance you track; provider names do not set products, rates or deposit-protection eligibility. Balances remain entered manually in GBP.
+
 ## Entering history accurately
 
 1. Add an opening or closing statement balance. For an opening balance before your first deposit, use the day before the account opened. A closing statement includes all payments on its date.

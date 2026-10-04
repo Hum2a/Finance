@@ -117,7 +117,14 @@ describe('recorded tax-year reports', () => {
       monthlyPence: 300_000,
       payePence: 480_000,
       entry: 'monthly',
+      basis: 'annual',
+      incomplete: false,
     });
+  });
+  it('keeps unknown recorded PAYE blank and labels received payroll subtotals in CSV', () => {
+    const report = buildTaxYearReport(input({ salaryGrossPenceByYear: { '2025/26': 480000 }, salaryPayePenceByYear: { '2025/26': null }, salaryRecordModeByYear: { '2025/26': 'records' }, salaryIncompleteByYear: { '2025/26': true } }), '2025/26');
+    expect(report.salary).toMatchObject({ grossPence: 480000, payePence: null, basis: 'records', incomplete: true });
+    expect(taxYearReportCsvRows(report)).toContainEqual(expect.objectContaining({ section: 'salary', metric: 'paye', amount_pence: null, notes: expect.stringContaining('Missing payslip details') }));
   });
   it('carries statements forward to each 5 April without pulling the next tax year into closing', () => {
     const r = buildTaxYearReport(

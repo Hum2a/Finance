@@ -31,6 +31,7 @@ import { request } from '../sheet/api';
 import { INCOME_KEY, loadIncome } from './api';
 import { IncomeDialog, type IncomeEditor } from './IncomeDialog';
 import { TaxPot } from './TaxPotCard';
+import { PayrollWorkspace } from './PayrollWorkspace';
 import './income.css';
 
 const tabs = [
@@ -57,7 +58,7 @@ export function IncomePage() {
   });
   async function refresh() {
     await Promise.all(
-      ['income', 'psa', 'notification-settings'].map((key) =>
+      ['income', 'psa', 'notification-settings', 'reports'].map((key) =>
         client.invalidateQueries({ queryKey: [key] })
       )
     );
@@ -83,7 +84,7 @@ export function IncomePage() {
             <div className="panel income-skeleton" key={i} />
           ))}
         </div>
-        <p role="status">Loading your business finances…</p>
+        <p role="status">Loading your income…</p>
       </div>
     );
   if (query.isError)
@@ -133,7 +134,7 @@ export function IncomePage() {
       <header className="income-header">
         <div>
           <p className="eyebrow">
-            <BriefcaseBusiness size={16} /> Your freelance business
+            <BriefcaseBusiness size={16} /> Your work & income
           </p>
           <h1>Income & tax</h1>
           <p className="hint">
@@ -169,9 +170,10 @@ export function IncomePage() {
           </Button>
         </div>
       )}
+      <PayrollWorkspace data={data} onSaved={refresh} onEditInvoice={(id) => setEditor({ kind: 'invoice', id })} />
       <div className="income-summary-grid" aria-label="Tax year summary">
         {[
-          ['Income received', summary.incomePence],
+          ['Self-employed income', summary.incomePence],
           ['Allowable expenses', summary.expensesPence],
           ['Profit', summary.profitPence],
           ['Employment salary', summary.salaryGrossPence ?? 0],
@@ -190,7 +192,7 @@ export function IncomePage() {
                   : undefined
               }
             >
-              <MoneyTicker pence={Number(amount)} />
+              {label === 'Employment salary' && summary.salaryIncomplete && summary.salaryGrossPence == null ? 'Gross pay unknown' : <MoneyTicker pence={Number(amount)} />}
             </strong>
           </section>
         ))}
@@ -221,7 +223,7 @@ export function IncomePage() {
             ].map(([label, amount]) => (
               <div key={String(label)}>
                 <dt>{label}</dt>
-                <dd>{formatPence(Number(amount))}</dd>
+                <dd>{summary.salaryIncomplete && (label === 'Employment salary' && summary.salaryGrossPence == null || label === 'PAYE already deducted' && summary.salaryPayePence == null) ? 'Not yet recorded' : formatPence(Number(amount))}</dd>
               </div>
             ))}
           </dl>
@@ -627,6 +629,7 @@ function IncomePreferences({
   const [entry, setEntry] = useState<'monthly' | 'annual'>(
     savedEntry === 'monthly' ? 'monthly' : 'annual'
   );
+  const [manualSalaryEdited, setManualSalaryEdited] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pounds = (value: number | null | undefined) =>
     value == null
@@ -655,7 +658,7 @@ function IncomePreferences({
     };
     setGrossText(convert(grossText));
     setPayeText(convert(payeText));
-    setEntry(next);
+    setEntry(next); setManualSalaryEdited(true);
   }
   const grossPence = parsePoundsToPence(grossText.trim());
   const payePence = parsePoundsToPence(payeText.trim());
@@ -705,6 +708,7 @@ function IncomePreferences({
           [year]: paye == null ? null : annualSalaryPence(entry, paye),
         },
         salaryEntryByYear: { [year]: gross == null ? null : entry },
+        salaryRecordModeByYear: { [year]: manualSalaryEdited ? 'annual' : (data.preferences.salaryRecordModeByYear[year] ?? (data.preferences.salaryGrossPenceByYear[year] != null ? 'annual' : 'records')) },
       });
       await save.mutateAsync(body);
     } catch (reason) {
@@ -713,8 +717,9 @@ function IncomePreferences({
   }
   return (
     <section className="panel income-preferences">
-      <h2>Salary, tax pot & earlier returns</h2>
+      <h2>Tax pot & earlier returns</h2>
       <form className="income-form" onSubmit={submit}>
+        <details className="income-legacy-salary"><summary>Yearly salary total (alternative to payment records)</summary><div className="income-form">
         <fieldset className="income-period">
           <legend>Salary for {year}</legend>
           <Button
@@ -741,7 +746,7 @@ function IncomePreferences({
             name="salary"
             data-testid="salary-gross"
             value={grossText}
-            onChange={setGrossText}
+            onChange={(value) => { setGrossText(value); setManualSalaryEdited(true); }}
             placeholder={entry === 'monthly' ? 'Each month' : 'Whole tax year'}
           />
         </label>
@@ -752,7 +757,7 @@ function IncomePreferences({
             name="paye"
             data-testid="salary-paye"
             value={payeText}
-            onChange={setPayeText}
+            onChange={(value) => { setPayeText(value); setManualSalaryEdited(true); }}
             placeholder={entry === 'monthly' ? 'Each month' : 'Whole tax year'}
           />
         </label>
@@ -767,6 +772,8 @@ function IncomePreferences({
           under tax collected at source. Class 1 National Insurance is not part
           of the estimate.
         </p>
+        <p className="hint">Saving a yearly salary here switches this tax year to yearly totals. Your received payments stay in history and are not counted twice.</p>
+        </div></details>
         <label>
           Tax pot account
           <select

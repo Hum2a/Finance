@@ -1,5 +1,5 @@
 import {
-  accounts, clients, invoices, businessExpenses, taxPayments,
+  accounts, clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments,
   auditEvents,
   balanceSnapshots,
   contributions,
@@ -116,12 +116,14 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
       ),
     ];
     const settingsRows = await db.select().from(userSettings).where(eq(userSettings.userId, userId));
-    files.push(csvFile('user_settings.csv', ['userId', 'dateOfBirth', 'taxBandByYear', 'otherIncomePenceByYear', 'taxPotAccountId', 'previousYearLiabilityPenceByYear', 'taxCollectedAtSourcePenceByYear', 'mtdQualifyingIncomePenceByYear', 'salaryGrossPenceByYear', 'salaryPayePenceByYear', 'salaryEntryByYear'], settingsRows));
+    files.push(csvFile('user_settings.csv', ['userId', 'dateOfBirth', 'taxBandByYear', 'otherIncomePenceByYear', 'taxPotAccountId', 'previousYearLiabilityPenceByYear', 'taxCollectedAtSourcePenceByYear', 'mtdQualifyingIncomePenceByYear', 'salaryGrossPenceByYear', 'salaryPayePenceByYear', 'salaryEntryByYear', 'salaryRecordModeByYear'], settingsRows));
     const incomeRows = await incomeBackup(db, userId);
     files.push(csvFile('clients.csv', ['id', 'userId', 'name', 'notes', 'archivedAt'], incomeRows.clients));
     files.push(csvFile('invoices.csv', ['id', 'userId', 'clientId', 'number', 'issuedOn', 'dueOn', 'paidOn', 'amountPence', 'status', 'notes'], incomeRows.invoices));
     files.push(csvFile('business_expenses.csv', ['id', 'userId', 'spentOn', 'amountPence', 'category', 'description'], incomeRows.businessExpenses));
     files.push(csvFile('tax_payments.csv', ['id', 'userId', 'taxYear', 'kind', 'paidOn', 'amountPence'], incomeRows.taxPayments));
+    files.push(csvFile('payroll_sources.csv', ['id', 'userId', 'name', 'kind', 'startedOn', 'endedOn', 'schedule', 'payDay', 'usualNetPence', 'usualGrossPence', 'usualPayePence', 'usualTaxCode', 'archivedAt'], incomeRows.payrollSources));
+    files.push(csvFile('payroll_payments.csv', ['id', 'userId', 'sourceId', 'paidOn', 'periodMonth', 'netPence', 'grossPence', 'payePence', 'taxCode', 'notes'], incomeRows.payrollPayments));
     const cardRows = await db.select().from(creditCards).where(eq(creditCards.userId, userId));
     const entryRows = await db.select().from(creditEntries).where(eq(creditEntries.userId, userId));
     const statementRows = await db
@@ -249,17 +251,19 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
 
 async function savingsTaxBackup(db: ReturnType<typeof actor>['db'], userId: string) {
   const [row] = await db.select().from(userSettings).where(eq(userSettings.userId, userId));
-  return { taxPotAccountId: row?.taxPotAccountId ?? null, previousYearLiabilityPenceByYear: row?.previousYearLiabilityPenceByYear ?? {}, taxCollectedAtSourcePenceByYear: row?.taxCollectedAtSourcePenceByYear ?? {}, mtdQualifyingIncomePenceByYear: row?.mtdQualifyingIncomePenceByYear ?? {}, salaryGrossPenceByYear: row?.salaryGrossPenceByYear ?? {}, salaryPayePenceByYear: row?.salaryPayePenceByYear ?? {}, salaryEntryByYear: row?.salaryEntryByYear ?? {}, dateOfBirth: row?.dateOfBirth ?? null, taxBandByYear: row?.taxBandByYear ?? {}, otherIncomePenceByYear: row?.otherIncomePenceByYear ?? {} };
+  return { taxPotAccountId: row?.taxPotAccountId ?? null, previousYearLiabilityPenceByYear: row?.previousYearLiabilityPenceByYear ?? {}, taxCollectedAtSourcePenceByYear: row?.taxCollectedAtSourcePenceByYear ?? {}, mtdQualifyingIncomePenceByYear: row?.mtdQualifyingIncomePenceByYear ?? {}, salaryGrossPenceByYear: row?.salaryGrossPenceByYear ?? {}, salaryPayePenceByYear: row?.salaryPayePenceByYear ?? {}, salaryEntryByYear: row?.salaryEntryByYear ?? {}, salaryRecordModeByYear: row?.salaryRecordModeByYear ?? {}, dateOfBirth: row?.dateOfBirth ?? null, taxBandByYear: row?.taxBandByYear ?? {}, otherIncomePenceByYear: row?.otherIncomePenceByYear ?? {} };
 }
 
 async function incomeBackup(db: ReturnType<typeof actor>['db'], userId: string) {
-  const [clientRows, invoiceRows, expenseRows, paymentRows] = await Promise.all([
+  const [clientRows, invoiceRows, expenseRows, paymentRows, sourceRows, salaryRows] = await Promise.all([
     db.select().from(clients).where(eq(clients.userId, userId)),
     db.select().from(invoices).where(eq(invoices.userId, userId)),
     db.select().from(businessExpenses).where(eq(businessExpenses.userId, userId)),
     db.select().from(taxPayments).where(eq(taxPayments.userId, userId)),
+    db.select().from(payrollSources).where(eq(payrollSources.userId, userId)),
+    db.select().from(payrollPayments).where(eq(payrollPayments.userId, userId)),
   ]);
-  return { clients: clientRows.map((r) => ({ ...r, archivedAt: r.archivedAt?.toISOString() ?? null })), invoices: invoiceRows, businessExpenses: expenseRows, taxPayments: paymentRows };
+  return { clients: clientRows.map((r) => ({ ...r, archivedAt: r.archivedAt?.toISOString() ?? null })), invoices: invoiceRows, businessExpenses: expenseRows, taxPayments: paymentRows, payrollSources: sourceRows.map((r) => ({ ...r, archivedAt: r.archivedAt?.toISOString() ?? null })), payrollPayments: salaryRows };
 }
 
 function csvFile(

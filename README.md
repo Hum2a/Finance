@@ -35,7 +35,7 @@ Money is integer pence. Rates are integer basis points, so 525 is 5.25% AER. Cal
 | **Interest** | Posted interest, plans, and Personal Savings Allowance. |
 | **Goals** | Targets, a monthly forecast, and maturity rollover. |
 | **Spending** | Emma and Monzo imports, categories, rules and budgets. |
-| **Income** | Freelance cash-basis records, employment salary, and a tax pot. [Guide](docs/income-and-tax.md) |
+| **Income** | Multiple payrolls, received salary, quick contract pay, freelance records and a tax pot. [Guide](docs/income-and-tax.md) · [Payroll](docs/payroll.md) |
 | **Reports** | One tax year, on screen, on paper, or as CSV. [Guide](docs/tax-year-reports.md) |
 | **Quick update** | Stale balances, confirmed, then saved in one step. |
 | **Audit** | Login, restores, deletes, and a versioned backup. |

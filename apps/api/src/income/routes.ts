@@ -23,8 +23,10 @@ import type { ApiEnv } from '../app';
 import { recordAudit } from '../audit';
 import { loadReminderContext } from '../notifications/service';
 import { actor, HttpError, parseInput, readJson, write } from '../savings/http';
+import { registerPayrollRoutes } from './payroll-routes';
 
 export function registerIncomeRoutes(app: Hono<ApiEnv>) {
+  registerPayrollRoutes(app);
   app.get('/api/income', async (c) => {
     const { db, userId } = actor(c),
       today = londonDate();
@@ -49,10 +51,12 @@ export function registerIncomeRoutes(app: Hono<ApiEnv>) {
         invoices: context.invoices,
         expenses: context.expenses,
         taxPayments: context.taxPayments,
+        payrollSources: context.payrollSources,
+        payrollPayments: context.payrollPayments,
         accounts: context.accounts
           .filter((a) => !a.archivedAt && accountCategory(a) === 'cash')
           .map(({ id, name }) => ({ id, name })),
-        preferences: incomePreferencesSchema.parse(context),
+        preferences: context.incomePreferences ?? incomePreferencesSchema.parse(context),
         summary: summariseSelfAssessment(
           {
             ...context,

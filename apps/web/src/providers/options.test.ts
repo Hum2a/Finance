@@ -20,6 +20,9 @@ describe('bank catalogue and saved providers', () => {
     expect(bankForName('RBS')?.id).toBe('rbs');
     expect(bankForName('Trading212')?.id).toBe('trading-212');
     expect(bankForName('Nationwide Building Society')?.id).toBe('nationwide');
+    expect(bankForName('Pay Pal')?.id).toBe('paypal');
+    expect(bankForName('PayPal UK')?.id).toBe('paypal');
+    expect(bankForName('Revolut UK')?.id).toBe('revolut');
     expect(bankForName('Nationwide extra')).toBeNull();
     expect(bankForName('')).toBeNull();
   });
@@ -48,6 +51,11 @@ describe('bank catalogue and saved providers', () => {
     expect(existingProviderForName(providers, 'my provider')?.id).toBe('custom');
     expect(existingProviderForName(providers, 'My Provider Plus')).toBeNull();
     expect(existingProviderForName([providers[0]!], 'Chase')).toBeNull();
+    const digitalProviders = [provider('wallet', 'Pay Pal'), provider('digital', 'Revolut UK')];
+    expect(existingProviderForName(digitalProviders, 'PayPal')?.id).toBe('wallet');
+    expect(existingProviderForName(digitalProviders, 'Revolut')?.id).toBe('digital');
+    const digitalOptions = providerOptions(digitalProviders);
+    expect(digitalOptions.some((option) => ['bank:paypal', 'bank:revolut'].includes(option.key))).toBe(false);
   });
   it('retains a catalogue selection when saved provider data changes', () => {
     const options = providerOptions([provider('saved', 'Chase UK')]);

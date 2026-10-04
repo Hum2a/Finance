@@ -123,8 +123,10 @@ export const taxYearReportSchema = z.object({
     .object({
       grossPence: pence,
       monthlyPence: pence,
-      payePence: pence,
+      payePence: pence.nullable(),
       entry: z.enum(['monthly', 'annual']),
+      basis: z.enum(['records', 'annual']).default('annual'),
+      incomplete: z.boolean().default(false),
     })
     .nullable(),
   balances: z.array(
@@ -149,6 +151,8 @@ export type ReportInput = ActivityResponse &
     salaryGrossPenceByYear?: Record<string, number | null>;
     salaryPayePenceByYear?: Record<string, number | null>;
     salaryEntryByYear?: Record<string, 'monthly' | 'annual' | null>;
+    salaryIncompleteByYear?: Record<string, boolean>;
+    salaryRecordModeByYear?: Record<string, 'records' | 'annual'>;
   };
 /** Paths use 2025-26; also accept the decoded slash from an encoded 2025%2F26. */
 export function reportTaxYearFromPath(path: string) {
@@ -359,7 +363,9 @@ export function buildTaxYearReport(
       : {
           grossPence: salaryGross,
           monthlyPence: monthlySalaryPence(salaryGross),
-          payePence: recordedSalary(input.salaryPayePenceByYear, taxYear) ?? 0,
+          payePence: input.salaryRecordModeByYear?.[taxYear] === 'records' ? recordedSalary(input.salaryPayePenceByYear, taxYear) : recordedSalary(input.salaryPayePenceByYear, taxYear) ?? 0,
+          basis: input.salaryRecordModeByYear?.[taxYear] ?? 'annual',
+          incomplete: input.salaryIncompleteByYear?.[taxYear] ?? false,
           entry:
             input.salaryEntryByYear?.[taxYear] === 'monthly'
               ? 'monthly'
@@ -485,8 +491,10 @@ export function buildTaxYearReport(
       'ISA subscriptions use the shared flexible-ISA treatment; formal ISA transfers and government bonuses do not consume subscription allowance.',
       'LISA bonuses credited during the year follow their payment date. Entitlement and pending bonus relate to contributions made in the selected year, as at the report cut-off.',
       'Cash-basis freelance income follows paid dates; expenses follow spent dates. Tax paid during the year and payments towards that year’s liability are separate totals.',
-      'Employment salary is the yearly gross entered for this tax year. A monthly figure means twelve equal months. PAYE is income tax already taken from pay; Class 1 National Insurance is not included. A missing salary is left out rather than treated as zero.',
+      `${input.salaryRecordModeByYear?.[taxYear] === 'records' ? 'Employment salary is gross pay received in this tax year across payroll sources. The monthly equivalent is an average of recorded gross divided by twelve, not a forecast.' : 'Employment salary is the yearly gross entered for this tax year. A manual monthly figure means twelve equal months.'} PAYE is income tax already taken from pay; Class 1 National Insurance is not included. A missing salary is left out rather than treated as zero.`,
       'This is a summary of your recorded data, not a complete tax return or tax advice.',
+      ...(input.salaryIncompleteByYear?.[taxYear] ? ['Employment payslip details are incomplete. Salary and PAYE are known subtotals only; missing amounts are not inferred from net pay.'] : []),
+      ...(input.salaryRecordModeByYear?.[taxYear] === 'records' ? ['Employment totals use dated received payments across payroll sources, excluding future pay; saved manual annual totals are not added again.'] : []),
       ...(input.asOf <= to
         ? [
             'This tax year has not ended. Values are recorded through the report date; closing balances are not yet available.',
@@ -632,7 +640,9 @@ export function taxYearReportCsvRows(
     ] as const)
       add('salary', metric, value, {
         notes:
-          report.salary.entry === 'monthly'
+          report.salary.basis === 'records'
+            ? `Received payroll payments; monthly equivalent is an average, not a forecast.${report.salary.incomplete ? ' Missing payslip details; known subtotals only.' : ''}`
+            : report.salary.entry === 'monthly'
             ? 'Entered as twelve equal months'
             : 'Entered as a yearly total',
       });

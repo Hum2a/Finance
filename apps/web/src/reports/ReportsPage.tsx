@@ -416,7 +416,7 @@ export function ReportsPage() {
       {salary && (
         <Section
           title="Employment salary"
-          note="Yearly gross for this tax year. Monthly is twelve equal months. PAYE is income tax already taken from pay."
+          note={salary.basis === 'records' ? `Recorded gross received across payrolls. Monthly equivalent is an average, not a forecast.${salary.incomplete ? ' Payslip details are incomplete; figures are known subtotals only.' : ''}` : 'Yearly gross for this tax year. Monthly is twelve equal months. PAYE is income tax already taken from pay.'}
         >
           <div className="report-metrics">
             {[
@@ -426,7 +426,7 @@ export function ReportsPage() {
             ].map(([label, value]) => (
               <div key={String(label)}>
                 <span>{label}</span>
-                <strong>{money(value as number)}</strong>
+                <strong>{money(value as number | null)}</strong>
               </div>
             ))}
           </div>

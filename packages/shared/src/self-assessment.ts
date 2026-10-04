@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { payrollPaymentSchema, payrollSourceSchema } from './payroll';
 import { calendarDateSchema, taxYearSchema } from './savings';
 import {
   projectPsa,
@@ -143,6 +144,7 @@ export const incomePreferencesSchema = z.object({
   salaryEntryByYear: z
     .record(taxYearSchema, z.enum(['monthly', 'annual']).nullable())
     .default({}),
+  salaryRecordModeByYear: z.record(taxYearSchema, z.enum(['records', 'annual'])).default({}),
 });
 export type IncomePreferences = z.infer<typeof incomePreferencesSchema>;
 
@@ -473,6 +475,7 @@ export type IncomeContext = PsaContext &
     taxPayments: TaxPayment[];
     taxPotBalancePence: number | null;
     taxPotBalanceOn: string | null;
+    salaryIncompleteByYear?: Record<string, boolean>;
   };
 const deadlineSchema = z.object({
   key: z.string(),
@@ -510,6 +513,7 @@ export const selfAssessmentSummarySchema = z.object({
   salaryGrossPence: money.nullable(),
   salaryMonthlyPence: money.nullable(),
   salaryPayePence: money.nullable(),
+  salaryIncomplete: z.boolean().default(false),
   deadlines: z.array(deadlineSchema),
   previousLiabilityKnown: z.boolean(),
   mtdRequired: z.boolean(),
@@ -570,8 +574,7 @@ export function summariseSelfAssessment(
   };
   const knownYear = (year: string) =>
     input.previousYearLiabilityPenceByYear?.[year] != null ||
-    profitMap[year] != null ||
-    salaryFor(year) != null;
+    (!input.salaryIncompleteByYear?.[year] && (profitMap[year] != null || salaryFor(year) != null));
   const paidFor = (year: string) =>
     input.taxPayments.filter(
       (p) => p.taxYear === year && p.paidOn <= input.asOf
@@ -742,7 +745,8 @@ export function summariseSelfAssessment(
     ...estimate,
     salaryGrossPence: gross,
     salaryMonthlyPence: gross == null ? null : monthlySalaryPence(gross),
-    salaryPayePence: gross == null ? null : payeFor(taxYear) ?? 0,
+    salaryPayePence: gross == null ? null : input.salaryRecordModeByYear?.[taxYear] === 'records' ? payeFor(taxYear) : payeFor(taxYear) ?? 0,
+    salaryIncomplete: !!(input.salaryIncompleteByYear?.[taxYear] || input.salaryIncompleteByYear?.[previous]),
     savingsInterestPence: interest,
     alreadyPaidPence: alreadyPaid,
     stillDuePence: stillDue,
@@ -771,7 +775,9 @@ export function summariseSelfAssessment(
     assumptions: [
       'Estimates, not tax advice. England, Wales and Northern Ireland income-tax bands; cash basis: income when paid, expenses when spent.',
       'Uses logged income, allowable business expenses and posted savings interest only. No annualisation or future-interest tax is included.',
-      'Employment is the gross salary and PAYE entered for each tax year. A monthly figure means twelve equal months, and PAYE reduces the amount still to set aside. Class 1 National Insurance is not part of this bill. Pensions, Gift Aid, property income, dividends, capital gains, student loans, historic loss relief and voluntary Class 2 are not modelled. Class 4 is charged on freelance profit only and assumes you are liable.',
+      ...(input.salaryIncompleteByYear?.[taxYear] ? ['Employment records are incomplete. This estimate includes only known gross pay and PAYE; add missing payslip details before relying on the tax estimate or tax pot. Net pay is never treated as gross pay.'] : []),
+      ...(input.salaryIncompleteByYear?.[previous] ? [`${previous} payroll has missing gross pay or PAYE. Review that year's received payments to complete previous-year and tax-pot estimates.`] : []),
+      `${input.salaryRecordModeByYear?.[taxYear] === 'records' ? 'Employment uses gross pay and PAYE from received payroll payments only, across all roles. Expected future payments are excluded.' : 'Employment uses the gross salary and PAYE entered for each tax year. A manual monthly figure means twelve equal months.'} PAYE reduces the amount still to set aside. Class 1 National Insurance is not part of this bill. Pensions, Gift Aid, property income, dividends, capital gains, student loans, historic loss relief and voluntary Class 2 are not modelled. Class 4 is charged on freelance profit only and assumes you are liable.`,
       'Payments on account use the previous tax-year bill, before payments on account, less tax collected at source. Confirm reductions and credits with HMRC.',
       'MTD is based on gross self-employment and property income from the relevant earlier return. Logged freelance income is used only when no HMRC figure is supplied; continuing obligations and exemptions need confirmation with HMRC.',
       ...(knownYear(previous)
@@ -793,6 +799,8 @@ export const incomeResponseSchema = z.object({
   invoices: z.array(invoiceSchema),
   expenses: z.array(expenseSchema),
   taxPayments: z.array(taxPaymentSchema),
+  payrollSources: z.array(payrollSourceSchema).default([]),
+  payrollPayments: z.array(payrollPaymentSchema).default([]),
   accounts: z.array(z.object({ id: z.string(), name: z.string() })),
   preferences: incomePreferencesSchema,
   summary: selfAssessmentSummarySchema,

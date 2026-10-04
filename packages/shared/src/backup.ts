@@ -1,5 +1,6 @@
 import { clientSchema, invoiceSchema, expenseSchema, taxPaymentSchema, incomePreferencesSchema } from './self-assessment';
 import { z } from 'zod';
+import { payrollSourceSchema, payrollPaymentSchema } from './payroll';
 import { creditCardSchema, creditEntrySchema, creditStatementSchema } from './credit';
 import {
   accountSchema,
@@ -35,6 +36,8 @@ export const backupSchema = z.object({
   invoices: z.array(invoiceSchema).optional(),
   businessExpenses: z.array(expenseSchema).optional(),
   taxPayments: z.array(taxPaymentSchema).optional(),
+  payrollSources: z.array(payrollSourceSchema).optional(),
+  payrollPayments: z.array(payrollPaymentSchema).optional(),
   providers: z.array(providerSchema),
   accounts: z.array(accountSchema),
   balanceSnapshots: z.array(balanceSnapshotSchema),

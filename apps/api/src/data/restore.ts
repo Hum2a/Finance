@@ -381,6 +381,7 @@ export async function replaceUserData(
           ...(settings.salaryGrossPenceByYear !== undefined ? { salaryGrossPenceByYear: settings.salaryGrossPenceByYear } : {}),
           ...(settings.salaryPayePenceByYear !== undefined ? { salaryPayePenceByYear: settings.salaryPayePenceByYear } : {}),
           ...(settings.salaryEntryByYear !== undefined ? { salaryEntryByYear: settings.salaryEntryByYear } : {}),
+          ...(settings.salaryRecordModeByYear !== undefined ? { salaryRecordModeByYear: settings.salaryRecordModeByYear } : {}),
           taxBandByYear: settings.taxBandByYear, otherIncomePenceByYear: settings.otherIncomePenceByYear,
           ...(settings.dateOfBirth !== undefined ? { dateOfBirth: settings.dateOfBirth } : {}) },
       });

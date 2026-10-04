@@ -31,5 +31,6 @@
   "capital-one": "/banks/capital-one.ico",
   "mbna": "/banks/mbna.ico",
   "barclaycard": "/banks/barclaycard.png",
-  "american-express": "/banks/american-express.png"
+  "american-express": "/banks/american-express.png",
+  "paypal": "/banks/paypal.png"
 }
