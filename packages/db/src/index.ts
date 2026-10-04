@@ -26,6 +26,7 @@ export { latestBalancesForUser, upsertBalanceSnapshot } from './balances';
 export type { BalanceSnapshotWrite } from './balances';
 export {
   account,
+  passkey,
   accountSourceEnum,
   auditEvents,
   accountStatusEnum,
@@ -43,3 +44,10 @@ export {
   verification,
 } from './schema/index';
 export { AUTH_SCHEMA_SQL } from './schema/sql';
+export { creditCards, creditEntries, creditStatements } from './schema/credit';
+export { notificationLog, userSettings } from './schema/notifications';
+export { referenceRates } from './schema/reference';
+export { forecastSettings, goalAccounts, goals } from './schema/planning';
+export { budgets, categories, categoryRules, importPresets, imports, transactions } from './schema/spending';
+
+export { clients, invoices, businessExpenses, taxPayments } from './schema/income';

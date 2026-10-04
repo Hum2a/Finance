@@ -15,15 +15,24 @@ import {
   type ColumnDef,
   type Row,
 } from '@tanstack/react-table';
-import { formatBps, formatPence, isBalanceStale, type AccountOverviewRow } from '@finance/shared';
-import { History, Pencil } from 'lucide-react';
+import {
+  accountCategory,
+  formatBps,
+  formatPence,
+  formatSpreadBps,
+  formatSignedRate,
+  isBalanceStale,
+  realRateBps,
+  spreadOverBaseBps,
+  type AccountOverviewRow,
+} from '@finance/shared';
+import { History, Pencil, ShieldAlert } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { BankLogo } from '../components/bank-logo';
 import { Button } from '../components/ui/button';
 import { useSheet } from './context';
 import {
-  SHEET_COLUMNS,
   TYPE_LABELS,
   depositLabel,
   formatMaturity,
@@ -44,14 +53,20 @@ const columns: ColumnDef<AccountOverviewRow>[] = [
   { id: 'updated', header: 'Last updated' },
   { id: 'matures', header: 'Matures' },
   { id: 'month', header: 'This month' },
+  { id: 'spread', header: 'Spread vs base' },
+  { id: 'real', header: 'Real rate' },
 ];
 
 export function Grid() {
   const sheet = useSheet();
   const data = useMemo(() => sheet.groups.flatMap((group) => group.rows), [sheet.groups]);
+  const visible = useMemo(
+    () => columns.filter((column) => sheet.columns.includes(column.id as SheetColumn)),
+    [sheet.columns],
+  );
   const table = useReactTable({
     data,
-    columns,
+    columns: visible,
     getCoreRowModel: getCoreRowModel(),
     getRowId: (row) => row.account.id,
   });
@@ -82,18 +97,22 @@ export function Grid() {
           </thead>
           {sheet.groups.map((group) => {
             const subtotal = summariseBalances(
-              group.rows.map((row) => ({
-                balancePence: rowBalance(row.latestBalancePence, sheet.drafts[row.account.id]),
+              group.rows.map((row) => {
+                const balance = rowBalance(row.latestBalancePence, sheet.drafts[row.account.id]);
+                // A group's subtotal is its net position: amounts owed subtract.
+                return {
+                balancePence: balance != null && accountCategory(row.account) === 'liability' ? -balance : balance,
                 isIsa: row.account.isIsa,
                 isRegularSaver: row.account.type === 'regular_saver',
                 changePence: null,
-              })),
+                };
+              }),
             );
             const open = !sheet.collapsed[group.key];
             return (
               <tbody key={group.key}>
                 <tr className="group-row">
-                  <td colSpan={SHEET_COLUMNS.length + 1}>
+                  <td colSpan={sheet.columns.length + 1}>
                     <button
                       type="button"
                       className="group-button"
@@ -136,10 +155,11 @@ export function Grid() {
 }
 
 function DataRow({ row }: { row: Row<AccountOverviewRow> }) {
+  const sheet = useSheet();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: row.original.account.id,
   });
-  const stale = isBalanceStale(row.original.latestRecordedOn, useSheet().asOf);
+  const stale = isBalanceStale(row.original.latestRecordedOn, sheet.asOf, row.original.account.staleAfterDays);
   return (
     <tr
       ref={setNodeRef}
@@ -159,7 +179,7 @@ function DataRow({ row }: { row: Row<AccountOverviewRow> }) {
           ⋮⋮
         </button>
       </td>
-      {SHEET_COLUMNS.map((column, col) => (
+      {sheet.columns.map((column, col) => (
         <Cell key={column} row={row.original} column={column} col={col} />
       ))}
     </tr>
@@ -221,13 +241,14 @@ function EditableCell({ row, column, col }: { row: AccountOverviewRow; column: S
           ? ''
           : formatBps(row.aerBps)
         : (row.account.notes ?? '');
-  const stale = isBalanceStale(row.latestRecordedOn, sheet.asOf);
+  const stale = isBalanceStale(row.latestRecordedOn, sheet.asOf, row.account.staleAfterDays);
   return (
     <td className={`${numeric(column) ? 'num' : 'text'}${draft !== undefined && field === 'balance' ? ' edited' : ''}`}>
       {field === 'notes' ? (
         <div className="account-cell">
           <span className="name">
             {row.account.name}
+            {row.account.status === 'matured' ? <span className="matured-tag">Matured</span> : null}
             {stale ? (
               <span className="stale" data-testid={`stale-${id}`}>
                 30d+
@@ -284,6 +305,16 @@ function ReadValue({ row, column }: { row: AccountOverviewRow; column: SheetColu
       <span className="provider-cell">
         <BankLogo name={row.provider.name} />
         {row.provider.name}
+        {sheet.overLimitProviderIds.has(row.provider.id) ? (
+          <Link
+            to="/dashboard"
+            className="fscs-chip"
+            data-testid={`fscs-chip-${row.account.id}`}
+            title="Cash with this banking licence is over the FSCS limit"
+          >
+            <ShieldAlert size={12} aria-hidden="true" /> Over FSCS limit
+          </Link>
+        ) : null}
       </span>
     );
   }
@@ -296,6 +327,24 @@ function ReadValue({ row, column }: { row: AccountOverviewRow; column: SheetColu
     return <span className={tone}>{change > 0 ? `+${formatPence(change)}` : formatPence(change)}</span>;
   }
   if (column === 'updated') return row.latestRecordedOn ?? 'Never';
+  if (column === 'real') {
+    const real = realRateBps(row.aerBps, sheet.cpiBps);
+    if (real == null) return '—';
+    return (
+      <span className={real < 0 ? 'spread-down' : 'spread-up'} data-testid={`real-${row.account.id}`}>
+        {formatSignedRate(real)}
+      </span>
+    );
+  }
+  if (column === 'spread') {
+    const spread = spreadOverBaseBps(row.aerBps, sheet.baseRateBps);
+    if (spread == null) return '—';
+    return (
+      <span className={spread < 0 ? 'spread-down' : 'spread-up'} data-testid={`spread-${row.account.id}`}>
+        {formatSpreadBps(spread)}
+      </span>
+    );
+  }
   if (column === 'matures') return formatMaturity(row.account.maturesOn, row.daysToMaturity);
   if (column === 'month') {
     if (row.account.type !== 'regular_saver') return '—';
@@ -311,5 +360,13 @@ function ReadValue({ row, column }: { row: AccountOverviewRow; column: SheetColu
 }
 
 function numeric(column: string): boolean {
-  return column === 'aer' || column === 'last' || column === 'balance' || column === 'change' || column === 'month';
+  return (
+    column === 'aer' ||
+    column === 'last' ||
+    column === 'balance' ||
+    column === 'change' ||
+    column === 'month' ||
+    column === 'spread' ||
+    column === 'real'
+  );
 }

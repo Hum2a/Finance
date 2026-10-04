@@ -45,8 +45,11 @@ export async function request(path: string, init?: RequestInit): Promise<unknown
   return body;
 }
 
-export function loadOverview(): Promise<OverviewResponse> {
-  return request('/api/accounts/overview').then((body) => overviewResponseSchema.parse(body));
+/** `includeMatured` adds matured accounts for the sheet's history; totals use active accounts only. */
+export function loadOverview(includeMatured = false): Promise<OverviewResponse> {
+  return request(`/api/accounts/overview${includeMatured ? '?include=matured' : ''}`).then((body) =>
+    overviewResponseSchema.parse(body),
+  );
 }
 
 export function loadProviders(): Promise<Provider[]> {

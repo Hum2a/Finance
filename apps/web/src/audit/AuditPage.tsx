@@ -1,8 +1,4 @@
-import {
-  auditListSchema,
-  restoreRequestSchema,
-  type AuditEvent,
-} from '@finance/shared';
+import { auditListSchema, restoreRequestSchema, type AuditEvent } from '@finance/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Download, ShieldCheck } from 'lucide-react';
 import { Button } from '../components/ui/button';
@@ -14,6 +10,10 @@ const LABELS: Record<AuditEvent['action'], string> = {
   bulk_update: 'Bulk update',
   delete: 'Delete',
   restore: 'Restore',
+  notification_sent: 'Notification sent',
+  rollover: 'Rollover',
+  passkey_added: 'Passkey added',
+  passkey_removed: 'Passkey removed',
 };
 
 export function AuditPage() {
@@ -31,11 +31,7 @@ export function AuditPage() {
       })
       .catch((reason: unknown) => {
         if (!cancelled)
-          setError(
-            reason instanceof Error
-              ? reason.message
-              : 'Could not load the audit log'
-          );
+          setError(reason instanceof Error ? reason.message : 'Could not load the audit log');
       });
     return () => {
       cancelled = true;
@@ -55,7 +51,7 @@ export function AuditPage() {
         backup: JSON.parse(await file.text()) as unknown,
       });
       if (!parsed.success) {
-        setStatus('That file is not a version 1 backup.');
+        setStatus('That file is not a valid backup.');
         return;
       }
       const result = (await request('/api/backup/restore', {
@@ -65,9 +61,7 @@ export function AuditPage() {
       setStatus(`Restored ${result.accounts} accounts.`);
       setEvents(await load());
     } catch (reason) {
-      setStatus(
-        reason instanceof ApiError ? reason.message : 'Restore failed.'
-      );
+      setStatus(reason instanceof ApiError ? reason.message : 'Restore failed.');
     }
   }
 
@@ -77,7 +71,7 @@ export function AuditPage() {
         <div>
           <p className="eyebrow">A RECORD YOU CAN RELY ON</p>
           <h1>
-            Activity & backups<span className="heading-dot">.</span>
+            Audit & backups<span className="heading-dot">.</span>
           </h1>
           <p className="page-description">
             Your changes, recorded. Your savings data, always yours.
@@ -97,6 +91,12 @@ export function AuditPage() {
             <a href="/api/backup" data-testid="export-json">
               <Download />
               Download backup
+            </a>
+          </Button>
+          <Button variant="outline" asChild>
+            <a href="/api/export/transactions.csv" data-testid="export-transactions-csv">
+              <Download />
+              Export transactions
             </a>
           </Button>
         </div>
@@ -149,9 +149,7 @@ export function AuditPage() {
                   <tr key={row.id}>
                     <td>{when(row.createdAt)}</td>
                     <td>{LABELS[row.action]}</td>
-                    <td>
-                      {[row.entity, row.entityId].filter(Boolean).join(' ')}
-                    </td>
+                    <td>{[row.entity, row.entityId].filter(Boolean).join(' ')}</td>
                     <td>{row.detail ? JSON.stringify(row.detail) : ''}</td>
                   </tr>
                 ))

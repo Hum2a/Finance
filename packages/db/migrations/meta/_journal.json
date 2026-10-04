@@ -15,6 +15,111 @@
       "when": 1790889126596,
       "tag": "0001_account_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790893576065,
+      "tag": "0002_credit_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1790923925027,
+      "tag": "0003_reference_rates",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790924534347,
+      "tag": "0004_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790925176702,
+      "tag": "0005_goals_and_forecast",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1790925562209,
+      "tag": "0006_provider_licence_group",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790925980576,
+      "tag": "0007_cpi_reference_rates",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1790926471879,
+      "tag": "0008_account_rollover",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1790927091354,
+      "tag": "0009_spending",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1790927229295,
+      "tag": "0010_isa_age",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1790927609292,
+      "tag": "0011_net_worth",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1790928439890,
+      "tag": "0012_interest_payment_and_tax",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1790928449291,
+      "tag": "0013_passkeys",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1790928725486,
+      "tag": "0014_psa_constraints",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1790930932830,
+      "tag": "0015_loving_killer_shrike",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1790934066293,
+      "tag": "0016_smooth_lilandra",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import {
   activityBalances,
   activityIsaSubscriptions,
   activityTotals,
+  groupActivityEntries,
   balanceHistoryQuerySchema,
   currentRate,
   formatBps,
@@ -18,16 +19,13 @@ import {
   type RateHistory,
   type TransferInput,
 } from '@finance/shared';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
-  ArrowDownLeft,
   ArrowLeftRight,
-  ArrowUpRight,
   CalendarDays,
   Check,
-  Copy,
   Download,
   FileUp,
   History,
@@ -49,6 +47,8 @@ import { TYPE_LABELS } from '../sheet/model';
 import { SavingsChart } from '../dashboard/Chart';
 import { CheckpointForm, RateForm, TransferForm } from './AccountForms';
 import { EntryForm } from './EntryForm';
+import { ActivityLedger } from './Ledger';
+import { PaydayForm } from './PaydayForm';
 import { ImportForm } from './ImportForm';
 import { csvCell } from './csv';
 import {
@@ -71,23 +71,25 @@ type Editor =
   | { type: 'checkpoint'; initial: BalanceSnapshot | null }
   | { type: 'rate'; initial: RateHistory | null }
   | { type: 'import' }
-  | { type: 'account' };
+  | { type: 'account' }
+  | { type: 'payday' };
 const VIEWS = [
-  { value: 'history', label: 'Payments' },
+  { value: 'history', label: 'Activity' },
   { value: 'monthly', label: 'Monthly funding' },
   { value: 'balances', label: 'Statement balances' },
   { value: 'rates', label: 'Interest rates' },
 ];
 
 export function ActivityPage() {
-  const query = useQuery({ queryKey: ['activity'], queryFn: loadActivity });
+  const query = useQuery({ queryKey: ['activity'], queryFn: loadActivity, retry: false });
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
   const selectedId = params.get('account') ?? '';
   const [tab, setTab] = useState('history');
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState('all');
-  const [status, setStatus] = useState('posted');
+  const [status, setStatus] = useState('all');
+  const [yearFilter, setYearFilter] = useState('all');
   const [oldest, setOldest] = useState(false);
   const [fromInput, setFrom] = useState<string | null>(null);
   const [toInput, setTo] = useState<string | null>(null);
@@ -99,6 +101,11 @@ export function ActivityPage() {
   } | null>(null);
   const [removing, setRemoving] = useState(false);
   const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const [error, setError] = useState('');
   const data = query.data;
   const account = data?.accounts.find((item) => item.id === selectedId);
@@ -115,24 +122,27 @@ export function ActivityPage() {
     [account, data]
   );
   const scoped = (data?.entries ?? []).filter((entry) => scopeIds.includes(entry.accountId));
+  const matchesContext = (entry: Contribution) =>
+    (yearFilter === 'all' || entry.taxYear === yearFilter) &&
+    (kind === 'all' ||
+      (kind === 'transfers' ? !!entry.transferId : entry.kind === kind && !entry.transferId)) &&
+    (entry.note ?? '').toLowerCase().includes(search.trim().toLowerCase());
   const filtered = scoped
     .filter(
       (entry) =>
+        matchesContext(entry) &&
         entry.contributedOn >= from &&
         entry.contributedOn <= to &&
-        (status === 'all' || entry.isPlanned === (status === 'planned')) &&
-        (kind === 'all' ||
-          (kind === 'transfers' ? !!entry.transferId : entry.kind === kind && !entry.transferId)) &&
-        `${entry.note ?? ''} ${ACTIVITY_LABELS[entry.kind]} ${data?.accounts.find((item) => item.id === entry.accountId)?.name ?? ''}`
-          .toLowerCase()
-          .includes(search.trim().toLowerCase())
+        (status === 'all' || entry.isPlanned === (status === 'planned'))
     )
-    .sort(
-      (a, b) =>
-        (oldest ? 1 : -1) * a.contributedOn.localeCompare(b.contributedOn) ||
-        a.id.localeCompare(b.id)
-    );
-  const totals = activityTotals(scoped, from, to);
+    .sort((a, b) => b.contributedOn.localeCompare(a.contributedOn) || a.id.localeCompare(b.id));
+  const posted = filtered.filter((entry) => !entry.isPlanned);
+  const ledger = groupActivityEntries(posted.slice(0, 600), data?.entries ?? [], !oldest);
+  const totals = activityTotals(filtered, from, to);
+  const years = [...new Set([taxYear, ...(data?.entries ?? []).map((entry) => entry.taxYear)])]
+    .filter(Boolean)
+    .sort()
+    .reverse();
   const balances =
     data && asOf
       ? (activityBalances({
@@ -162,7 +172,7 @@ export function ActivityPage() {
     .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom));
   const reconciliation = reconcileStatements(data?.snapshots ?? [], data?.entries ?? []);
   const plans = scoped
-    .filter((entry) => entry.isPlanned)
+    .filter((entry) => entry.isPlanned && matchesContext(entry) && status !== 'posted')
     .sort((a, b) => a.contributedOn.localeCompare(b.contributedOn));
   const unknown = scopeIds.filter(
     (id) =>
@@ -205,6 +215,10 @@ export function ActivityPage() {
     };
   }
   function edit(entry: Contribution, receive = false) {
+    if (entry.kind === 'card_payment') {
+      setNotice('Manage this linked repayment in Credit cards.');
+      return;
+    }
     if (entry.transferId) {
       const initial = transferFor(entry);
       if (initial)
@@ -214,7 +228,7 @@ export function ActivityPage() {
             ? {
                 ...initial,
                 isPlanned: false,
-                sentOn: initial.sentOn > asOf ? asOf : initial.sentOn,
+                sentOn: asOf,
                 receivedOn: asOf,
               }
             : initial,
@@ -226,6 +240,10 @@ export function ActivityPage() {
       });
   }
   function deletePayment(entry: Contribution) {
+    if (entry.kind === 'card_payment') {
+      setNotice('Remove this linked repayment in Credit cards so both balances stay in sync.');
+      return;
+    }
     setRemove({
       title: entry.transferId ? 'Remove linked transfer?' : 'Remove payment?',
       description: `${formatPence(Math.abs(entry.amountPence))} on ${entry.contributedOn}. ${entry.transferId ? 'Both linked payments will be removed together.' : 'This removes the payment from funding and ISA totals.'} Calculated balances update; statement checkpoints remain authoritative.`,
@@ -246,6 +264,7 @@ export function ActivityPage() {
         'affects_balance',
         'account_id',
         'transfer_id',
+        'bonus_for_tax_year',
       ].join(','),
       ...filtered.map((entry) =>
         [
@@ -260,6 +279,7 @@ export function ActivityPage() {
           entry.affectsBalance,
           csvCell(entry.accountId),
           csvCell(entry.transferId ?? ''),
+          csvCell(entry.bonusForTaxYear ?? ''),
         ].join(',')
       ),
     ];
@@ -274,14 +294,21 @@ export function ActivityPage() {
   }
   if (query.isPending)
     return (
-      <p className="sheet-status" role="status">
-        Loading payment history…
-      </p>
+      <div className="activity-loading" role="status" aria-label="Loading activity">
+        <span className="sr-only">Loading activity…</span>
+        <div className="skeleton activity-loading-title" />
+        <div className="activity-summary">
+          {[0, 1, 2, 3].map((id) => (
+            <div className="skeleton activity-loading-metric" key={id} />
+          ))}
+        </div>
+        <div className="skeleton activity-loading-ledger" />
+      </div>
     );
   if (query.isError || !data)
     return (
       <section className="panel">
-        <h1>Payment history</h1>
+        <h1>Activity</h1>
         <p role="alert">Could not load your account history.</p>
         <Button onClick={() => void query.refetch()}>Try again</Button>
       </section>
@@ -290,7 +317,7 @@ export function ActivityPage() {
     return (
       <section className="panel">
         <h1>Account unavailable</h1>
-        <Link to="/activity">View all payments</Link>
+        <Link to="/activity">View all activity</Link>
       </section>
     );
   const current = account
@@ -312,7 +339,7 @@ export function ActivityPage() {
           <div className="account-title">
             {bank && <BankLogo name={bank.name} size="large" />}
             <h1>
-              {account?.name ?? 'Your money in motion'}
+              {account?.name ?? 'Your activity'}
               <span className="heading-dot">.</span>
             </h1>
           </div>
@@ -378,7 +405,7 @@ export function ActivityPage() {
             <strong>
               {account
                 ? 'Add an opening or statement balance'
-                : `${unknown.length} accounts have no starting balance`}
+                : `${unknown.length} ${unknown.length === 1 ? 'account has' : 'accounts have'} no starting balance`}
             </strong>
             <p>
               Payments alone do not tell us the account’s opening balance. Add a closing statement
@@ -394,9 +421,18 @@ export function ActivityPage() {
         </div>
       )}
       {notice && (
-        <p className="success-notice" role="status">
-          {notice}
-        </p>
+        <div className="activity-save-toast" role="status" aria-live="polite">
+          <Check size={18} />
+          <span>{notice}</span>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Dismiss save notification"
+            onClick={() => setNotice('')}
+          >
+            ×
+          </Button>
+        </div>
       )}
       {error && (
         <p className="form-error" role="alert">
@@ -420,6 +456,30 @@ export function ActivityPage() {
                   {data.providers.find((provider) => provider.id === item.providerId)?.name} ·{' '}
                   {item.name}
                   {item.archivedAt ? ' (archived)' : item.status === 'closed' ? ' (closed)' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Tax year
+            <select
+              aria-label="Filter tax year"
+              value={yearFilter}
+              onChange={(event) => {
+                const year = event.target.value;
+                setYearFilter(year);
+                if (year !== 'all') {
+                  const startYear = Number(year.slice(0, 4));
+                  setFrom(startYear + '-04-06');
+                  const endDate = startYear + 1 + '-04-05';
+                  setTo(endDate < asOf ? endDate : asOf);
+                }
+              }}
+            >
+              <option value="all">All tax years</option>
+              {years.map((year) => (
+                <option key={year} value={year}>
+                  {year}
                 </option>
               ))}
             </select>
@@ -493,10 +553,10 @@ export function ActivityPage() {
               <label className="search-field">
                 <Search size={16} />
                 <input
-                  aria-label="Search payments"
+                  aria-label="Search activity notes"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search account names or notes…"
+                  placeholder="Search notes…"
                 />
               </label>
               <select
@@ -505,11 +565,13 @@ export function ActivityPage() {
                 onChange={(event) => setKind(event.target.value)}
               >
                 <option value="all">All types</option>
-                {['deposit', 'withdrawal', 'interest', 'fee', 'adjustment'].map((key) => (
-                  <option key={key} value={key}>
-                    {ACTIVITY_LABELS[key as keyof typeof ACTIVITY_LABELS]}
-                  </option>
-                ))}
+                {['deposit', 'withdrawal', 'interest', 'government_bonus', 'fee', 'adjustment', 'card_payment'].map(
+                  (key) => (
+                    <option key={key} value={key}>
+                      {ACTIVITY_LABELS[key as keyof typeof ACTIVITY_LABELS]}
+                    </option>
+                  )
+                )}
                 <option value="transfers">Transfers</option>
               </select>
               <select
@@ -524,6 +586,21 @@ export function ActivityPage() {
               <Button variant="ghost" onClick={() => setOldest(!oldest)}>
                 {oldest ? 'Oldest first' : 'Newest first'}
               </Button>
+            </div>
+            <div className="activity-totals" data-testid="activity-totals">
+              {[
+                ['Deposits', totals.depositsPence],
+                ['Withdrawals', totals.withdrawalsPence],
+                ['Interest', totals.interestPence],
+                ['Government bonus', totals.governmentBonusPence],
+                ['Fees', totals.feesPence],
+                ['Net funding', totals.netFundingPence],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <span>{label}</span>
+                  <strong>{formatPence(value as number)}</strong>
+                </div>
+              ))}
             </div>
             <div className="payment-secondary-actions">
               <Button
@@ -541,110 +618,100 @@ export function ActivityPage() {
                 <Download size={15} />
                 Export filtered
               </Button>
-              <span className="hint">{filtered.length} matching payments</span>
+              <Button
+                variant="outline"
+                disabled={
+                  !data.accounts.some(
+                    (item) =>
+                      item.type === 'regular_saver' && item.status === 'active' && !item.archivedAt
+                  )
+                }
+                onClick={() => setEditor({ type: 'payday' })}
+              >
+                <CalendarDays size={15} />
+                Payday deposits
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setEditor({ type: 'checkpoint', initial: null })}
+              >
+                Record statement balance
+              </Button>
+              <span className="hint">
+                {ledger.reduce((sum, group) => sum + group.rows.length, 0)} matching movements
+              </span>
             </div>
-            {filtered.length === 0 ? (
+            {posted.length === 0 ? (
               <div className="activity-empty">
                 <CalendarDays size={30} />
-                <h3>No payments in this view</h3>
-                <p>Record a deposit, import past payments, or widen the date range.</p>
-                <Button variant="outline" onClick={() => setEditor({ type: 'entry', entry: null })}>
+                <h3>No posted activity in this view</h3>
+                <p>
+                  {status === 'planned'
+                    ? 'Matching plans appear in Upcoming below.'
+                    : 'Record a deposit or widen your filters to see more activity.'}
+                </p>
+                <Button
+                  variant="outline"
+                  disabled={!data.accounts.some((item) => !item.archivedAt)}
+                  onClick={() => setEditor({ type: 'entry', entry: null })}
+                >
                   Record your first payment
                 </Button>
               </div>
             ) : (
-              <div className="payment-list" data-testid="payment-list">
-                {filtered.slice(0, 300).map((entry) => (
-                  <article
-                    key={entry.id}
-                    className={`payment-row ${entry.isPlanned ? 'payment-planned' : ''}`}
-                    data-testid={`payment-${entry.id}`}
-                  >
-                    <span className={`payment-icon ${entry.amountPence < 0 ? 'outgoing' : ''}`}>
-                      {entry.transferId ? (
-                        <ArrowLeftRight size={17} />
-                      ) : entry.amountPence > 0 ? (
-                        <ArrowDownLeft size={17} />
-                      ) : (
-                        <ArrowUpRight size={17} />
-                      )}
-                    </span>
-                    <div className="payment-main">
-                      <strong>
-                        {entry.transferId ? 'Linked transfer' : ACTIVITY_LABELS[entry.kind]}{' '}
-                        <span className="payment-account">· {accountName(entry.accountId)}</span>
-                      </strong>
-                      <div className="payment-meta">
-                        <time dateTime={entry.contributedOn}>
-                          {displayDate(entry.contributedOn)}
-                        </time>
-                        <span>{entry.taxYear}</span>
-                        {entry.isPlanned ? (
-                          <span className="status">Planned</span>
-                        ) : !entry.affectsBalance ? (
-                          <span>History only</span>
-                        ) : null}
-                        {entry.isaTreatment !== 'none' && (
-                          <span>{entry.isaTreatment.replaceAll('_', ' ')}</span>
-                        )}
-                      </div>
-                      {entry.note && <p>{entry.note}</p>}
-                    </div>
-                    <strong className={`payment-amount ${entry.amountPence < 0 ? 'down' : 'up'}`}>
-                      {entry.amountPence > 0 ? '+' : ''}
-                      {formatPence(entry.amountPence)}
-                    </strong>
-                    <div className="payment-row-actions">
-                      {entry.isPlanned && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Mark payment ${entry.id} received`}
-                          title="Mark received"
-                          onClick={() => edit(entry, true)}
-                        >
-                          <Check size={15} />
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Edit payment ${entry.id}`}
-                        title="Edit payment"
-                        onClick={() => edit(entry)}
-                      >
-                        <Pencil size={15} />
-                      </Button>
-                      {!entry.transferId && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Repeat payment ${entry.id}`}
-                          title="Repeat payment"
-                          onClick={() => setEditor({ type: 'entry', entry, duplicate: true })}
-                        >
-                          <Copy size={15} />
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Remove payment ${entry.id}`}
-                        title="Remove payment"
-                        onClick={() => deletePayment(entry)}
-                      >
-                        <Trash2 size={15} />
-                      </Button>
-                    </div>
-                  </article>
-                ))}
-              </div>
+              <ActivityLedger
+                groups={ledger}
+                data={data}
+                onEdit={edit}
+                onDelete={deletePayment}
+                onRepeat={(entry) => setEditor({ type: 'entry', entry, duplicate: true })}
+              />
             )}
-            {filtered.length > 300 && (
+            {posted.length > 600 && (
               <p className="hint">
-                Showing the first 300 matching payments. Narrow the date range, or export to review
-                all {filtered.length}.
+                Showing the first 600 matching entries. Narrow your filters or export the full
+                range.
               </p>
+            )}
+            {account && (
+              <section className="activity-ledger-checkpoints">
+                <h3>Statement checkpoints</h3>
+                <p className="hint">Closing balances for this account in the selected range.</p>
+                <div className="history-records">
+                  {snapshots
+                    .filter((item) => item.recordedOn >= from && item.recordedOn <= to)
+                    .map((item) => (
+                      <article key={item.id} data-testid={'checkpoint-' + item.id}>
+                        <div>
+                          <strong>{formatPence(item.balancePence)}</strong>
+                          <p className="hint">
+                            {displayDate(item.recordedOn)}
+                            {item.note ? ' · ' + item.note : ''}
+                          </p>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={'Remove checkpoint ' + item.id}
+                          disabled={!!account.archivedAt}
+                          onClick={() =>
+                            setRemove({
+                              title: 'Remove statement balance?',
+                              description:
+                                'The balance chart recalculates from the remaining checkpoints and posted entries.',
+                              action: () => removeCheckpoint(item.id),
+                            })
+                          }
+                        >
+                          <Trash2 size={15} />
+                        </Button>
+                      </article>
+                    ))}
+                </div>
+                {!snapshots.some((item) => item.recordedOn >= from && item.recordedOn <= to) && (
+                  <p className="hint">No checkpoints in this range.</p>
+                )}
+              </section>
             )}
           </TabPanel>
           <TabPanel value="monthly">
@@ -808,27 +875,32 @@ export function ActivityPage() {
           ]}
         />
       </section>
-      {plans.length > 0 && (
-        <section className="panel">
-          <h2>Payments to follow up</h2>
-          <p className="hint">Plans require confirmation. They never post automatically.</p>
-          <ul className="plain">
-            {plans.slice(0, 8).map((entry) => (
-              <li key={entry.id}>
-                <span>
-                  {accountName(entry.accountId)} · {formatPence(Math.abs(entry.amountPence))}
-                  <span className="hint">
-                    {displayDate(entry.contributedOn)}{' '}
-                    {entry.contributedOn < asOf ? '· overdue' : ''}
-                  </span>
-                </span>
-                <Button variant="outline" onClick={() => edit(entry, true)}>
-                  Mark received
-                </Button>
-              </li>
-            ))}
-          </ul>
+      {status !== 'posted' && (
+        <section className="panel" data-testid="activity-upcoming">
+          <h2>Upcoming</h2>
+          <p className="hint">
+            All matching plans, including dates beyond the ledger range. Plans require confirmation
+            and never post automatically.
+          </p>
+          {plans.length ? (
+            <ActivityLedger
+              groups={groupActivityEntries(plans, data.entries, false)}
+              data={data}
+              onEdit={edit}
+              onDelete={deletePayment}
+              onRepeat={(entry) => setEditor({ type: 'entry', entry, duplicate: true })}
+              upcoming
+            />
+          ) : (
+            <p className="hint">
+              No matching planned entries. Add a payment and choose Planned payment to keep it here
+              until confirmed.
+            </p>
+          )}
         </section>
+      )}
+      {editor?.type === 'payday' && (
+        <PaydayForm data={data} onClose={() => setEditor(null)} onSaved={onSaved} />
       )}
       {editor?.type === 'entry' && (
         <EntryForm

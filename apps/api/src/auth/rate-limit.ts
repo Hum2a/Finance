@@ -11,11 +11,12 @@ export type RateLimitStore = {
 
 type Bucket = { count: number; resetAt: number };
 
-export function memoryRateLimitStore(): RateLimitStore {
+/** `limit` is for local test servers only; production always uses OTP_REQUEST_LIMIT. */
+export function memoryRateLimitStore(limit = OTP_REQUEST_LIMIT): RateLimitStore {
   const buckets = new Map<string, Bucket>();
   return {
     async increment(key, windowMs) {
-      return hit(buckets, key, windowMs, Date.now());
+      return hit(buckets, key, windowMs, Date.now(), limit);
     },
   };
 }
@@ -66,12 +67,12 @@ export function clientIp(headers: Headers): string {
   return first || 'unknown';
 }
 
-function hit(buckets: Map<string, Bucket>, key: string, windowMs: number, now: number): RateHit {
+function hit(buckets: Map<string, Bucket>, key: string, windowMs: number, now: number, limit = OTP_REQUEST_LIMIT): RateHit {
   const current = buckets.get(key);
   if (!current || current.resetAt <= now) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });
     return { count: 1, limited: false };
   }
   current.count += 1;
-  return { count: current.count, limited: current.count > OTP_REQUEST_LIMIT };
+  return { count: current.count, limited: current.count > limit };
 }

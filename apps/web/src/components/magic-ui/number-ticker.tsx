@@ -3,26 +3,40 @@
 import { useEffect, useRef } from 'react';
 import { useMotionValue, useSpring } from 'motion/react';
 import { useReducedMotion } from '../../hooks/use-reduced-motion';
-import { formatPence } from '@finance/shared';
+import { formatBps, formatPence } from '@finance/shared';
 
 export function MoneyTicker({ pence }: { pence: number | null }) {
+  return <IntegerTicker value={pence} format={formatPence} />;
+}
+
+/** Basis points shown as a percentage. Each frame rounds to a whole basis point. */
+export function RateTicker({ bps }: { bps: number | null }) {
+  return <IntegerTicker value={bps} format={formatBps} />;
+}
+
+const formatCount = (value: number) => String(value);
+export function NumberTicker({ value }: { value: number }) {
+  return <IntegerTicker value={value} format={formatCount} />;
+}
+
+function IntegerTicker({ value: target, format }: { value: number | null; format: (value: number) => string }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const value = useMotionValue(pence ?? 0);
+  const value = useMotionValue(target ?? 0);
   const spring = useSpring(value, { damping: 60, stiffness: 180 });
   const reduced = useReducedMotion();
   useEffect(() => {
-    value.set(pence ?? 0);
-  }, [value, pence]);
+    value.set(target ?? 0);
+  }, [value, target]);
   useEffect(() => {
-    if (reduced || pence == null) {
-      if (ref.current) ref.current.textContent = pence == null ? '—' : formatPence(pence);
+    if (reduced || target == null) {
+      if (ref.current) ref.current.textContent = target == null ? '—' : format(target);
       return;
     }
     return spring.on('change', (latest) => {
-      if (ref.current) ref.current.textContent = formatPence(Math.round(latest));
+      if (ref.current) ref.current.textContent = format(Math.round(latest));
     });
-  }, [spring, reduced, pence]);
-  const text = pence == null ? '—' : formatPence(pence);
+  }, [spring, reduced, target, format]);
+  const text = target == null ? '—' : format(target);
   return (
     <span aria-label={text}>
       <span ref={ref} aria-hidden="true">

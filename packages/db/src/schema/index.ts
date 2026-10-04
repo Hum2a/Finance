@@ -1,4 +1,7 @@
+import { clients, invoices, businessExpenses, taxPayments } from './income';
 import { auditEvents } from './audit';
+import { notificationLog, userSettings } from './notifications';
+import { creditCards, creditEntries, creditStatements } from './credit';
 import { authSchema } from './auth';
 import {
   accounts,
@@ -7,9 +10,13 @@ import {
   providers,
   rateHistory,
 } from './savings';
+import { referenceRates } from './reference';
+import { forecastSettings, goalAccounts, goals } from './planning';
+import { budgets, categories, categoryRules, importPresets, imports, transactions } from './spending';
 import { AUTH_SCHEMA_SQL } from './sql';
 
 export const schema = {
+  clients, invoices, businessExpenses, taxPayments,
   ...authSchema,
   providers,
   accounts,
@@ -17,9 +24,24 @@ export const schema = {
   rateHistory,
   contributions,
   auditEvents,
+  notificationLog,
+  userSettings,
+  creditCards,
+  creditEntries,
+  creditStatements,
+  referenceRates,
+  goals,
+  goalAccounts,
+  forecastSettings,
+  categories,
+  categoryRules,
+  imports,
+  transactions,
+  budgets,
+  importPresets,
 };
 
-export { account, authSchema, session, user, verification } from './auth';
+export { account, authSchema, passkey, session, user, verification } from './auth';
 export {
   accountSourceEnum,
   accountSourceValues,
@@ -36,4 +58,11 @@ export {
   rateHistory,
 } from './savings';
 export { auditEvents } from './audit';
+export { notificationLog, userSettings } from './notifications';
+export { creditCards, creditEntries, creditStatements } from './credit';
+export { referenceRates } from './reference';
+export { forecastSettings, goalAccounts, goals } from './planning';
+export { budgets, categories, categoryRules, importPresets, imports, transactions } from './spending';
 export { AUTH_SCHEMA_SQL };
+
+export { clients, invoices, businessExpenses, taxPayments } from './income';

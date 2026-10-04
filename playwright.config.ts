@@ -1,10 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const webUrl = 'http://127.0.0.1:5173';
-const apiUrl = 'http://127.0.0.1:8787';
+const webUrl = `http://127.0.0.1:${process.env.FINANCE_E2E_WEB_PORT ?? 5173}`;
+const apiUrl = `http://127.0.0.1:${process.env.FINANCE_E2E_API_PORT ?? 8787}`;
 
 export default defineConfig({
   testDir: './e2e',
+  outputDir: process.env.FINANCE_E2E_WEB_PORT ? `test-results/port-${process.env.FINANCE_E2E_WEB_PORT}` : 'test-results',
   fullyParallel: !process.env.CI,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
@@ -39,7 +40,9 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: 'npm run dev:web',
+      command: process.env.FINANCE_E2E_WEB_PORT
+        ? `npm exec -w @finance/web -- vite --host 127.0.0.1 --port ${process.env.FINANCE_E2E_WEB_PORT} --strictPort`
+        : 'npm run dev:web',
       url: webUrl,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

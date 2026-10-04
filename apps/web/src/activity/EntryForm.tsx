@@ -5,6 +5,9 @@ import {
   formatPence,
   parsePoundsToPence,
   ukTaxYear,
+  plannedLifetimeIsaBonus,
+  lifetimeIsaEligibility,
+  isaTaxYears,
   type ActivityKind,
   type ActivityResponse,
   type Contribution,
@@ -33,6 +36,9 @@ export function EntryForm({
   onSaved: () => Promise<void>;
 }) {
   const id = useRef(crypto.randomUUID());
+  const bonusId = useRef(crypto.randomUUID());
+  const [createBonus, setCreateBonus] = useState(false);
+  const [bonusTaxYear, setBonusTaxYear] = useState(entry?.bonusForTaxYear ?? entry?.taxYear ?? ukTaxYear(data.asOf));
   const [account, setAccount] = useState(entry?.accountId ?? draft?.accountId ?? accountId);
   const [kind, setKind] = useState<ActivityKind>(entry?.kind ?? 'deposit');
   const [amount, setAmount] = useState(
@@ -68,6 +74,29 @@ export function EntryForm({
   const pence = parsePoundsToPence(amount);
   const effectiveTreatment =
     !chosen?.isIsa || !['deposit', 'withdrawal'].includes(kind) ? 'none' : treatment;
+  const candidate = activityEntrySchema.safeParse({
+    accountId: account,
+    kind,
+    amountPence: pence == null ? null : ['withdrawal', 'fee'].includes(kind) ? -pence : pence,
+    contributedOn: date,
+    taxYear: calendarDateSchema.safeParse(date).success ? ukTaxYear(date) : '',
+    isaTreatment: effectiveTreatment,
+    isIsaSubscription: effectiveTreatment === 'subscription',
+    affectsBalance: kind === 'government_bonus' ? true : apply,
+    bonusForTaxYear: kind === 'government_bonus' ? bonusTaxYear : null,
+    isPlanned: planned,
+    transferId: null,
+    note: note.trim() || null,
+  });
+  const warnings =
+    chosen && candidate.success ? activityWarnings(chosen, candidate.data, data.asOf, {
+      ...data, ...(!duplicate && entry ? { excludeId: entry.id } : {}),
+    }) : [];
+  const bonus = candidate.success && chosen && (!entry || duplicate) ? plannedLifetimeIsaBonus(data, {
+    ...candidate.data, id: id.current, userId: chosen.userId,
+  }) : null;
+  const ageWarning = chosen?.isaType === 'lifetime' && kind === 'deposit' && effectiveTreatment === 'subscription' &&
+    calendarDateSchema.safeParse(date).success && lifetimeIsaEligibility(data.dateOfBirth ?? null, date).canContribute === false;
   const existingDuplicate =
     !entry &&
     data.entries.some(
@@ -82,24 +111,11 @@ export function EntryForm({
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
-    const outgoing = kind === 'withdrawal' || kind === 'fee';
     if (pence == null || (kind !== 'adjustment' && pence <= 0)) {
       setError('Enter a positive amount, like 250.00. Adjustments may be negative.');
       return;
     }
-    const parsed = activityEntrySchema.safeParse({
-      accountId: account,
-      kind,
-      amountPence: outgoing ? -pence : pence,
-      contributedOn: date,
-      taxYear: calendarDateSchema.safeParse(date).success ? ukTaxYear(date) : '',
-      isaTreatment: effectiveTreatment,
-      isIsaSubscription: effectiveTreatment === 'subscription',
-      affectsBalance: apply,
-      isPlanned: planned,
-      transferId: null,
-      note: note.trim() || null,
-    });
+    const parsed = candidate;
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Check the entry.');
       return;
@@ -116,7 +132,7 @@ export function EntryForm({
     setPending(true);
     try {
       if (entry && !duplicate) await editEntry(entry.id, parsed.data);
-      else await saveEntries([{ id: id.current, entry: parsed.data }]);
+      else await saveEntries([{ id: id.current, entry: parsed.data }, ...(createBonus && bonus ? [{ id: bonusId.current, entry: bonus }] : [])]);
       await onSaved();
       onClose();
     } catch (cause) {
@@ -143,6 +159,7 @@ export function EntryForm({
             onChange={(event) => {
               setAccount(event.target.value);
               const next = data.accounts.find((item) => item.id === event.target.value);
+              if (kind === 'government_bonus' && next?.isaType !== 'lifetime') setKind('deposit');
               setTreatment(next?.isIsa && kind === 'deposit' ? 'subscription' : 'none');
             }}
             required
@@ -167,7 +184,7 @@ export function EntryForm({
               setTreatment(
                 chosen?.isIsa && next === 'deposit'
                   ? 'subscription'
-                  : chosen?.isFlexibleIsa && next === 'withdrawal'
+                  : chosen?.isFlexibleIsa && chosen.isaType !== 'lifetime' && next === 'withdrawal'
                     ? 'flexible_withdrawal'
                     : 'none'
               );
@@ -176,6 +193,7 @@ export function EntryForm({
             <option value="deposit">Deposit</option>
             <option value="withdrawal">Withdrawal</option>
             <option value="interest">Interest paid</option>
+            {chosen?.isaType === 'lifetime' && <option value="government_bonus">Government bonus</option>}
             <option value="fee">Fee or charge</option>
             <option value="adjustment">Balance adjustment</option>
           </select>
@@ -205,9 +223,19 @@ export function EntryForm({
             />
           </label>
         </div>
+        {kind === 'government_bonus' && <label>Bonus for contribution tax year
+          <select value={bonusTaxYear} onChange={(event) => setBonusTaxYear(event.target.value)}>
+            {isaTaxYears(data.accounts.map((a) => a.openedOn), data.asOf, data.entries.map((e) => e.contributedOn)).map((year) => <option key={year} value={year}>{year}</option>)}
+          </select><span className="hint">Choose the year the contribution was made, even if the bonus arrives after 5 April. This bonus never uses ISA allowance.</span>
+        </label>}
+        {bonus && <div className="lisa-bonus-offer" data-testid="lisa-bonus-offer">
+          <label className="check"><input type="checkbox" checked={createBonus} onChange={(event) => setCreateBonus(event.target.checked)} />Create planned government bonus</label>
+          <p className="hint">{formatPence(bonus.amountPence)} expected around {bonus.contributedOn}, about four weeks later. The date is an estimate; edit it or mark it paid when your provider credits it.</p>
+        </div>}
+        {ageWarning && <p className="entry-warning">This payment is outside the eligible age range. New contributions stop on your 50th birthday and earn no bonus. You can still record actual history.</p>}
         <div className="entry-context">
           <span>UK tax year</span>
-          <strong>{date ? ukTaxYear(date) : '—'}</strong>
+          <strong>{calendarDateSchema.safeParse(date).success ? ukTaxYear(date) : '—'}</strong>
         </div>
         {chosen?.isIsa && ['deposit', 'withdrawal'].includes(kind) && (
           <label>
@@ -249,7 +277,8 @@ export function EntryForm({
         <label className="check">
           <input
             type="checkbox"
-            checked={apply}
+            checked={kind === 'government_bonus' || apply}
+            disabled={kind === 'government_bonus'}
             onChange={(event) => setApply(event.target.checked)}
           />
           Apply to calculated balance
@@ -293,6 +322,11 @@ export function EntryForm({
             {error}
           </p>
         )}
+        {warnings.map((warning) => (
+          <p key={warning} className="entry-warning" role="status">
+            {warning}
+          </p>
+        ))}
         <div className="form-actions">
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
             Cancel

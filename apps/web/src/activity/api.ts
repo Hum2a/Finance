@@ -46,7 +46,7 @@ export async function refreshFinancialData(client: {
   invalidateQueries: (input: { queryKey: string[] }) => Promise<unknown>;
 }) {
   await Promise.all(
-    ['activity', 'overview', 'history', 'isa-allowance', 'contributions', 'rates'].map((key) =>
+    ['activity', 'overview', 'history', 'isa-allowance', 'contributions', 'rates', 'psa', 'income'].map((key) =>
       client.invalidateQueries({ queryKey: [key] })
     )
   );

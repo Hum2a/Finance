@@ -1,0 +1,5 @@
+ALTER TABLE "contributions" DROP CONSTRAINT "contributions_kind_ck";--> statement-breakpoint
+ALTER TABLE "contributions" ADD COLUMN "bonus_for_tax_year" text;--> statement-breakpoint
+ALTER TABLE "contributions" ADD CONSTRAINT "contributions_government_bonus_ck" CHECK (kind <> 'government_bonus' or (amount_pence > 0 and affects_balance and isa_treatment = 'none' and not is_isa_subscription));--> statement-breakpoint
+ALTER TABLE "contributions" ADD CONSTRAINT "contributions_bonus_year_ck" CHECK (bonus_for_tax_year is null or (kind = 'government_bonus' and bonus_for_tax_year ~ '^[0-9]{4}/[0-9]{2}$'));--> statement-breakpoint
+ALTER TABLE "contributions" ADD CONSTRAINT "contributions_kind_ck" CHECK (kind in ('deposit', 'withdrawal', 'interest', 'government_bonus', 'fee', 'transfer_in', 'transfer_out', 'adjustment', 'card_payment'));

@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { accountTypeSchema, calendarDateSchema, penceSchema, taxYearSchema } from './savings';
+import {
+  accountTypeSchema,
+  calendarDateSchema,
+  penceSchema,
+  taxYearSchema,
+} from './savings';
 
 const carriedBalanceSchema = z.object({
   date: calendarDateSchema,
@@ -31,9 +36,15 @@ export const isaAllowanceResponseSchema = z.object({
   }),
   overall: allowanceBucketSchema,
   lifetime: allowanceBucketSchema,
+  cash: allowanceBucketSchema.nullable().default(null),
+  assumed: z.boolean().default(false),
+  cashLimitAssumesUnder65: z.boolean().default(false),
   lifetimeSubscriptionRoomPence: z.number().int(),
+  lifetimeBonusPendingPence: z.number().int().nonnegative().default(0),
 });
 
 export type CarriedBalancePoint = z.infer<typeof carriedBalanceSchema>;
-export type BalanceHistoryResponse = z.infer<typeof balanceHistoryResponseSchema>;
+export type BalanceHistoryResponse = z.infer<
+  typeof balanceHistoryResponseSchema
+>;
 export type IsaAllowanceResponse = z.infer<typeof isaAllowanceResponseSchema>;

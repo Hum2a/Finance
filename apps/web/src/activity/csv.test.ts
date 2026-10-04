@@ -23,6 +23,12 @@ const data: ActivityResponse = {
   rates: [],
 };
 describe('payment CSV import and export', () => {
+  it('preserves a bonus contribution year separately from its payment year', () => {
+    const lisa = { ...account, type: 'lifetime_isa' as const, isIsa: true, isaType: 'lifetime' as const };
+    const rows = previewImport('date,amount,type,bonus_for_tax_year\n2026-04-28,1000,government_bonus,2025/26', lisa, { ...data, accounts: [lisa] });
+    expect(rows[0]?.error).toBe('');
+    expect(rows[0]?.entry).toMatchObject({ kind: 'government_bonus', taxYear: '2026/27', bonusForTaxYear: '2025/26', isaTreatment: 'none', affectsBalance: true });
+  });
   it('reads quoted commas, escaped quotes and multi-line notes', () => {
     expect(readCsv('date,amount,note\r\n2026-09-01,250,"First, second\n""quoted"""')).toEqual([
       ['date', 'amount', 'note'],

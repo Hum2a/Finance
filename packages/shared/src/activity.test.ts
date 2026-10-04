@@ -5,6 +5,8 @@ import {
   activityIsaSubscriptions,
   activityTotals,
   contributionForTransfer,
+  groupActivityEntries,
+  paydayDefaults,
   reconcileStatements,
 } from './activity';
 import { contributionSchema } from './savings';
@@ -24,6 +26,73 @@ function entry(patch: Record<string, unknown> = {}) {
 }
 const account = { id: 'account', isIsa: true, isaType: 'cash' as const, isFlexibleIsa: true };
 describe('dated financial activity', () => {
+  it('groups transfers once by matching date, keeps both accounts under a partial filter and sorts dates newest first', () => {
+    const sent = entry({
+      id: 'sent',
+      accountId: 'from',
+      transferId: 'pair',
+      kind: 'transfer_out',
+      amountPence: -10000,
+      contributedOn: '2026-10-02',
+    });
+    const received = entry({
+      id: 'received',
+      accountId: 'to',
+      transferId: 'pair',
+      kind: 'transfer_in',
+      amountPence: 10000,
+      contributedOn: '2026-10-04',
+    });
+    const deposit = entry({ id: 'deposit' });
+    const grouped = groupActivityEntries([sent, received, deposit]);
+    expect(grouped.map((group) => group.date)).toEqual(['2026-10-05', '2026-10-04']);
+    expect(grouped[1]?.rows).toHaveLength(1);
+    expect(grouped[1]?.rows[0]).toMatchObject({ id: 'transfer:pair', sent, received });
+    expect(groupActivityEntries([sent], [sent, received])[0]).toMatchObject({
+      date: '2026-10-02',
+      rows: [{ sent, received }],
+    });
+    expect(groupActivityEntries([received], [sent, received])[0]?.rows).toHaveLength(1);
+    expect(sent.contributedOn).toBe('2026-10-02');
+  });
+  it('keeps separate transfers on the same day distinct and represents incomplete pairs without losing entries', () => {
+    const first = entry({
+      id: 'first',
+      transferId: 'one',
+      kind: 'transfer_out',
+      amountPence: -100,
+    });
+    const second = entry({
+      id: 'second',
+      transferId: 'two',
+      kind: 'transfer_out',
+      amountPence: -100,
+    });
+    const rows = groupActivityEntries([first, second])[0]!.rows;
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.received).toBeNull();
+    expect(groupActivityEntries([])).toEqual([]);
+  });
+  it('prefills payday dates and integer amounts, clamps month ends and plans future deposit days', () => {
+    expect(
+      paydayDefaults(
+        { monthlyLimitPence: 25000, depositDay: 31, openedOn: '2026-01-01' },
+        '2026-02-10'
+      )
+    ).toEqual({ amountPence: 25000, contributedOn: '2026-02-28', isPlanned: true });
+    expect(
+      paydayDefaults(
+        { monthlyLimitPence: null, depositDay: null, openedOn: '2026-01-01' },
+        '2026-10-01'
+      )
+    ).toEqual({ amountPence: null, contributedOn: '2026-10-01', isPlanned: false });
+    expect(
+      paydayDefaults(
+        { monthlyLimitPence: 10001, depositDay: 1, openedOn: '2026-10-05' },
+        '2026-10-10'
+      )
+    ).toEqual({ amountPence: 10001, contributedOn: '2026-10-05', isPlanned: false });
+  });
   it('applies posted movements between closing checkpoints without double counting same-day deposits', () => {
     const snapshots = [
       { accountId: 'account', recordedOn: '2026-10-01', balancePence: 100000 },

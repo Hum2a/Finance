@@ -108,6 +108,7 @@ test.beforeEach(async ({ page }) => {
     if (pathname === '/api/accounts/overview') return json(overview);
     if (pathname === '/api/balances/history') return json(history);
     if (pathname === '/api/isa/allowance') return json(allowance);
+    if (pathname === '/api/reference-rates') return json([]);
     if (pathname === '/api/rates') {
       return json([
         rate('nationwide-flex', 650, false, null),
@@ -188,7 +189,7 @@ test('dashboard shows savings, allowance, savers, maturity, and rates', async ({
     'Flex Regular Saver'
   );
   await expect(page.getByTestId('rate-watch-bonus')).toContainText('Cash ISA');
-  await expect(page.getByTestId('rate-watch-low')).toContainText('Saver');
+  await expect(page.getByTestId('rate-health-blended')).toContainText('4.93%');
   await page.getByTestId('chart-toggle-type').click();
   await expect(page.getByTestId('savings-chart')).toContainText('Easy access');
   await page.getByTestId('nav-accounts').click();

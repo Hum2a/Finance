@@ -34,7 +34,7 @@ export function BankPicker({
   const groups = [
     { label: 'Your saved providers', items: options.filter((option) => option.providerId != null) },
     {
-      label: 'Banks & building societies',
+      label: 'Banks, card issuers & building societies',
       items: options.filter(
         (option) => option.providerId == null && option.bank?.category !== 'Savings & investments'
       ),

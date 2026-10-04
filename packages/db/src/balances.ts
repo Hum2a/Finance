@@ -23,7 +23,7 @@ export function latestBalancesForUser<
   TQueryResult extends PgQueryResultHKT,
   TFullSchema extends Record<string, unknown>,
   TSchema extends TablesRelationalConfig,
->(db: Database<TQueryResult, TFullSchema, TSchema>, userId: string, asOf?: string) {
+>(db: Pick<Database<TQueryResult, TFullSchema, TSchema>, 'selectDistinctOn'>, userId: string, asOf?: string) {
   requireUserId(userId);
 
   return db

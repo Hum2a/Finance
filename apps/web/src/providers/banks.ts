@@ -4,11 +4,43 @@ export type Bank = {
   website: string;
   colour: string;
   aliases: readonly string[];
-  category: 'Bank' | 'Building society' | 'Savings & investments';
+  category: 'Bank' | 'Building society' | 'Savings & investments' | 'Card issuer';
 };
 
 /** Provider names and branding only. Product availability and interest rates are entered by the user. */
 export const BANKS: readonly Bank[] = [
+  {
+    id: 'american-express',
+    name: 'American Express',
+    website: 'https://www.americanexpress.com/en-gb/',
+    colour: '#006FCF',
+    aliases: ['Amex', 'American Express UK'],
+    category: 'Card issuer',
+  },
+  {
+    id: 'barclaycard',
+    name: 'Barclaycard',
+    website: 'https://www.barclaycard.co.uk/',
+    colour: '#007EB6',
+    aliases: ['Barclaycard UK'],
+    category: 'Card issuer',
+  },
+  {
+    id: 'mbna',
+    name: 'MBNA',
+    website: 'https://www.mbna.co.uk/',
+    colour: '#12406D',
+    aliases: ['MBNA UK'],
+    category: 'Card issuer',
+  },
+  {
+    id: 'capital-one',
+    name: 'Capital One',
+    website: 'https://www.capitalone.co.uk/',
+    colour: '#004977',
+    aliases: ['CapitalOne', 'Capital One UK'],
+    category: 'Card issuer',
+  },
   {
     id: 'chase',
     name: 'Chase',

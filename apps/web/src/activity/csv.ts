@@ -62,6 +62,7 @@ export function previewImport(text: string, account: SavingsAccount, data: Activ
         return invalid(`${flag} must be true or false.`);
     const date = value('date');
     const kind = value('type') || 'deposit';
+    if (kind === 'card_payment') return invalid('Manage linked repayments in Credit cards.');
     const amount = parsePoundsToPence(value('amount'));
     const isaTreatment =
       value('isa_treatment') || (account.isIsa && kind === 'deposit' ? 'subscription' : 'none');
@@ -78,6 +79,7 @@ export function previewImport(text: string, account: SavingsAccount, data: Activ
       affectsBalance: value('affects_balance').toLowerCase() !== 'false',
       isPlanned: value('planned').toLowerCase() === 'true',
       transferId: null,
+      bonusForTaxYear: kind === 'government_bonus' ? value('bonus_for_tax_year') || (calendarDateSchema.safeParse(date).success ? ukTaxYear(date) : null) : null,
     });
     if (!parsed.success)
       return {

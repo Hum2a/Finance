@@ -1,5 +1,9 @@
 import {
+  accountCategory,
   accountCreateSchema,
+  accountInterestPaymentDefault,
+  type InterestPayment,
+  countsAsSavings,
   parsePercentToBps,
   parsePoundsToPence,
   type AccountType,
@@ -21,6 +25,13 @@ export type AccountFormValues = {
   isIsa: boolean;
   isaType: IsaType;
   flexible: boolean;
+  interestPayment?: InterestPayment;
+  /** Liabilities only. */
+  apr?: string;
+  monthlyPayment?: string;
+  endsOn?: string;
+  /** Blank means the default of 30 days. */
+  staleAfterDays?: string;
 };
 
 export function lockedIsaType(type: AccountType): IsaType | null {
@@ -63,8 +74,18 @@ export function parseAccountForm(
   if (input.type === 'notice' && input.noticeDays.trim() !== '' && notice == null) {
     return { ok: false, error: 'Notice must be a number of days' };
   }
+  const liability = accountCategory(input.type) === 'liability';
+  const savings = countsAsSavings(input.type);
+  const staleAfterDays = (input.staleAfterDays ?? '').trim() === '' ? 30 : parseOptionalInt(input.staleAfterDays ?? '', 1, 3660);
+  if (staleAfterDays == null) return { ok: false, error: 'Stale after must be from 1 to 3660 days' };
+  const aprBps = liability && (input.apr ?? '').trim() !== '' ? parsePercentToBps(input.apr ?? '') : null;
+  if (liability && (input.apr ?? '').trim() !== '' && aprBps == null) return { ok: false, error: 'Enter an APR like 6.9' };
+  const monthlyPayment = liability && (input.monthlyPayment ?? '').trim() !== '' ? parsePoundsToPence(input.monthlyPayment ?? '') : null;
+  if (liability && (input.monthlyPayment ?? '').trim() !== '' && (monthlyPayment == null || monthlyPayment < 0))
+    return { ok: false, error: 'Enter a monthly payment like 450' };
   const locked = lockedIsaType(input.type);
-  const isa = locked != null || input.isIsa;
+  // Pensions and liabilities are never ISAs.
+  const isa = savings && (locked != null || input.isIsa);
   const showMaturity = input.type === 'regular_saver' || input.type === 'fixed_term';
   const parsed = accountCreateSchema.safeParse({
     providerId: options.providerId,
@@ -74,17 +95,23 @@ export function parseAccountForm(
     isaType: isa ? (locked ?? input.isaType) : null,
     isFlexibleIsa: isa ? input.flexible : false,
     openedOn: input.openedOn,
+    interestPayment: input.interestPayment ?? accountInterestPaymentDefault(input.type),
     maturesOn: showMaturity && input.maturesOn !== '' ? input.maturesOn : null,
     noticeDays: input.type === 'notice' ? notice : null,
     monthlyLimitPence: input.type === 'regular_saver' ? limit : null,
     depositDay: input.type === 'regular_saver' ? day : null,
     notes: input.notes.trim() === '' ? null : input.notes.trim(),
     sortOrder: options.sortOrder,
+    staleAfterDays,
+    aprBps,
+    monthlyPaymentPence: monthlyPayment,
+    endsOn: liability && (input.endsOn ?? '') !== '' ? input.endsOn : null,
   });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check the account details' };
   }
-  return { ok: true, account: parsed.data, aerBps: rate };
+  // A loan's APR is stored on the account; AER history is for savings only.
+  return { ok: true, account: parsed.data, aerBps: savings ? rate : null };
 }
 
 /** Fields a person can change. Status, source, and sort stay as they are. */
@@ -97,11 +124,16 @@ export function accountEditPatch(account: SavingsAccountCreate): SavingsAccountU
     isaType: account.isaType,
     isFlexibleIsa: account.isFlexibleIsa,
     openedOn: account.openedOn,
+    interestPayment: account.interestPayment,
     maturesOn: account.maturesOn,
     noticeDays: account.noticeDays,
     monthlyLimitPence: account.monthlyLimitPence,
     depositDay: account.depositDay,
     notes: account.notes,
+    staleAfterDays: account.staleAfterDays,
+    aprBps: account.aprBps,
+    monthlyPaymentPence: account.monthlyPaymentPence,
+    endsOn: account.endsOn,
   };
 }
 

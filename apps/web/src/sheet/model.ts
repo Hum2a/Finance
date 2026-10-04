@@ -1,5 +1,9 @@
 import {
+  ACCOUNT_CATEGORIES,
+  CATEGORY_LABELS,
+  accountCategory,
   isBalanceStale,
+  type AccountCategory,
   type AccountOverviewRow,
   type AccountType,
 } from '@finance/shared';
@@ -20,7 +24,7 @@ export function filterAccounts<T extends AccountOverviewRow>(
     if (!terms.every((term) => text.includes(term))) return false;
     if (filter === 'isa') return row.account.isIsa;
     if (filter === 'regular') return row.account.type === 'regular_saver';
-    if (filter === 'stale') return isBalanceStale(row.latestRecordedOn, asOf);
+    if (filter === 'stale') return isBalanceStale(row.latestRecordedOn, asOf, row.account.staleAfterDays);
     return true;
   });
 }
@@ -36,9 +40,18 @@ export const SHEET_COLUMNS = [
   'updated',
   'matures',
   'month',
+  'spread',
+  'real',
 ] as const;
 
 export type SheetColumn = (typeof SHEET_COLUMNS)[number];
+
+/** Columns shown in the grid. Spread over base rate and real rate are optional and come last. */
+export function sheetColumns(optional: { spread: boolean; real: boolean }): readonly SheetColumn[] {
+  return SHEET_COLUMNS.filter(
+    (column) => (column !== 'spread' || optional.spread) && (column !== 'real' || optional.real),
+  );
+}
 
 export const TYPE_LABELS: Record<AccountType, string> = {
   regular_saver: 'Regular saver',
@@ -50,9 +63,15 @@ export const TYPE_LABELS: Record<AccountType, string> = {
   lifetime_isa: 'Lifetime ISA',
   current_account: 'Current account',
   other: 'Other',
+  pension_workplace: 'Workplace pension',
+  pension_sipp: 'SIPP',
+  loan: 'Loan',
+  student_loan: 'Student loan',
+  mortgage: 'Mortgage',
+  other_liability: 'Other liability',
 };
 
-export type GroupMode = 'provider' | 'type';
+export type GroupMode = 'provider' | 'type' | 'category';
 
 export type SheetGroup<T> = {
   key: string;
@@ -67,7 +86,8 @@ export function groupSheetRows<T extends AccountOverviewRow>(
 ): SheetGroup<T>[] {
   const buckets = new Map<string, SheetGroup<T>>();
   for (const row of rows) {
-    const key = mode === 'provider' ? row.provider.id : row.account.type;
+    const key =
+      mode === 'provider' ? row.provider.id : mode === 'category' ? accountCategory(row.account) : row.account.type;
     const existing = buckets.get(key);
     if (existing) {
       existing.rows.push(row);
@@ -76,7 +96,11 @@ export function groupSheetRows<T extends AccountOverviewRow>(
     buckets.set(key, {
       key,
       label:
-        mode === 'provider' ? row.provider.name : TYPE_LABELS[row.account.type],
+        mode === 'provider'
+          ? row.provider.name
+          : mode === 'category'
+            ? CATEGORY_LABELS[accountCategory(row.account)]
+            : TYPE_LABELS[row.account.type],
       colour: mode === 'provider' ? row.provider.colour : null,
       rows: [row],
     });
@@ -89,7 +113,12 @@ export function groupSheetRows<T extends AccountOverviewRow>(
         left.account.name.localeCompare(right.account.name)
     );
   }
-  groups.sort((left, right) => left.label.localeCompare(right.label));
+  // Categories keep their natural order: cash, investments, pensions, liabilities.
+  groups.sort((left, right) =>
+    mode === 'category'
+      ? ACCOUNT_CATEGORIES.indexOf(left.key as AccountCategory) - ACCOUNT_CATEGORIES.indexOf(right.key as AccountCategory)
+      : left.label.localeCompare(right.label)
+  );
   return groups;
 }
 

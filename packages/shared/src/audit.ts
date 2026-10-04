@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const AUDIT_ACTIONS = ['login', 'otp_requested', 'bulk_update', 'delete', 'restore'] as const;
+export const AUDIT_ACTIONS = ['login', 'otp_requested', 'bulk_update', 'delete', 'restore', 'notification_sent', 'rollover', 'passkey_added', 'passkey_removed'] as const;
 
 export const auditActionSchema = z.enum(AUDIT_ACTIONS);
 

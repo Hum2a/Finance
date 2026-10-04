@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   boolean,
   check,
   date,
@@ -32,6 +33,12 @@ export const accountTypeValues = [
   'lifetime_isa',
   'current_account',
   'other',
+  'pension_workplace',
+  'pension_sipp',
+  'loan',
+  'student_loan',
+  'mortgage',
+  'other_liability',
 ] as const;
 
 export const isaTypeValues = ['cash', 'stocks_shares', 'lifetime', 'innovative_finance'] as const;
@@ -58,6 +65,8 @@ export const providers = pgTable(
     name: text('name').notNull(),
     colour: text('colour').notNull(),
     notes: text('notes'),
+    /** Providers sharing a value are one banking licence for FSCS. Null means its own licence. */
+    licenceGroup: text('licence_group'),
     archivedAt: timestamp('archived_at', { withTimezone: true, mode: 'date' }),
   },
   (table) => [
@@ -82,6 +91,7 @@ export const accounts = pgTable(
     isaType: isaTypeEnum('isa_type'),
     isFlexibleIsa: boolean('is_flexible_isa').notNull().default(false),
     openedOn: date('opened_on', { mode: 'string' }).notNull(),
+    interestPayment: text('interest_payment').$type<'monthly' | 'annually' | 'at_maturity'>().notNull().default('monthly'),
     maturesOn: date('matures_on', { mode: 'string' }),
     noticeDays: integer('notice_days'),
     monthlyLimitPence: integer('monthly_limit_pence'),
@@ -89,6 +99,16 @@ export const accounts = pgTable(
     status: accountStatusEnum('status').notNull().default('active'),
     source: accountSourceEnum('source').notNull().default('manual'),
     externalId: text('external_id'),
+    /** Set when a matured account's money rolled into another of the user's accounts. */
+    /** Days before the latest balance counts as stale. Pensions often update quarterly. */
+    staleAfterDays: integer('stale_after_days').notNull().default(30),
+    /** Loans and other liabilities: balances are the amount owed, as positive pence. */
+    aprBps: integer('apr_bps'),
+    monthlyPaymentPence: integer('monthly_payment_pence'),
+    endsOn: date('ends_on', { mode: 'string' }),
+    rolledIntoAccountId: text('rolled_into_account_id').references((): AnyPgColumn => accounts.id, {
+      onDelete: 'set null',
+    }),
     sortOrder: integer('sort_order').notNull().default(0),
     notes: text('notes'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
@@ -108,12 +128,16 @@ export const accounts = pgTable(
       sql`(is_isa = false and isa_type is null and is_flexible_isa = false) or (is_isa = true and isa_type is not null)`,
     ),
     check('accounts_notice_days_ck', sql`notice_days is null or notice_days >= 1`),
+    check('accounts_interest_payment_ck', sql`interest_payment in ('monthly', 'annually', 'at_maturity')`),
     check(
       'accounts_monthly_limit_ck',
       sql`monthly_limit_pence is null or monthly_limit_pence >= 0`,
     ),
     check('accounts_deposit_day_ck', sql`deposit_day is null or deposit_day between 1 and 31`),
     check('accounts_sort_order_ck', sql`sort_order >= 0`),
+    check('accounts_stale_after_days_ck', sql`stale_after_days between 1 and 3660`),
+    check('accounts_apr_bps_ck', sql`apr_bps is null or apr_bps between 0 and 100000`),
+    check('accounts_monthly_payment_ck', sql`monthly_payment_pence is null or monthly_payment_pence >= 0`),
   ],
 );
 
@@ -171,6 +195,7 @@ export const contributions = pgTable(
     amountPence: integer('amount_pence').notNull(),
     contributedOn: date('contributed_on', { mode: 'string' }).notNull(),
     taxYear: text('tax_year').notNull(),
+    bonusForTaxYear: text('bonus_for_tax_year'),
     isIsaSubscription: boolean('is_isa_subscription').notNull().default(false),
     note: text('note'),
     kind: text('kind').notNull().default('deposit'),
@@ -185,7 +210,9 @@ export const contributions = pgTable(
     check('contributions_tax_year_ck', sql`tax_year ~ '^[0-9]{4}/[0-9]{2}$'`),
     index('contributions_account_day_idx').on(table.userId, table.accountId, table.contributedOn),
     index('contributions_transfer_idx').on(table.userId, table.transferId),
-    check('contributions_kind_ck', sql`kind in ('deposit', 'withdrawal', 'interest', 'fee', 'transfer_in', 'transfer_out', 'adjustment')`),
+    check('contributions_kind_ck', sql`kind in ('deposit', 'withdrawal', 'interest', 'government_bonus', 'fee', 'transfer_in', 'transfer_out', 'adjustment', 'card_payment')`),
+    check('contributions_government_bonus_ck', sql`kind <> 'government_bonus' or (amount_pence > 0 and affects_balance and isa_treatment = 'none' and not is_isa_subscription)`),
+    check('contributions_bonus_year_ck', sql`bonus_for_tax_year is null or (kind = 'government_bonus' and bonus_for_tax_year ~ '^[0-9]{4}/[0-9]{2}$')`),
     check('contributions_isa_treatment_ck', sql`isa_treatment in ('none', 'subscription', 'flexible_withdrawal', 'flexible_replacement')`),
   ],
 );

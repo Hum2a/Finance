@@ -25,10 +25,10 @@ export type AccountOverviewFigures = {
  * The deposit day itself is still `not_yet`. `missed` starts the following day.
  * A deposit day past the end of a short month lands on the last day of that month.
  */
-/** No snapshot, or the last one is 30 or more calendar days before `today`. */
-export function isBalanceStale(recordedOn: string | null, today: string): boolean {
+/** No snapshot, or the last one is `staleAfterDays` (default 30) or more calendar days before `today`. */
+export function isBalanceStale(recordedOn: string | null, today: string, staleAfterDays = 30): boolean {
   if (recordedOn == null) return true;
-  return calendarDaysBetween(recordedOn, today) >= 30;
+  return calendarDaysBetween(recordedOn, today) >= staleAfterDays;
 }
 
 export function regularSaverDepositStatus(input: {

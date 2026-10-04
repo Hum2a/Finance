@@ -127,7 +127,7 @@ test('edits key details and deletes an account', async ({ page }) => {
   page.on('request', (request) => {
     if (request.method() === 'POST' && request.url().includes('/api/rates')) ratePosts.push(request.url());
   });
-  await page.route('**/api/accounts/overview', async (route) => {
+  await page.route('**/api/accounts/overview**', async (route) => {
     await route.fulfill({
       json: {
         asOf: overview.asOf,

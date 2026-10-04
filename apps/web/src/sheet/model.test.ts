@@ -5,6 +5,7 @@ import {
   groupSheetRows,
   moveCell,
   rowChange,
+  sheetColumns,
   summariseBalances,
 } from './model';
 
@@ -195,6 +196,18 @@ describe('rowChange', () => {
   });
 });
 
+describe('sheetColumns', () => {
+  it('adds optional columns last so other column indexes stay put', () => {
+    const hidden = sheetColumns({ spread: false, real: false });
+    const shown = sheetColumns({ spread: true, real: true });
+    expect(hidden).not.toContain('spread');
+    expect(hidden).not.toContain('real');
+    expect(shown.slice(-2)).toEqual(['spread', 'real']);
+    expect(shown.slice(0, hidden.length)).toEqual(hidden);
+    expect(sheetColumns({ spread: false, real: true }).at(-1)).toBe('real');
+  });
+});
+
 describe('moveCell', () => {
   it('moves with arrows and wraps Tab through the grid', () => {
     expect(
@@ -249,5 +262,19 @@ describe('moveCell', () => {
       row: 0,
       col: 0,
     });
+  });
+});
+
+describe('category grouping', () => {
+  it('groups cash, investments, pensions and liabilities in that order', () => {
+    const groups = groupSheetRows(
+      [
+        row({ id: 'm', name: 'Mortgage', type: 'mortgage', providerId: 'p', providerName: 'P', sortOrder: 0 }),
+        row({ id: 'p', name: 'Pension', type: 'pension_sipp', providerId: 'p', providerName: 'P', sortOrder: 0 }),
+        row({ id: 'e', name: 'Easy', type: 'easy_access', providerId: 'p', providerName: 'P', sortOrder: 0 }),
+      ],
+      'category',
+    );
+    expect(groups.map((group) => group.label)).toEqual(['Cash', 'Pensions', 'Liabilities']);
   });
 });

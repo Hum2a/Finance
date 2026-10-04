@@ -27,5 +27,9 @@
   "chip": "/banks/chip.png",
   "plum": "/banks/plum.png",
   "trading-212": "/banks/trading-212.png",
-  "oaknorth": "/banks/oaknorth.png"
+  "oaknorth": "/banks/oaknorth.png",
+  "capital-one": "/banks/capital-one.ico",
+  "mbna": "/banks/mbna.ico",
+  "barclaycard": "/banks/barclaycard.png",
+  "american-express": "/banks/american-express.png"
 }

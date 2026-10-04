@@ -41,7 +41,7 @@ function Card({ row }: { row: AccountOverviewRow }) {
   useEffect(() => {
     setText(draft === undefined ? '' : formatPence(draft));
   }, [draft]);
-  const stale = isBalanceStale(row.latestRecordedOn, sheet.asOf);
+  const stale = isBalanceStale(row.latestRecordedOn, sheet.asOf, row.account.staleAfterDays);
   const change = rowChange(row.latestBalancePence, row.deltaPence, draft);
   return (
     <article className={`card${draft !== undefined ? ' edited' : ''}`} data-testid={`card-${row.account.id}`}>

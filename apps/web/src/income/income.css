@@ -1,0 +1,324 @@
+.income-page {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+.income-header,
+.income-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.income-header h1 {
+  margin: 0.2rem 0;
+  font-size: clamp(1.7rem, 4vw, 2.6rem);
+  letter-spacing: -0.045em;
+}
+.income-header .eyebrow,
+.income-section-head h2,
+.income-timeline h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.income-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+.income-stat {
+  display: grid;
+  gap: 0.8rem;
+  padding: 1.25rem;
+}
+.income-stat strong {
+  font-size: clamp(1.2rem, 2vw, 1.8rem);
+  letter-spacing: -0.035em;
+}
+.income-tax-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+.income-breakdown,
+.income-preferences,
+.income-timeline,
+.income-assumptions,
+.income-ledger {
+  padding: 1.25rem;
+}
+.income-breakdown dl {
+  margin: 1rem 0;
+}
+.income-breakdown dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--border);
+  padding: 0.65rem 0;
+}
+.income-breakdown dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.income-form {
+  display: grid;
+  gap: 1rem;
+}
+.income-form label,
+.income-filters label,
+.income-header label {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  min-width: 0;
+}
+.income-form input,
+.income-form textarea,
+.income-form select,
+.income-filters input,
+.income-filters select,
+.income-header select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  background: var(--surface);
+  color: var(--foreground);
+  padding: 0.75rem;
+  font: inherit;
+}
+.income-form textarea {
+  resize: vertical;
+  min-height: 5rem;
+}
+.income-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+.income-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.income-filters {
+  display: flex;
+  gap: 1rem;
+  margin: 1rem 0;
+  flex-wrap: wrap;
+}
+.income-filters label:last-child {
+  flex: 1;
+  min-width: 10rem;
+}
+.income-records {
+  padding: 0;
+  margin: 1rem 0;
+  list-style: none;
+}
+.income-records > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--border);
+}
+.income-record-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.income-record-controls {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: end;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.income-records .hint {
+  margin: 0.4rem 0;
+}
+.income-status {
+  display: inline-block;
+  border-radius: 99px;
+  font-size: 0.7rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 0.2rem 0.55rem;
+  margin-left: 0.5rem;
+  text-transform: capitalize;
+}
+.income-status-paid,
+.income-positive {
+  color: var(--primary);
+}
+.income-status-void {
+  opacity: 0.6;
+}
+.income-empty {
+  display: grid;
+  justify-items: center;
+  padding: 2.5rem 1rem;
+  text-align: center;
+  opacity: 0.8;
+}
+.income-pot-inner {
+  border: 0;
+  padding: 1.25rem;
+  border-radius: inherit;
+}
+.income-reserve-progress {
+  display: block;
+  width: 100%;
+  height: 0.45rem;
+  border: 0;
+  border-radius: 99px;
+  overflow: hidden;
+  accent-color: var(--primary);
+  background: var(--secondary);
+}
+.income-reserve-progress::-webkit-progress-bar {
+  background: var(--secondary);
+}
+.income-reserve-progress::-webkit-progress-value {
+  background: var(--primary);
+  border-radius: 99px;
+}
+.income-reserve-progress::-moz-progress-bar {
+  background: var(--primary);
+}
+.income-pot-amount {
+  display: grid;
+  gap: 0.4rem;
+  margin: 1rem 0;
+}
+.income-pot-amount > span:first-child {
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+.income-warning {
+  color: #a15b00;
+}
+[data-theme='dark'] .income-warning {
+  color: #fbbf24;
+}
+.income-pot-short .inner-content {
+  border-color: #d99c37;
+}
+.income-timeline ol {
+  list-style: none;
+  padding: 0;
+  margin: 1.2rem 0;
+}
+.income-timeline li {
+  display: grid;
+  grid-template-columns: 6.8rem 1fr;
+  gap: 0.75rem;
+  position: relative;
+  padding: 0 0 1.4rem 1rem;
+  border-left: 2px solid var(--border);
+}
+.income-timeline li:before {
+  content: '';
+  position: absolute;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--primary);
+  left: -0.32rem;
+  top: 0.35rem;
+}
+.income-timeline time {
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.income-estimate-note {
+  margin: 0;
+  padding: 0.8rem 1rem;
+  border-radius: 0.7rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.income-assumptions summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.income-assumptions li {
+  margin: 0.6rem 0;
+  font-size: 0.85rem;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.income-toast {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  padding: 0.6rem 1rem;
+  background: var(--surface);
+}
+.income-skeleton {
+  min-height: 8rem;
+  background: var(--surface);
+  animation: income-pulse 1.5s ease-in-out infinite alternate;
+}
+.income-preferences h2 {
+  margin-top: 0;
+}
+.income-ledger [role='tabpanel'] {
+  padding-top: 0.8rem;
+}
+@keyframes income-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (max-width: 800px) {
+  .income-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .income-tax-grid {
+    grid-template-columns: 1fr;
+  }
+  .income-records > li {
+    align-items: start;
+    flex-wrap: wrap;
+  }
+  .income-record-controls {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .income-timeline li {
+    grid-template-columns: 1fr;
+    gap: 0.35rem;
+  }
+  .income-ledger,
+  .income-breakdown,
+  .income-preferences,
+  .income-timeline {
+    padding: 1rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .income-skeleton {
+    animation: none;
+  }
+  .income-page * {
+    scroll-behavior: auto;
+  }
+}

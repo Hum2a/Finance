@@ -2,14 +2,21 @@ import { arrayMove } from '@dnd-kit/sortable';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   formatPence,
+  awaitingRollover,
+  countsAsSavings,
+  latestCpi,
+  latestReferenceRate,
   londonDate,
+  providersOverLimit,
   parsePercentToBps,
   parsePoundsToPence,
   type AccountOverviewRow,
   type OverviewResponse,
 } from '@finance/shared';
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { LayoutGrid, Table2, Plus, Search, RefreshCw, X, Wallet } from 'lucide-react';
+import { CalendarCheck, LayoutGrid, Table2, Plus, Search, RefreshCw, X, Wallet, Zap } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { RolloverDialog } from '../rollover/RolloverDialog';
 import { motion } from 'motion/react';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
@@ -20,13 +27,15 @@ import { SheetProvider, type SheetContextValue } from './context';
 import { Drawer } from './Drawer';
 import type { EditField } from './editing';
 import { Grid } from './Grid';
+import { REFERENCE_RATES_KEY, loadReferenceRates } from '../rates/api';
+import { exposureFor } from '../dashboard/DepositProtection';
 import {
-  SHEET_COLUMNS,
   filterAccounts,
   groupSheetRows,
   moveCell,
   rowBalance,
   rowChange,
+  sheetColumns,
   summariseBalances,
   visibleAccountIds,
   type GroupMode,
@@ -36,7 +45,9 @@ import {
 
 export function Sheet() {
   const queryClient = useQueryClient();
-  const overview = useQuery({ queryKey: ['overview'], queryFn: loadOverview });
+  const overview = useQuery({ queryKey: OVERVIEW_KEY, queryFn: () => loadOverview(true) });
+  const [showMatured, setShowMatured] = useState(false);
+  const [rolling, setRolling] = useState<AccountOverviewRow | null>(null);
   const [groupMode, setGroupMode] = useState<GroupMode>(storedGroup);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [drafts, setDrafts] = useState<Record<string, number>>({});
@@ -51,6 +62,10 @@ export function Sheet() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<AccountFilter>('all');
   const [cardView, setCardView] = useState(false);
+  const [showSpread, setShowSpread] = useState(() => storedFlag('finance.spread'));
+  const [showReal, setShowReal] = useState(() => storedFlag('finance.real'));
+  const columns = useMemo(() => sheetColumns({ spread: showSpread, real: showReal }), [showSpread, showReal]);
+  const referenceRates = useQuery({ queryKey: REFERENCE_RATES_KEY, queryFn: loadReferenceRates });
 
   const providers = useQuery({
     queryKey: ['providers'],
@@ -58,9 +73,16 @@ export function Sheet() {
     enabled: accountEditor != null,
   });
 
-  const rows = overview.data?.accounts ?? [];
+  const allRows = useMemo(() => overview.data?.accounts ?? [], [overview.data]);
+  const activeRows = useMemo(() => allRows.filter((row) => row.account.status === 'active'), [allRows]);
+  const rows = showMatured ? allRows : activeRows;
+  const awaiting = activeRows.filter((row) => awaitingRollover(row.account, asOfDate(overview.data)));
   const asOf = overview.data?.asOf ?? londonDate();
   const recordedOn = pickedDate ?? asOf;
+  const baseRateBps = referenceRates.data
+    ? (latestReferenceRate(referenceRates.data, 'boe_base', asOf)?.rateBps ?? null)
+    : null;
+  const cpiBps = referenceRates.data ? (latestCpi(referenceRates.data, asOf)?.rateBps ?? null) : null;
   const filteredRows = useMemo(
     () => filterAccounts(rows, search, filter, asOf),
     [rows, search, filter, asOf],
@@ -71,7 +93,8 @@ export function Sheet() {
   const totals = useMemo(
     () =>
       summariseBalances(
-        rows.map((row) => ({
+        // Net savings: pensions and liabilities are shown but never added in.
+        rows.filter((row) => countsAsSavings(row.account)).map((row) => ({
           balancePence: rowBalance(row.latestBalancePence, drafts[row.account.id]),
           isIsa: row.account.isIsa,
           isRegularSaver: row.account.type === 'regular_saver',
@@ -211,7 +234,7 @@ export function Sheet() {
       row,
       col,
       rowCount: visibleIds.length,
-      colCount: SHEET_COLUMNS.length,
+      colCount: columns.length,
       key,
       shift,
     });
@@ -225,7 +248,7 @@ export function Sheet() {
   }
 
   function onCellKeyDown(event: KeyboardEvent, accountId: string, col: number) {
-    const column = SHEET_COLUMNS[col];
+    const column = columns[col];
     if (!column) return;
     const field = fieldFor(column);
     const isEditing = editing?.accountId === accountId && field != null && editing.field === field;
@@ -275,7 +298,7 @@ export function Sheet() {
     if (from < 0 || to < 0 || from === to) return;
     const next = arrayMove(ids, from, to);
     const order = new Map(next.map((id, index) => [id, index]));
-    queryClient.setQueryData<OverviewResponse>(['overview'], (current) => {
+    queryClient.setQueryData<OverviewResponse>(OVERVIEW_KEY, (current) => {
       if (!current) return current;
       return {
         ...current,
@@ -296,6 +319,17 @@ export function Sheet() {
     });
   }
 
+  function toggleColumn(key: 'finance.spread' | 'finance.real', set: typeof setShowSpread) {
+    set((current) => {
+      try {
+        localStorage.setItem(key, current ? 'off' : 'on');
+      } catch {
+        // The sheet still works if storage is blocked.
+      }
+      return !current;
+    });
+  }
+
   function chooseGroup(mode: GroupMode) {
     setGroupMode(mode);
     try {
@@ -305,8 +339,14 @@ export function Sheet() {
     }
   }
 
+  const overLimitProviderIds = useMemo(() => providersOverLimit(exposureFor(activeRows, asOf)), [activeRows, asOf]);
+
   const value: SheetContextValue = {
     asOf,
+    columns,
+    baseRateBps,
+    cpiBps,
+    overLimitProviderIds,
     groups,
     collapsed,
     toggleGroup: (key) => setCollapsed((current) => ({ ...current, [key]: !current[key] })),
@@ -349,12 +389,35 @@ export function Sheet() {
             A clear view of every account. A little closer to your goals.
           </p>
         </div>
-        <AnimatedButton data-testid="add-account" onClick={() => setAccountEditor({ mode: 'create' })}>
-          <Plus size={16} />
-          Add account
-        </AnimatedButton>
+        <div className="toolbar-actions">
+          <Button variant="outline" asChild>
+            <Link to="/quick-update" data-testid="quick-update-link">
+              <Zap size={16} /> Quick update
+            </Link>
+          </Button>
+          <AnimatedButton data-testid="add-account" onClick={() => setAccountEditor({ mode: 'create' })}>
+            <Plus size={16} />
+            Add account
+          </AnimatedButton>
+        </div>
       </header>
-      <SavingsSummary rows={rows} drafts={drafts} />
+      <SavingsSummary rows={activeRows} drafts={drafts} />
+      {awaiting.length > 0 ? (
+        <section className="rollover-banner" data-testid="rollover-banner" aria-label="Matured accounts">
+          <CalendarCheck size={18} aria-hidden="true" />
+          <div>
+            <strong>{awaiting.length === 1 ? 'An account has matured' : `${awaiting.length} accounts have matured`}</strong>
+            <span className="hint">Record the final balance and move the money so your totals stay right.</span>
+          </div>
+          <div className="rollover-actions">
+            {awaiting.map((row) => (
+              <Button key={row.account.id} variant="outline" size="sm" data-testid={`rollover-${row.account.id}`} onClick={() => setRolling(row)}>
+                {row.provider.name} {row.account.name}: what next?
+              </Button>
+            ))}
+          </div>
+        </section>
+      ) : null}
       <div className="account-tools">
         <label className="search-field">
           <Search size={17} />
@@ -416,7 +479,48 @@ export function Sheet() {
           >
             Type
           </button>
+          <button
+            type="button"
+            data-testid="group-toggle-category"
+            aria-pressed={groupMode === 'category'}
+            onClick={() => chooseGroup('category')}
+          >
+            Category
+          </button>
         </div>
+        <button
+          type="button"
+          className="column-toggle"
+          data-testid="matured-toggle"
+          aria-pressed={showMatured}
+          onClick={() => setShowMatured((current) => !current)}
+        >
+          Show matured
+        </button>
+        {!narrow && !cardView && (
+          <button
+            type="button"
+            className="column-toggle"
+            data-testid="spread-toggle"
+            aria-pressed={showSpread}
+            title={baseRateBps == null ? 'Set the base rate in Settings to see spreads' : undefined}
+            onClick={() => toggleColumn('finance.spread', setShowSpread)}
+          >
+            Spread vs base
+          </button>
+        )}
+        {!narrow && !cardView && (
+          <button
+            type="button"
+            className="column-toggle"
+            data-testid="real-toggle"
+            aria-pressed={showReal}
+            title={cpiBps == null ? 'Set CPI in Settings to see real rates' : undefined}
+            onClick={() => toggleColumn('finance.real', setShowReal)}
+          >
+            Real rate
+          </button>
+        )}
         {!narrow && (
           <div className="segmented" role="group" aria-label="Account view">
             <Button
@@ -533,6 +637,9 @@ export function Sheet() {
             : `Save ${changeCount} changes`}
         </button>
       </div>
+      {rolling ? (
+        <RolloverDialog row={rolling} rows={activeRows} asOf={asOf} onClose={() => setRolling(null)} onDone={setStatus} />
+      ) : null}
       {accountEditor ? (
         <Drawer
           key={accountEditor.mode === 'edit' ? accountEditor.row.account.id : 'create'}
@@ -542,6 +649,9 @@ export function Sheet() {
           providersError={providers.isError}
           onRetryProviders={() => { void providers.refetch(); }}
           asOf={asOf}
+          lineage={lineage(accountEditor.mode === 'edit' ? accountEditor.row : null, allRows)}
+          baseRateBps={baseRateBps}
+          cpiBps={cpiBps}
           sortOrder={nextSort}
           onClose={() => setAccountEditor(null)}
           onCreated={async () => {
@@ -561,9 +671,36 @@ export function Sheet() {
   );
 }
 
+const OVERVIEW_KEY = ['overview', 'with-matured'] as const;
+
+function asOfDate(data: OverviewResponse | undefined): string {
+  return data?.asOf ?? londonDate();
+}
+
+/** "Rolled into X" and "Continues from Y" links for the drawer. */
+function lineage(row: AccountOverviewRow | null, all: readonly AccountOverviewRow[]) {
+  if (!row) return null;
+  const name = (other: AccountOverviewRow) => `${other.provider.name} ${other.account.name}`;
+  const into = row.account.rolledIntoAccountId ? all.find((other) => other.account.id === row.account.rolledIntoAccountId) : undefined;
+  const from = all.find((other) => other.account.rolledIntoAccountId === row.account.id);
+  return {
+    rolledInto: into ? { id: into.account.id, name: name(into), on: row.account.maturesOn } : null,
+    continuesFrom: from ? { id: from.account.id, name: name(from), on: from.account.maturesOn } : null,
+  };
+}
+
+function storedFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === 'on';
+  } catch {
+    return false;
+  }
+}
+
 function storedGroup(): GroupMode {
   try {
-    return localStorage.getItem('finance.group') === 'type' ? 'type' : 'provider';
+    const saved = localStorage.getItem('finance.group');
+    return saved === 'type' || saved === 'category' ? saved : 'provider';
   } catch {
     return 'provider';
   }

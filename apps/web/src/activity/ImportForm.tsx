@@ -118,7 +118,8 @@ export function ImportForm({
         </label>
         <p className="hint">
           Dates use YYYY-MM-DD. Amounts are pounds. Types: deposit, withdrawal, interest, fee,
-          adjustment. Add optional isa_treatment: none, subscription, flexible_withdrawal,
+          adjustment, government_bonus (Lifetime ISA only). Bonuses can specify bonus_for_tax_year.
+          Add optional isa_treatment: none, subscription, flexible_withdrawal,
           flexible_replacement. Linked transfers use the transfer form.
         </p>
         <Button type="button" variant="outline" onClick={review} disabled={pending}>

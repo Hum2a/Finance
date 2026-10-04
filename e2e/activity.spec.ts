@@ -32,6 +32,7 @@ function fixture(): ActivityResponse {
       accountSchema.parse({
         ...base,
         id: 'isa',
+        providerId: 'trading-212',
         name: 'Cash ISA',
         type: 'cash_isa',
         isIsa: true,
@@ -42,6 +43,14 @@ function fixture(): ActivityResponse {
       }),
     ],
     providers: [
+      {
+        id: 'trading-212',
+        userId: 'owner',
+        name: 'Trading 212',
+        colour: '#008CCB',
+        notes: null,
+        archivedAt: null,
+      },
       {
         id: 'chase',
         userId: 'owner',
@@ -75,8 +84,17 @@ function fixture(): ActivityResponse {
     rates: [],
   });
 }
-async function mock(page: Page) {
+async function mock(page: Page, options: { payday?: boolean; failFirst?: boolean } = {}) {
   const data = fixture();
+  if (options.payday)
+    data.accounts.push({
+      ...data.accounts[0]!,
+      id: 'second-saver',
+      name: 'Second saver',
+      monthlyLimitPence: 10001,
+      depositDay: 15,
+    });
+  let first = !!options.failFirst;
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -84,7 +102,13 @@ async function mock(page: Page) {
     const method = request.method();
     if (path === '/api/me')
       return route.fulfill({ json: { user: { id: 'owner', email: 'owner@example.com' } } });
-    if (path === '/api/activity') return route.fulfill({ json: data });
+    if (path === '/api/activity') {
+      if (first) {
+        first = false;
+        return route.fulfill({ status: 500, json: { error: 'Unavailable' } });
+      }
+      return route.fulfill({ json: data });
+    }
     if (path === '/api/contributions/bulk') {
       const input = request.postDataJSON();
       for (const item of input.entries)
@@ -105,7 +129,14 @@ async function mock(page: Page) {
       return route.fulfill({ json: data.entries[index] });
     }
     if (path === '/api/transfers' || path.startsWith('/api/transfers/')) {
+      if (method === 'DELETE') {
+        const id = path.split('/').at(-1)!;
+        data.entries = data.entries.filter((entry) => entry.transferId !== id);
+        return route.fulfill({ status: 204 });
+      }
       const input = request.postDataJSON();
+      if (method === 'PATCH')
+        data.entries = data.entries.filter((entry) => entry.transferId !== input.id);
       data.entries.push(
         contributionSchema.parse({
           id: `${input.id}:0`,
@@ -157,6 +188,11 @@ async function mock(page: Page) {
       data.snapshots = [...data.snapshots.filter((snapshot) => snapshot.id !== record.id), record];
       return route.fulfill({ json: record });
     }
+    if (path.startsWith('/api/checkpoints/') && method === 'DELETE') {
+      const id = path.split('/').at(-1)!;
+      data.snapshots = data.snapshots.filter((row) => row.id !== id);
+      return route.fulfill({ status: 204 });
+    }
     if (path === '/api/rates' && method === 'POST') {
       const input = request.postDataJSON();
       const record = { ...input, id: crypto.randomUUID(), userId: 'owner' };
@@ -166,7 +202,7 @@ async function mock(page: Page) {
     return route.fulfill({ status: 404, json: { error: 'Not mocked' } });
   });
   await page.goto('/activity?account=saver');
-  await expect(page.getByTestId('activity-page')).toBeVisible();
+  if (!options.failFirst) await expect(page.getByTestId('activity-page')).toBeVisible();
   return data;
 }
 async function payment(page: Page, amount: string, date: string, note: string) {
@@ -215,7 +251,7 @@ test('planned payments stay out of balances until confirmed received', async ({ 
   await expect(form.getByLabel('Planned payment')).toBeChecked();
   await form.getByRole('button', { name: 'Record payment', exact: true }).click();
   await expect(balance(page)).toHaveText('£1,000.00');
-  await page.getByRole('button', { name: 'Mark received', exact: true }).click();
+  await page.getByRole('button', { name: /^Mark as paid/ }).click();
   await expect(page.getByTestId('entry-form').getByLabel('Planned payment')).not.toBeChecked();
   await expect(page.getByTestId('entry-form').getByLabel('Payment date')).toHaveValue('2026-10-01');
   await page.getByTestId('entry-form').getByRole('button', { name: 'Save payment' }).click();
@@ -237,12 +273,37 @@ test('linked transfers preserve total funding and identify ordinary ISA subscrip
   expect(data.entries).toHaveLength(2);
   expect(data.entries[1]?.isaTreatment).toBe('subscription');
   await page.getByLabel('Account', { exact: true }).selectOption('');
+  const transferId = data.entries[0]!.transferId!;
+  await expect(page.getByTestId('payment-list').locator('article')).toHaveCount(1);
+  await expect(page.getByTestId(`transfer-${transferId}`)).toContainText(
+    'Chase Saver → Trading 212 Cash ISA'
+  );
   await expect(
     page.getByText('Calculated savings', { exact: true }).locator('..').locator('strong')
   ).toHaveText('£1,000.00');
   await expect(
     page.getByText('Net new funding', { exact: true }).locator('..').locator('strong')
   ).toHaveText('£0.00');
+  await page.getByRole('button', { name: `Edit transfer ${transferId}`, exact: true }).click();
+  await form.getByLabel('Transfer amount (£)').fill('50');
+  await form.getByRole('button', { name: 'Save transfer' }).click();
+  await expect(page.getByTestId(`transfer-${transferId}`)).toContainText('£50.00');
+  await page.getByRole('button', { name: `Remove transfer ${transferId}`, exact: true }).click();
+  await page.getByRole('button', { name: 'Remove record' }).click();
+  await expect(page.getByTestId(`transfer-${transferId}`)).toHaveCount(0);
+  await page.getByLabel('Account', { exact: true }).selectOption('saver');
+  await page.getByRole('button', { name: 'Record statement balance', exact: true }).click();
+  const checkpoint = page.getByTestId('checkpoint-form');
+  await checkpoint.getByLabel('Closing balance (£)').fill('1500');
+  await checkpoint.getByRole('button', { name: 'Save statement balance' }).click();
+  await expect(balance(page)).toHaveText('£1,500.00');
+  const checkpointId = data.snapshots.at(-1)!.id;
+  await expect(page.getByTestId(`checkpoint-${checkpointId}`)).toContainText('£1,500.00');
+  await page
+    .getByRole('button', { name: `Remove checkpoint ${checkpointId}`, exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Remove record' }).click();
+  await expect(balance(page)).toHaveText('£1,000.00');
 });
 
 test('monthly shortcuts prefill the right account, remaining amount and date, with future months planned', async ({
@@ -300,8 +361,8 @@ test('CSV import previews errors and duplicates before saving, and exports filte
   await expect(form).toHaveCount(0);
   expect(data.entries).toHaveLength(2);
   await expect(balance(page)).toHaveText('£1,010.52');
-  await page.getByLabel('Search payments').fill('paid');
-  await expect(page.getByText('1 matching payments')).toBeVisible();
+  await page.getByLabel('Search activity notes').fill('paid');
+  await expect(page.getByText('1 matching movements')).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export filtered' }).click();
   expect((await download).suggestedFilename()).toContain('finance-payments');
@@ -325,7 +386,7 @@ test('statement checkpoints, rates, monthly funding, themes and keyboard navigat
   await expect(page.getByText('5.25% AER', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Monthly funding' }).click();
   await expect(page.getByText('Due today', { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Payments', exact: true }).focus();
+  await page.getByRole('tab', { name: 'Activity', exact: true }).focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Monthly funding' })).toBeFocused();
   await page.getByTestId('theme-toggle').click();
@@ -333,4 +394,58 @@ test('statement checkpoints, rates, monthly funding, themes and keyboard navigat
     true
   );
   await page.screenshot({ path: testInfo.outputPath('account-history.png'), fullPage: true });
+});
+
+test('payday deposits retain individual dates and plans, and totals follow note and tax-year filters', async ({
+  page,
+}, testInfo) => {
+  const data = await mock(page, { payday: true });
+  await expect(page.getByTestId('nav-activity')).toHaveText('Activity');
+  await expect(page.getByTestId('nav-audit')).toHaveText('Audit & backups');
+  await page.getByRole('button', { name: 'Payday deposits', exact: true }).click();
+  const form = page.getByTestId('payday-form');
+  await expect(form.getByLabel('Amount for Saver (£)', { exact: true })).toHaveValue('£250.00');
+  await expect(form.getByLabel('Date for Second saver', { exact: true })).toHaveValue('2026-10-15');
+  await expect(form.getByLabel('Plan Second saver', { exact: true })).toBeChecked();
+  await form.getByLabel('Amount for Saver (£)', { exact: true }).fill('1,250.5');
+  await form.getByRole('button', { name: 'Save 2 deposits', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect(data.entries).toHaveLength(2);
+  expect(data.entries[0]).toMatchObject({
+    amountPence: 125050,
+    taxYear: '2026/27',
+    isPlanned: false,
+  });
+  expect(data.entries[1]).toMatchObject({ amountPence: 10001, isPlanned: true });
+  await expect(balance(page)).toHaveText('£2,250.50');
+  await expect(page.getByTestId('activity-totals')).toContainText('£1,250.50');
+  await page.getByLabel('Search activity notes').fill('not present');
+  await expect(page.getByTestId('activity-totals')).not.toContainText('£1,250.50');
+  await page.getByLabel('Search activity notes').fill('Payday');
+  await page.getByLabel('Filter tax year').selectOption('2026/27');
+  await expect(page.getByTestId('payment-list').locator('article')).toHaveCount(1);
+  await page.getByLabel('Account', { exact: true }).selectOption('');
+  await expect(page.getByTestId('activity-upcoming')).toContainText('Second saver');
+  await page.getByRole('button', { name: 'Dismiss save notification' }).click();
+  await page.getByRole('tab', { name: 'Activity', exact: true }).focus();
+  await page.getByRole('heading', { level: 1 }).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath('activity-light.png'), fullPage: true });
+  await page.getByTestId('theme-toggle').click();
+  await page.getByRole('tab', { name: 'Activity', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Monthly funding' })).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('tab', { name: 'Activity', exact: true })).toBeFocused();
+  await page.screenshot({ path: testInfo.outputPath('activity-dark.png'), fullPage: true });
+});
+
+test('activity API errors have a working retry and an empty ledger has a first action', async ({
+  page,
+}) => {
+  await mock(page, { failFirst: true });
+  await expect(page.getByRole('alert')).toContainText('Could not load');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByTestId('activity-page')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Record your first payment' })).toBeVisible();
 });

@@ -1,0 +1,21 @@
+# Email reminders
+
+The Worker runs `0 6,7 * * *` in UTC. `londonNotificationSchedule` uses the scheduled timestamp and acts only at 07:00 Europe/London; Sunday also sends the digest. No signed-in user means no email. Notification preferences default to enabled and are stored as extensible JSON in `user_settings`.
+
+Daily email combines new reminders in urgency order. Deposit keys are per account/month; maturity and bonus keys include their milestone. Stale balances use week keys and a rolling seven-day cooldown. ISA reminders run daily between 1 March and 5 April while allowance remains. Add future checks through `REMINDER_CHECKS` and a shared setting.
+
+Only successful email deliveries enter `notification_log`. A per-user expiring lease serializes sends, and Resend idempotency keys protect immediate retries. Errors are logged without addresses, bodies or secrets. The audit contains only keys and daily/weekly kind. CSV includes delivery history; JSON savings backups and restores exclude it. Test digests have separate keys and do not consume Sunday's delivery.
+
+The digest uses authoritative statement balances plus posted activity, reports incomplete balance/change figures explicitly, and excludes planned entries from paid deposits and logged interest.
+
+## Going live
+
+Apply the ordered database migrations before deploying the Worker, including `0004_notifications.sql`. Confirm the Cloudflare account has capacity for the cron trigger; leave other applications' schedules intact. Then deploy the Worker with the existing secrets and test delivery through Settings.
+
+For a local bundle check on Windows, invoke the installed CLI directly:
+
+```powershell
+node node_modules/wrangler/bin/wrangler.js deploy --dry-run=true --config apps/api/wrangler.toml
+```
+
+Successful validation ends with `--dry-run: exiting now`. Deployment is a separate action. Avoid passing this validation command through `npm exec`, which can consume the dry-run option on Windows.

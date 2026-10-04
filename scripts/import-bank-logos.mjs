@@ -53,8 +53,9 @@ async function download(bank) {
   console.log(`${bank.name}: no usable public icon`);
 }
 
-for (let index = 0; index < BANKS.length; index += 6) {
-  await Promise.all(BANKS.slice(index, index + 6).map(download));
+const selectedBanks = process.argv.slice(2).length ? BANKS.filter((bank) => process.argv.slice(2).includes(bank.id)) : BANKS;
+for (let index = 0; index < selectedBanks.length; index += 6) {
+  await Promise.all(selectedBanks.slice(index, index + 6).map(download));
 }
 await writeFile(new URL('sources.json', directory), JSON.stringify(sources.sort((a, b) => a.bank.localeCompare(b.bank)), null, 2) + '\n');
 await writeFile(new URL('../apps/web/src/providers/bank-logos.json', import.meta.url), JSON.stringify(logos, null, 2) + '\n');

@@ -1,0 +1,7 @@
+Transaction ID,Date,Time,Type,Name,Emoji,Category,Amount,Currency,Local amount,Local currency,Notes and #tags,Address,Receipt,Description,Category split
+tx_0001,01/09/2026,08:12:44,Card payment,Pret A Manger,☕,Eating out,-4.25,GBP,-4.25,GBP,,"1 High St, London",,PRET A MANGER LONDON,
+tx_0002,01/09/2026,09:30:00,Faster payment,Acme Ltd,,Income,"2,500.00",GBP,"2,500.00",GBP,September salary,,,ACME LTD SALARY,
+tx_0003,02/09/2026,18:01:10,Card payment,Tesco,🛒,Groceries,-56.10,GBP,-56.10,GBP,,,,TESCO STORES 1234,
+tx_0004,03/09/2026,07:45:00,Pot transfer,Chase Saver,,Savings,-500.00,GBP,-500.00,GBP,,,,TO CHASE SAVER,
+tx_0005,04/09/2026,13:20:00,Card payment,Uber,🚕,Transport,-12.80,USD,-16.95,USD,,,,UBER TRIP,
+tx_0006,05/09/2026,10:00:00,Card payment,Tesco,🛒,Groceries,-23.40,GBP,-23.40,GBP,,,,TESCO STORES 1234,

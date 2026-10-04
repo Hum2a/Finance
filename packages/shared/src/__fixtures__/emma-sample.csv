@@ -1,0 +1,5 @@
+Date,Amount,Currency,Category,Merchant,Description,Account,Notes
+2026-09-01,-4.25,GBP,Eating Out,Pret A Manger,Card payment,Monzo,
+2026-09-01,2500.00,GBP,Income,Acme Ltd,Salary,Monzo,
+2026-09-02,-56.10,GBP,Groceries,Tesco,Card payment,Monzo,
+2026-09-02,-56.10,GBP,Groceries,Tesco,Card payment,Monzo,

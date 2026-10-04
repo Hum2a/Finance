@@ -2,11 +2,13 @@ import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { betterAuth } from 'better-auth';
 import { emailOTP, magicLink } from 'better-auth/plugins';
+import { passkey } from '@better-auth/passkey';
 import { authSchema } from '@finance/db';
 import { LOGIN_MESSAGE, RATE_LIMIT_MESSAGE } from '@finance/shared';
 import { isAllowedEmail } from './allowlist';
 import { clientIp, consumeOtpRequest, type RateLimitStore } from './rate-limit';
 import { currentLoginDraft, noteLoginLink, noteLoginOtp } from './draft';
+import { consumePasskeyAttempt, relyingParty } from './passkey';
 
 const NINETY_DAYS_SECONDS = 60 * 60 * 24 * 90;
 const TEN_MINUTES_SECONDS = 10 * 60;
@@ -39,12 +41,13 @@ export type FinanceAuth = {
 
 export function createAuth(options: CreateAuthOptions): FinanceAuth {
   const secure = options.secureCookies;
+  const party = relyingParty(options.baseURL);
 
   return betterAuth({
     secret: options.secret,
     baseURL: options.baseURL,
     basePath: '/api/auth',
-    trustedOrigins: [options.baseURL],
+    trustedOrigins: [...new Set([options.baseURL, ...party.origins])],
     database: drizzleAdapter(options.db as never, {
       provider: 'pg',
       schema: authSchema,
@@ -104,6 +107,12 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
             throw new APIError('BAD_REQUEST', { message: LOGIN_MESSAGE });
           }
 
+          // Passkey sign-in shares the OTP limiter, keyed by IP.
+          if (path.includes('/passkey/verify-authentication')) {
+            const limit = await consumePasskeyAttempt(options.rateLimit, clientIp(headers));
+            if (limit === 'limited') throw new APIError('TOO_MANY_REQUESTS', { message: RATE_LIMIT_MESSAGE });
+          }
+
           if (
             path.includes('/sign-in/email-otp') &&
             email &&
@@ -114,6 +123,9 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
         }),
     },
     plugins: [
+      // Registration needs a fresh session, so only the signed-in allowed user can add one;
+      // a passkey never creates a user (user creation still runs the allowlist hook).
+      passkey({ rpID: party.rpID, rpName: party.rpName, origin: party.origins }),
       emailOTP({
         otpLength: 6,
         expiresIn: TEN_MINUTES_SECONDS,

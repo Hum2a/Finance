@@ -11,6 +11,12 @@ export const ACCOUNT_TYPES = [
   'lifetime_isa',
   'current_account',
   'other',
+  'pension_workplace',
+  'pension_sipp',
+  'loan',
+  'student_loan',
+  'mortgage',
+  'other_liability',
 ] as const;
 
 export const ISA_TYPES = ['cash', 'stocks_shares', 'lifetime', 'innovative_finance'] as const;
@@ -23,6 +29,11 @@ export const accountTypeSchema = z.enum(ACCOUNT_TYPES);
 export const isaTypeSchema = z.enum(ISA_TYPES);
 export const accountStatusSchema = z.enum(ACCOUNT_STATUSES);
 export const accountSourceSchema = z.enum(ACCOUNT_SOURCES);
+export const interestPaymentSchema = z.enum(['monthly', 'annually', 'at_maturity']);
+export type InterestPayment = z.infer<typeof interestPaymentSchema>;
+export function accountInterestPaymentDefault(type: AccountType): InterestPayment {
+  return type === 'fixed_term' || type === 'regular_saver' ? 'at_maturity' : 'monthly';
+}
 
 export const calendarDateSchema = z
   .string()
@@ -58,6 +69,8 @@ export const providerSchema = z.object({
   name: z.string().min(1),
   colour: z.string().min(1),
   notes: z.string().nullable(),
+  /** FSCS banking licence group; providers with the same value share one limit. */
+  licenceGroup: z.string().trim().min(1).max(80).nullable().default(null),
   archivedAt: z.string().datetime().nullable(),
 });
 
@@ -80,6 +93,7 @@ const accountFields = z.object({
   isaType: isaTypeSchema.nullable(),
   isFlexibleIsa: z.boolean(),
   openedOn: calendarDateSchema,
+  interestPayment: interestPaymentSchema.optional(),
   maturesOn: calendarDateSchema.nullable(),
   noticeDays: z.number().int().positive().nullable(),
   monthlyLimitPence: penceSchema.nonnegative().nullable(),
@@ -87,13 +101,20 @@ const accountFields = z.object({
   status: accountStatusSchema,
   source: accountSourceSchema,
   externalId: z.string().min(1).nullable(),
+  rolledIntoAccountId: z.string().min(1).nullable().default(null),
+  staleAfterDays: z.number().int().min(1).max(3660).default(30),
+  aprBps: z.number().int().min(0).max(100_000).nullable().default(null),
+  monthlyPaymentPence: penceSchema.nonnegative().nullable().default(null),
+  endsOn: calendarDateSchema.nullable().default(null),
   sortOrder: z.number().int().nonnegative(),
   notes: z.string().nullable(),
   createdAt: z.string().datetime(),
   archivedAt: z.string().datetime().nullable(),
 });
 
-export const accountSchema = accountFields.superRefine(refineIsa);
+export const accountSchema = accountFields.superRefine(refineIsa).transform((row) => ({
+  ...row, interestPayment: row.interestPayment ?? accountInterestPaymentDefault(row.type),
+}));
 
 export const accountCreateSchema = accountFields
   .omit({ id: true, userId: true, createdAt: true })
@@ -106,11 +127,14 @@ export const accountCreateSchema = accountFields
     status: accountStatusSchema.default('active'),
     source: accountSourceSchema.default('manual'),
     externalId: z.string().min(1).nullable().default(null),
+    rolledIntoAccountId: z.string().min(1).nullable().default(null),
     sortOrder: z.number().int().nonnegative().default(0),
     notes: z.string().nullable().default(null),
     archivedAt: z.string().datetime().nullable().default(null),
   })
-  .superRefine(refineIsa);
+  .superRefine(refineIsa).transform((row) => ({
+    ...row, interestPayment: row.interestPayment ?? accountInterestPaymentDefault(row.type),
+  }));
 
 export const accountUpdateSchema = accountFields
   .omit({ id: true, userId: true, createdAt: true })
@@ -167,7 +191,8 @@ const contributionFields = z.object({
   taxYear: taxYearSchema,
   isIsaSubscription: z.boolean(),
   note: z.string().nullable(),
-  kind: z.enum(['deposit', 'withdrawal', 'interest', 'fee', 'transfer_in', 'transfer_out', 'adjustment']).optional(),
+  kind: z.enum(['deposit', 'withdrawal', 'interest', 'government_bonus', 'fee', 'transfer_in', 'transfer_out', 'adjustment', 'card_payment']).optional(),
+  bonusForTaxYear: taxYearSchema.nullable().optional(),
   affectsBalance: z.boolean().default(false),
   isPlanned: z.boolean().default(false),
   transferId: z.string().nullable().default(null),
@@ -189,7 +214,7 @@ export const contributionUpdateSchema = contributionFields
   .partial()
   .refine(hasUpdate, { message: 'No fields to update' });
 
-function normaliseContribution(value: { amountPence: number; kind?: 'deposit' | 'withdrawal' | 'interest' | 'fee' | 'transfer_in' | 'transfer_out' | 'adjustment' | undefined; isIsaSubscription: boolean; isaTreatment?: 'none' | 'subscription' | 'flexible_withdrawal' | 'flexible_replacement' | undefined }) {
+function normaliseContribution(value: { amountPence: number; kind?: 'deposit' | 'withdrawal' | 'interest' | 'government_bonus' | 'fee' | 'transfer_in' | 'transfer_out' | 'adjustment' | 'card_payment' | undefined; isIsaSubscription: boolean; isaTreatment?: 'none' | 'subscription' | 'flexible_withdrawal' | 'flexible_replacement' | undefined }) {
   return { kind: value.kind ?? (value.amountPence < 0 ? 'withdrawal' as const : 'deposit' as const), isaTreatment: value.isaTreatment ?? (value.isIsaSubscription ? (value.amountPence < 0 ? 'flexible_withdrawal' as const : 'subscription' as const) : 'none' as const) };
 }
 
@@ -273,9 +298,13 @@ function refineBonus(
 }
 
 function refineTaxYear(
-  value: { contributedOn: string; taxYear: string },
+  value: { contributedOn: string; taxYear: string; kind?: string | undefined; bonusForTaxYear?: string | null | undefined; amountPence?: number; affectsBalance?: boolean; isaTreatment?: string | undefined; isIsaSubscription?: boolean },
   ctx: z.RefinementCtx,
 ) {
+  if (value.kind === 'government_bonus' && (!value.affectsBalance || value.isaTreatment !== 'none' || value.isIsaSubscription || (value.amountPence ?? 0) <= 0))
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Government bonuses must be positive, affect the balance and not use ISA allowance.' });
+  if (value.kind !== 'government_bonus' && value.bonusForTaxYear != null)
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Only government bonuses have a contribution tax year.' });
   if (!calendarDateSchema.safeParse(value.contributedOn).success) return;
   if (value.taxYear !== ukTaxYear(value.contributedOn)) {
     ctx.addIssue({

@@ -1,9 +1,11 @@
 import { LOGIN_MESSAGE, RATE_LIMIT_MESSAGE } from '@finance/shared';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Leaf, LockKeyhole, ArrowRight } from 'lucide-react';
+import { Leaf, LockKeyhole, ArrowRight, KeyRound } from 'lucide-react';
 import { motion, MotionConfig } from 'motion/react';
 import { AnimatedButton } from './components/animate-ui/button';
+import { Button } from './components/ui/button';
+import { signInWithPasskey, supportsPasskeys } from './auth/passkeys';
 import { useReducedMotion } from './hooks/use-reduced-motion';
 
 type Step = 'email' | 'code';
@@ -16,6 +18,7 @@ export function LoginPage() {
   const [code, setCode] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [passkeysAvailable] = useState(supportsPasskeys);
 
   async function requestCode(event: FormEvent) {
     event.preventDefault();
@@ -41,6 +44,26 @@ export function LoginPage() {
       setStep('code');
     } catch {
       setMessage('Something went wrong. Try again.');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function passkeySignIn() {
+    setPending(true);
+    setMessage(null);
+    try {
+      await signInWithPasskey();
+      navigate('/', { replace: true });
+    } catch (error) {
+      // A cancelled prompt is not an error worth alarming about.
+      setMessage(
+        error instanceof Error && error.name === 'NotAllowedError'
+          ? 'Passkey sign-in was cancelled.'
+          : error instanceof Error
+            ? error.message
+            : 'Passkey sign-in did not work. Use an email code instead.',
+      );
     } finally {
       setPending(false);
     }
@@ -127,6 +150,11 @@ export function LoginPage() {
                 {pending ? 'Sending…' : 'Email me a code'}
                 <ArrowRight size={16} />
               </AnimatedButton>
+              {passkeysAvailable ? (
+                <Button type="button" variant="outline" data-testid="login-passkey" disabled={pending} onClick={() => void passkeySignIn()}>
+                  <KeyRound size={16} /> Sign in with passkey
+                </Button>
+              ) : null}
             </form>
           ) : (
             <form onSubmit={submitCode}>

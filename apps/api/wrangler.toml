@@ -42,3 +42,7 @@ id = "bd57e3fd82f74cf3a3b163bfb7b3ad30"
 # Secrets stay out of this file. `npm run secrets:sync` deploys this Worker
 # with DATABASE_URL, RESEND_API_KEY, and BETTER_AUTH_SECRET from .env
 # after `neon env pull`. Local copies live in .dev.vars.
+
+# UTC triggers: the scheduled handler gates both to 07:00 Europe/London.
+[triggers]
+crons = ["0 6,7 * * *"]

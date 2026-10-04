@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { accounts, schema, user } from '@finance/db';
+import { accounts, referenceRates, schema, transactions, user } from '@finance/db';
 import { contributionSchema, type Backup } from '@finance/shared';
 import { drizzle } from 'drizzle-orm/pglite';
 import { eq } from 'drizzle-orm';
@@ -136,5 +136,81 @@ describe('replaceUserData', () => {
     ).toBe(true);
     backup.contributions[1] = { ...received, amountPence: 999 };
     expect(() => assertBackupGraph(backup)).toThrow('linked transfer');
+  });
+
+  it('restores reference rates from version 2 and keeps them for a version 1 backup', async () => {
+    const backup: Backup = {
+      ...accountBackup('Saver'),
+      version: 2,
+      referenceRates: [
+        { id: 'base', userId: 'someone-else', kind: 'boe_base', rateBps: 375, effectiveFrom: '2026-08-07' },
+        {
+          id: 'easy',
+          userId: 'someone-else',
+          kind: 'benchmark_easy_access',
+          rateBps: 455,
+          effectiveFrom: '2026-09-20',
+        },
+      ],
+    };
+    await replaceUserData(db as never, 'user-1', backup);
+    const saved = await db.select().from(referenceRates).where(eq(referenceRates.userId, 'user-1'));
+    expect(saved.map((row) => [row.kind, row.rateBps]).sort()).toEqual([
+      ['benchmark_easy_access', 455],
+      ['boe_base', 375],
+    ]);
+
+    await replaceUserData(db as never, 'user-1', accountBackup('Saver'));
+    const kept = await db.select().from(referenceRates).where(eq(referenceRates.userId, 'user-1'));
+    expect(kept).toHaveLength(2);
+
+    const duplicate: Backup = { ...backup, referenceRates: [backup.referenceRates![0]!, { ...backup.referenceRates![0]!, id: 'again' }] };
+    expect(() => assertBackupGraph(duplicate)).toThrow('Duplicate reference rate day');
+  });
+
+  it('keeps transactions through an older backup and replaces them from a full one', async () => {
+    await replaceUserData(db as never, 'user-1', accountBackup('Saver'));
+    await db.insert(transactions).values({
+      id: 't1',
+      userId: 'user-1',
+      accountId: 'account-1',
+      postedOn: '2026-09-01',
+      amountPence: -425,
+      description: 'Pret',
+      source: 'manual',
+    });
+    await replaceUserData(db as never, 'user-1', accountBackup('Saver'));
+    expect((await db.select().from(transactions)).map((row) => row.id)).toEqual(['t1']);
+
+    const full: Backup = {
+      ...accountBackup('Saver'),
+      version: 2,
+      categories: [{ id: 'c1', userId: 'x', name: 'Groceries', colour: '#0f0', parentId: null, kind: 'spending' }],
+      categoryRules: [],
+      budgets: [{ id: 'b1', userId: 'x', categoryId: 'c1', month: '2026-09', amountPence: 20_000 }],
+      imports: [],
+      importPresets: [],
+      transactions: [
+        {
+          id: 't2',
+          userId: 'x',
+          accountId: 'account-1',
+          postedOn: '2026-09-02',
+          amountPence: -5_610,
+          description: 'Tesco',
+          merchant: 'Tesco',
+          categoryId: 'c1',
+          source: 'emma_csv',
+          externalRef: null,
+          importId: null,
+          contributionId: null,
+          notes: null,
+        },
+      ],
+    };
+    await replaceUserData(db as never, 'user-1', full);
+    const rows = await db.select().from(transactions);
+    expect(rows.map((row) => [row.id, row.userId, row.categoryId])).toEqual([['t2', 'user-1', 'c1']]);
+    expect(() => assertBackupGraph({ ...full, budgets: undefined })).toThrow('every spending section');
   });
 });

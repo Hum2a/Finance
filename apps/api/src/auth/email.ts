@@ -1,7 +1,8 @@
-const FROM = 'Finance <noreply@humza.website>';
+export const EMAIL_FROM = 'Finance <noreply@humza.website>';
 const SUBJECT = 'Your Finance sign-in code';
 
-const FONT = "'Manrope','Segoe UI',Helvetica,Arial,sans-serif";
+export const EMAIL_FONT = "'Manrope','Segoe UI',Helvetica,Arial,sans-serif";
+const FONT = EMAIL_FONT;
 const SERIF = "Georgia,'Iowan Old Style','Palatino Linotype',serif";
 
 export type LoginEmail = {
@@ -40,7 +41,7 @@ export async function sendLoginEmail(apiKey: string, message: LoginEmail): Promi
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      from: FROM,
+      from: EMAIL_FROM,
       to: [message.to],
       subject: rendered.subject,
       text: rendered.text,
@@ -230,7 +231,7 @@ function divider(): string {
   </table>`;
 }
 
-function button(href: string): string {
+export function button(href: string): string {
   return `<!--[if mso]>
   <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="${href}" style="height:52px;v-text-anchor:middle;width:240px;" arcsize="50%" fillcolor="#8fc49e" stroke="f">
     <w:anchorlock/>
@@ -253,7 +254,7 @@ function httpUrl(value: string): string | null {
   }
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')

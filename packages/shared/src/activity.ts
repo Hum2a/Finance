@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { eachCalendarDate } from './calendar';
+import { daysInCalendarMonth, eachCalendarDate } from './calendar';
 import {
   accountSchema,
   balanceSnapshotSchema,
@@ -12,18 +12,25 @@ import {
   type SavingsAccount,
 } from './savings';
 import { ukTaxYear } from './tax-year';
+import { limitsForTaxYear, summariseIsaAllowance } from './isa-allowance';
 
 export const ACTIVITY_LABELS = {
   deposit: 'Deposit',
   withdrawal: 'Withdrawal',
   interest: 'Interest',
+  government_bonus: 'Government bonus',
   fee: 'Fee',
   transfer_in: 'Transfer in',
   transfer_out: 'Transfer out',
   adjustment: 'Adjustment',
+  card_payment: 'Credit card repayment',
 } as const;
 export type ActivityKind = keyof typeof ACTIVITY_LABELS;
 export const activityEntrySchema = contributionCreateSchema.superRefine((entry, ctx) => {
+  if (entry.kind === 'government_bonus' && (!entry.affectsBalance || entry.isaTreatment !== 'none' || entry.isIsaSubscription))
+    ctx.addIssue({ code: 'custom', message: 'Government bonuses must affect the balance and must not use ISA allowance.' });
+  if (entry.kind !== 'government_bonus' && entry.bonusForTaxYear != null)
+    ctx.addIssue({ code: 'custom', message: 'Only a government bonus can refer to a contribution tax year.' });
   if (
     !Number.isSafeInteger(entry.amountPence) ||
     entry.amountPence === 0 ||
@@ -34,7 +41,7 @@ export const activityEntrySchema = contributionCreateSchema.superRefine((entry, 
       path: ['amountPence'],
       message: 'Enter a non-zero amount within the supported range.',
     });
-  const outgoing = ['withdrawal', 'fee', 'transfer_out'].includes(entry.kind);
+  const outgoing = ['withdrawal', 'fee', 'transfer_out', 'card_payment'].includes(entry.kind);
   if (
     entry.kind !== 'adjustment' &&
     ((outgoing && entry.amountPence > 0) || (!outgoing && entry.amountPence < 0))
@@ -89,6 +96,7 @@ export const transferSchema = z
   });
 export const activityResponseSchema = z.object({
   asOf: calendarDateSchema,
+  dateOfBirth: calendarDateSchema.nullable().optional(),
   accounts: z.array(accountSchema),
   providers: z.array(providerSchema),
   entries: z.array(contributionSchema),
@@ -98,6 +106,63 @@ export const activityResponseSchema = z.object({
 export type ActivityResponse = z.infer<typeof activityResponseSchema>;
 export type ActivityEntryInput = z.infer<typeof activityEntrySchema>;
 export type TransferInput = z.infer<typeof transferSchema>;
+
+export type ActivityLedgerRow = {
+  id: string;
+  date: string;
+  entry: Contribution;
+  sent: Contribution | null;
+  received: Contribution | null;
+};
+
+/** Group matching movements once per transfer, retaining both sides when only one side matches a filter. */
+export function groupActivityEntries(
+  matching: readonly Contribution[],
+  allEntries: readonly Contribution[] = matching,
+  newestFirst = true
+): { date: string; rows: ActivityLedgerRow[] }[] {
+  const pairs = new Map<string, Contribution[]>();
+  for (const entry of allEntries) {
+    if (entry.transferId)
+      pairs.set(entry.transferId, [...(pairs.get(entry.transferId) ?? []), entry]);
+  }
+  const rows = new Map<string, ActivityLedgerRow>();
+  for (const entry of matching) {
+    const id = entry.transferId ? `transfer:${entry.transferId}` : entry.id;
+    const existing = rows.get(id);
+    if (existing) {
+      if (entry.contributedOn > existing.date) existing.date = entry.contributedOn;
+      continue;
+    }
+    const pair = entry.transferId ? (pairs.get(entry.transferId) ?? []) : [];
+    rows.set(id, {
+      id,
+      date: entry.contributedOn,
+      entry,
+      sent: pair.find((side) => side.amountPence < 0) ?? null,
+      received: pair.find((side) => side.amountPence > 0) ?? null,
+    });
+  }
+  const dates = new Map<string, ActivityLedgerRow[]>();
+  for (const row of rows.values()) dates.set(row.date, [...(dates.get(row.date) ?? []), row]);
+  return [...dates]
+    .sort(([a], [b]) => (newestFirst ? -1 : 1) * a.localeCompare(b))
+    .map(([date, grouped]) => ({ date, rows: grouped.sort((a, b) => a.id.localeCompare(b.id)) }));
+}
+
+/** Regular-saver payday suggestions use this month's configured day, clamped to month end. */
+export function paydayDefaults(
+  account: Pick<SavingsAccount, 'monthlyLimitPence' | 'depositDay' | 'openedOn'>,
+  today: string
+) {
+  const end = daysInCalendarMonth(today);
+  const scheduled =
+    account.depositDay == null
+      ? today
+      : `${today.slice(0, 7)}-${String(Math.min(account.depositDay, end)).padStart(2, '0')}`;
+  const date = scheduled < account.openedOn ? account.openedOn : scheduled;
+  return { amountPence: account.monthlyLimitPence, contributedOn: date, isPlanned: date > today };
+}
 
 /** End-of-day statement checkpoints include that day's movements. Unknown opening balances stay unknown. */
 export function activityBalances(input: {
@@ -175,9 +240,11 @@ export function activityTotals(entries: readonly Contribution[], from: string, t
       .reduce((total, entry) => total + entry.amountPence, 0);
   return {
     depositsPence: sum(['deposit']),
-    withdrawalsPence: -sum(['withdrawal']),
+    withdrawalsPence: 0 - sum(['withdrawal']),
     interestPence: sum(['interest']),
-    feesPence: -sum(['fee']),
+    governmentBonusPence: sum(['government_bonus']),
+    feesPence: 0 - sum(['fee']),
+    cardRepaymentsPence: 0 - sum(['card_payment']),
     netFundingPence: sum(['deposit', 'withdrawal']),
     transfersPence: posted
       .filter((entry) => entry.transferId != null)
@@ -287,9 +354,12 @@ export function reconcileStatements(
 export function activityWarnings(
   account: SavingsAccount,
   entry: ActivityEntryInput,
-  today: string
+  today: string,
+  context?: Pick<ActivityResponse, 'accounts' | 'entries' | 'dateOfBirth'> & { excludeId?: string }
 ): string[] {
   const warnings: string[] = [];
+  if (entry.kind === 'government_bonus' && (!account.isIsa || account.isaType !== 'lifetime'))
+    warnings.push('Government bonuses can only be recorded on a Lifetime ISA.');
   if (entry.contributedOn < account.openedOn)
     warnings.push('This date is before the account was opened.');
   if (!entry.isPlanned && entry.contributedOn > today)
@@ -301,28 +371,67 @@ export function activityWarnings(
     (!account.isFlexibleIsa || account.isaType === 'lifetime')
   )
     warnings.push('Replacement treatment requires a flexible ISA, excluding Lifetime ISAs.');
+  // Advisory: real overpayments must still be recordable. Callers use the first
+  // three arguments alone for structural validation, and context for the preview.
+  if (context && account.isIsa && ['subscription', 'flexible_replacement'].includes(entry.isaTreatment)) {
+    const asOf = entry.contributedOn > today ? entry.contributedOn : today;
+    const prior = context.entries.filter((row) => row.id !== context.excludeId);
+    const limits = limitsForTaxYear(entry.taxYear, context.dateOfBirth ?? null);
+    const summarise = (entries: readonly Contribution[]) => summariseIsaAllowance(
+      activityIsaSubscriptions(context.accounts, entries, entry.taxYear, asOf), limits
+    );
+    const before = summarise(prior);
+    const candidate: Contribution = {
+      ...entry, id: 'preview:isa-subscription', userId: account.userId, isPlanned: false,
+    };
+    const after = summarise([...prior, candidate]);
+    if (after.overall.remainingPence < 0 && after.overall.usedPence > before.overall.usedPence)
+      warnings.push(`This payment would exceed the overall ISA allowance for ${entry.taxYear}.`);
+    if (after.cash && after.cash.remainingPence < 0 && after.cash.usedPence > (before.cash?.usedPence ?? 0))
+      warnings.push(`This payment would exceed the cash ISA allowance for ${entry.taxYear}.`);
+  }
   return warnings;
+}
+
+/** Formal ISA transfers are not subscriptions; the non-cash → cash restriction is separate. */
+export function isaTransferWarnings(
+  input: TransferInput,
+  accounts: readonly Pick<SavingsAccount, 'id' | 'isaType'>[],
+  dateOfBirth: string | null = null
+): string[] {
+  const source = accounts.find((account) => account.id === input.fromAccountId);
+  const destination = accounts.find((account) => account.id === input.toAccountId);
+  if (!input.isIsaTransfer || destination?.isaType !== 'cash' ||
+    !['stocks_shares', 'innovative_finance'].includes(source?.isaType ?? '')) return [];
+  // Restriction applies when the transfer leaves the non-cash ISA.
+  const limits = limitsForTaxYear(ukTaxYear(input.sentOn), dateOfBirth);
+  return limits.cashPence == null ? [] : [
+    'From 6 April 2027, formal transfers from stocks & shares or innovative finance ISAs into cash ISAs are not permitted unless you turn 65 by the end of the tax year.',
+  ];
 }
 
 export function contributionForTransfer(
   input: TransferInput,
   accountId: string,
   incoming: boolean,
-  subscription: boolean
+  subscription: boolean,
+  account?: Pick<SavingsAccount, 'isIsa' | 'isFlexibleIsa' | 'isaType'>
 ): ActivityEntryInput {
   const date = incoming ? input.receivedOn : input.sentOn;
   // An ordinary movement from a non-ISA to an ISA is a new deposit, not an ISA transfer.
+  const flexibleWithdrawal = !incoming && !input.isIsaTransfer && account?.isIsa &&
+    account.isFlexibleIsa && account.isaType !== 'lifetime';
   return {
     accountId,
     amountPence: (incoming ? 1 : -1) * input.amountPence,
     contributedOn: date,
     taxYear: ukTaxYear(date),
-    kind: incoming && subscription ? 'deposit' : incoming ? 'transfer_in' : 'transfer_out',
+    kind: flexibleWithdrawal ? 'withdrawal' : incoming && subscription ? 'deposit' : incoming ? 'transfer_in' : 'transfer_out',
     affectsBalance: true,
     isPlanned: input.isPlanned,
     transferId: input.id,
     isIsaSubscription: subscription,
-    isaTreatment: subscription ? 'subscription' : 'none',
+    isaTreatment: flexibleWithdrawal ? 'flexible_withdrawal' : subscription ? 'subscription' : 'none',
     note: input.note,
   };
 }

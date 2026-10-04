@@ -3,6 +3,9 @@ import { formatBps, formatPence, parsePercentToBps, parsePoundsToPence } from '.
 
 describe('parsePoundsToPence', () => {
   it('accepts grouped, plain, and pound-signed amounts', () => {
+    expect(parsePoundsToPence('1,250.5')).toBe(125050);
+    expect(parsePoundsToPence('£10')).toBe(1000);
+    expect(parsePoundsToPence('-3.20')).toBe(-320);
     expect(parsePoundsToPence('1,234.56')).toBe(123_456);
     expect(parsePoundsToPence('1234.56')).toBe(123_456);
     expect(parsePoundsToPence('£1234')).toBe(123_400);

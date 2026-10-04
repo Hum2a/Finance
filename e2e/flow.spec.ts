@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-
-const email = 'owner@humza.website';
+import { signIn } from './support/sign-in';
 
 test.describe('signed-in savings flow', () => {
   test('signs in with the dev OTP, adds an account, and saves a balance', async ({
@@ -9,21 +8,8 @@ test.describe('signed-in savings flow', () => {
     test.skip(testInfo.project.name !== 'desktop', 'desktop flow');
     test.skip(process.env.PLAYWRIGHT_NO_SERVER === '1', 'needs the e2e API');
     const accountName = `Flow ${Date.now()}`;
-    await page.goto('/login');
-    await page.getByTestId('login-email').fill(email);
-    await page.getByTestId('login-submit').click();
-    await expect(page.getByTestId('login-code')).toBeVisible();
-
-    const otpResponse = await page.request.get(
-      `/api/auth/test/otp?email=${encodeURIComponent(email)}`
-    );
-    expect(otpResponse.ok()).toBe(true);
-    const { otp } = (await otpResponse.json()) as { otp: string };
-    expect(otp).toMatch(/^\d{6}$/);
-
-    await page.getByTestId('login-code').fill(otp);
-    await page.getByTestId('login-code-submit').click();
-    await expect(page.getByTestId('sheet')).toBeVisible();
+    // Retries if a parallel spec's code replaces ours; the OTP route itself is checked in health and unit tests.
+    await signIn(page);
 
     await page.getByTestId('add-account').click();
     const drawer = page.getByTestId('account-drawer');

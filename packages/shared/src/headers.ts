@@ -24,11 +24,18 @@ export const SECURITY_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 } as const;
 
+/** The service worker must be revalidated on every load so a deploy is noticed. */
+export const SERVICE_WORKER_HEADERS = {
+  'Cache-Control': 'no-cache',
+} as const;
+
 export function cloudflareHeadersFile(): string {
   const lines = ['/*'];
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
     lines.push(`  ${name}: ${value}`);
   }
+  lines.push('/sw.js');
+  for (const [name, value] of Object.entries(SERVICE_WORKER_HEADERS)) lines.push(`  ${name}: ${value}`);
   return `${lines.join('\n')}\n`;
 }
 

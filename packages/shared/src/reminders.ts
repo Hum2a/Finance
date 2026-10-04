@@ -1,0 +1,605 @@
+import { incomePreferencesSchema, summariseSelfAssessment, type IncomeContext } from './self-assessment';
+import { z } from 'zod';
+import {
+  activityBalances,
+  activityIsaSubscriptions,
+  type ActivityResponse,
+} from './activity';
+import {
+  addCalendarDays,
+  calendarDaysBetween,
+  eachCalendarDate,
+} from './calendar';
+import { APP_TIMEZONE } from './constants';
+import {
+  regularSaverDepositStatus,
+  currentRate,
+  isBalanceStale,
+} from './overview';
+import { summariseRegularSaver, scheduledDepositDates } from './interest';
+import { limitsForTaxYear, summariseIsaAllowance } from './isa-allowance';
+import { calendarDateSchema } from './savings';
+import { projectPsa, taxPreferencesSchema, type TaxPreferences } from './psa';
+import { formatPence } from './money';
+import { fscsExposure, fscsLimitOn } from './fscs';
+import { summariseLifetimeIsa } from './lifetime-isa';
+import {
+  daysUntilTaxYearEnd,
+  londonDate,
+  taxYearEndDate,
+  ukTaxYear,
+} from './tax-year';
+import type { SavingsAccount } from './savings';
+
+export const notificationSettingsSchema = z.object({
+  regularSaverDeposit: z.boolean(),
+  maturity: z.boolean(),
+  bonusRate: z.boolean(),
+  staleBalance: z.boolean(),
+  isaAllowance: z.boolean(),
+  fscsLimit: z.boolean(),
+  psaAllowance: z.boolean(),
+  lisaBonus: z.boolean(),
+  lisaAllowance: z.boolean(),
+  weeklyDigest: z.boolean(),
+  taxDeadlines: z.boolean(), invoiceOverdue: z.boolean(), taxPotShortfall: z.boolean(),
+});
+export const notificationSettingsUpdateSchema = notificationSettingsSchema
+  .partial()
+  .strict();
+export const userSettingsUpdateSchema = notificationSettingsUpdateSchema
+  .extend({
+    ...incomePreferencesSchema.partial().shape,
+    dateOfBirth: calendarDateSchema.nullable().optional(),
+    taxBandByYear: taxPreferencesSchema.shape.taxBandByYear.optional(),
+    otherIncomePenceByYear:
+      taxPreferencesSchema.shape.otherIncomePenceByYear.optional(),
+  })
+  .strict();
+export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  regularSaverDeposit: true,
+  maturity: true,
+  bonusRate: true,
+  staleBalance: true,
+  isaAllowance: true,
+  fscsLimit: true,
+  psaAllowance: true,
+  lisaBonus: true,
+  lisaAllowance: true,
+  weeklyDigest: true,
+  taxDeadlines: true, invoiceOverdue: true, taxPotShortfall: true,
+};
+export const notificationSettingsResponseSchema = z.object({
+  settings: notificationSettingsSchema.extend({
+    taxDeadlines: z.boolean().default(true), invoiceOverdue: z.boolean().default(true), taxPotShortfall: z.boolean().default(true),
+    psaAllowance: z.boolean().default(true),
+    lisaBonus: z.boolean().default(true),
+    lisaAllowance: z.boolean().default(true),
+  }),
+  email: z.string().email(),
+  dateOfBirth: calendarDateSchema.nullable().default(null),
+  ...taxPreferencesSchema.shape,
+  ...incomePreferencesSchema.shape,
+});
+export const notificationTestResponseSchema = z.object({
+  sent: z.literal(true),
+});
+export type ReminderType = Exclude<keyof NotificationSettings, 'weeklyDigest'>;
+export type Reminder = {
+  key: string;
+  dueOn: string;
+  type: ReminderType;
+  urgency: 'overdue' | 'today' | 'upcoming' | 'review';
+  title: string;
+  detail: string;
+  path: '/' | '/dashboard' | '/activity' | '/income';
+};
+export type ReminderContext = ActivityResponse &
+  Partial<TaxPreferences> & Partial<IncomeContext> & {
+    estimatedFreelanceProfitPenceByYear?: Record<string, number>;
+  };
+
+/** Cron timestamps are instants; calendar dates remain London dates throughout. */
+export function londonNotificationSchedule(instant: Date | number) {
+  const date = typeof instant === 'number' ? new Date(instant) : instant;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: APP_TIMEZONE,
+    hour: '2-digit',
+    hourCycle: 'h23',
+    weekday: 'short',
+  }).formatToParts(date);
+  const daily = parts.find((part) => part.type === 'hour')?.value === '07';
+  return {
+    today: londonDate(date),
+    daily,
+    weekly:
+      daily && parts.find((part) => part.type === 'weekday')?.value === 'Sun',
+  };
+}
+
+/** Monday's calendar date gives a stable seven-day bucket, including across year boundaries. */
+export function notificationWeek(today: string): string {
+  const day = new Date(`${today}T12:00:00Z`).getUTCDay();
+  return addCalendarDays(today, -((day + 6) % 7));
+}
+function activeAccounts(context: ReminderContext) {
+  return context.accounts.filter(
+    (account) =>
+      !account.archivedAt &&
+      account.status === 'active' &&
+      account.openedOn <= context.asOf
+  );
+}
+function accountName(context: ReminderContext, account: SavingsAccount) {
+  const provider = context.providers.find(
+    (row) => row.id === account.providerId
+  )?.name;
+  return provider &&
+    !account.name.toLowerCase().startsWith(provider.toLowerCase())
+    ? `${provider} ${account.name}`
+    : account.name;
+}
+function deposits(context: ReminderContext, id: string) {
+  return context.entries.filter(
+    (entry) =>
+      entry.accountId === id &&
+      entry.kind === 'deposit' &&
+      entry.amountPence > 0 &&
+      !entry.isPlanned &&
+      entry.contributedOn <= context.asOf
+  );
+}
+function rates(context: ReminderContext, id: string) {
+  return context.rates.filter((rate) => rate.accountId === id);
+}
+
+export function regularSaverDepositReminders(
+  context: ReminderContext
+): Reminder[] {
+  return activeAccounts(context).flatMap((account) => {
+    if (account.type !== 'regular_saver' || account.depositDay == null)
+      return [];
+    const schedule = scheduledDepositDates(
+      account.openedOn,
+      account.depositDay,
+      12
+    );
+    const dueOn = schedule.find(
+      (day) => day.slice(0, 7) === context.asOf.slice(0, 7)
+    );
+    if (
+      !dueOn ||
+      (account.maturesOn && dueOn > account.maturesOn) ||
+      (account.maturesOn && context.asOf > account.maturesOn)
+    )
+      return [];
+    const paid = deposits(context, account.id);
+    const status = regularSaverDepositStatus({
+      today: context.asOf,
+      depositDay: account.depositDay,
+      contributionDates: paid.map((row) => row.contributedOn),
+    });
+    const summary = summariseRegularSaver({
+      ...account,
+      today: context.asOf,
+      deposits: paid,
+      rates: rates(context, account.id),
+    });
+    if (
+      status === 'deposited' ||
+      (dueOn !== context.asOf && !summary.depositLate)
+    )
+      return [];
+    const late = summary.depositLate;
+    return [
+      {
+        key: `deposit:${account.id}:${dueOn.slice(0, 7)}`,
+        dueOn,
+        type: 'regularSaverDeposit' as const,
+        urgency: late ? ('overdue' as const) : ('today' as const),
+        title: `${accountName(context, account)} deposit ${
+          late ? 'overdue' : 'due today'
+        }`,
+        detail: `${
+          account.monthlyLimitPence == null
+            ? 'Your regular deposit'
+            : `Up to ${formatPence(account.monthlyLimitPence)}`
+        } was scheduled for ${dueOn}. Record it when paid.`,
+        path: '/activity' as const,
+      },
+    ];
+  });
+}
+export function maturityReminders(context: ReminderContext): Reminder[] {
+  return activeAccounts(context).flatMap((account) => {
+    if (!account.maturesOn) return [];
+    const days = calendarDaysBetween(context.asOf, account.maturesOn);
+    if (![14, 3, 0].includes(days)) return [];
+    return [
+      {
+        key: `maturity:${account.id}:${account.maturesOn}:${days}`,
+        dueOn: account.maturesOn,
+        type: 'maturity' as const,
+        urgency: days === 0 ? ('today' as const) : ('upcoming' as const),
+        title: `${accountName(context, account)} ${
+          days === 0 ? 'matures today' : `matures in ${days} days`
+        }`,
+        detail: `Maturity is ${account.maturesOn}. Review where the money should go next.`,
+        path: '/' as const,
+      },
+    ];
+  });
+}
+export function bonusRateReminders(context: ReminderContext): Reminder[] {
+  return activeAccounts(context).flatMap((account) => {
+    const rate = currentRate(rates(context, account.id), context.asOf);
+    if (!rate?.isBonus || !rate.bonusEndsOn) return [];
+    const days = calendarDaysBetween(context.asOf, rate.bonusEndsOn);
+    if (![30, 7].includes(days)) return [];
+    return [
+      {
+        key: `bonus:${account.id}:${rate.bonusEndsOn}:${days}`,
+        dueOn: rate.bonusEndsOn,
+        type: 'bonusRate' as const,
+        urgency: 'upcoming' as const,
+        title: `${accountName(context, account)} bonus ends in ${days} days`,
+        detail: `The current bonus rate ends on ${rate.bonusEndsOn}. Compare your options.`,
+        path: '/dashboard' as const,
+      },
+    ];
+  });
+}
+export function staleBalanceReminders(context: ReminderContext): Reminder[] {
+  return activeAccounts(context).flatMap((account) => {
+    const latest = context.snapshots
+      .filter(
+        (row) => row.accountId === account.id && row.recordedOn <= context.asOf
+      )
+      .sort((a, b) => b.recordedOn.localeCompare(a.recordedOn))[0];
+    if (
+      !isBalanceStale(
+        latest?.recordedOn ?? null,
+        context.asOf,
+        account.staleAfterDays
+      )
+    )
+      return [];
+    return [
+      {
+        key: `stale:${account.id}:${notificationWeek(context.asOf)}`,
+        dueOn: latest
+          ? addCalendarDays(latest.recordedOn, 30)
+          : account.openedOn,
+        type: 'staleBalance' as const,
+        urgency: 'review' as const,
+        title: `${accountName(context, account)} balance needs updating`,
+        detail: latest
+          ? `Your last statement balance was recorded on ${latest.recordedOn}.`
+          : 'No statement balance has been recorded yet.',
+        path: '/' as const,
+      },
+    ];
+  });
+}
+export function reminderIsaAllowance(context: ReminderContext) {
+  return summariseIsaAllowance(
+    activityIsaSubscriptions(
+      context.accounts,
+      context.entries,
+      ukTaxYear(context.asOf),
+      context.asOf
+    ),
+    limitsForTaxYear(ukTaxYear(context.asOf), context.dateOfBirth ?? null)
+  );
+}
+export function isaAllowanceReminders(context: ReminderContext): Reminder[] {
+  const monthDay = context.asOf.slice(5);
+  if (monthDay < '03-01' || monthDay > '04-05') return [];
+  const remaining = reminderIsaAllowance(context).overall.remainingPence;
+  if (remaining <= 0) return [];
+  const days = daysUntilTaxYearEnd(context.asOf);
+  return [
+    {
+      key: `isa:${ukTaxYear(context.asOf)}:${context.asOf}`,
+      dueOn: taxYearEndDate(ukTaxYear(context.asOf)),
+      type: 'isaAllowance',
+      urgency: days === 0 ? 'today' : 'upcoming',
+      title: `${formatPence(remaining)} ISA allowance remaining`,
+      detail: `${
+        days === 0 ? 'Today is the last day' : `${days} days left`
+      } in tax year ${ukTaxYear(
+        context.asOf
+      )}. Unused allowance expires on 5 April.`,
+      path: '/dashboard',
+    },
+  ];
+}
+
+/**
+ * Once per banking licence group, the first time its cash goes over the FSCS
+ * limit. The key has no date, so it is sent once and not repeated.
+ */
+export function fscsLimitReminders(context: ReminderContext): Reminder[] {
+  const accounts = activeAccounts(context);
+  const latest = (accountId: string) =>
+    context.snapshots
+      .filter(
+        (row) => row.accountId === accountId && row.recordedOn <= context.asOf
+      )
+      .sort((a, b) => b.recordedOn.localeCompare(a.recordedOn))[0]
+      ?.balancePence ?? null;
+  const limit = fscsLimitOn(context.asOf);
+  const exposure = fscsExposure(
+    accounts.map((account) => ({
+      providerId: account.providerId,
+      type: account.type,
+      isaType: account.isaType,
+      status: account.status,
+      balancePence: latest(account.id),
+    })),
+    context.providers,
+    limit
+  );
+  return exposure.groups
+    .filter((group) => group.state === 'red')
+    .map((group) => ({
+      key: `fscs:${group.key}`,
+      dueOn: context.asOf,
+      type: 'fscsLimit' as const,
+      urgency: 'review' as const,
+      title: `${group.label} is over the FSCS limit`,
+      detail: `${formatPence(
+        group.depositPence
+      )} in cash shares one banking licence, ${formatPence(
+        group.overPence
+      )} over the ${formatPence(limit)} protection limit.`,
+      path: '/dashboard' as const,
+    }));
+}
+
+/** Extension point: add PSA, tax dates or consent expiry checks here with their own stable keys and setting. */
+export function psaAllowanceReminders(context: ReminderContext): Reminder[] {
+  const summary = projectPsa(context);
+  const limit = summary.totalAllowancePence;
+  const amount = summary.projectedTotalPence;
+  return ([80, 100] as const).flatMap((threshold) => {
+    if (
+      threshold === 80
+        ? limit === 0 || BigInt(amount) * 100n < BigInt(limit) * 80n
+        : amount <= limit
+    )
+      return [];
+    return [
+      {
+        key: `psa:${summary.taxYear}:${threshold}`,
+        dueOn: taxYearEndDate(summary.taxYear),
+        type: 'psaAllowance' as const,
+        urgency:
+          threshold === 100 ? ('review' as const) : ('upcoming' as const),
+        title:
+          threshold === 100
+            ? 'Savings interest is projected over your tax-free allowance'
+            : 'Savings interest has reached 80% of your projected tax-free allowance',
+        detail: `${formatPence(
+          amount
+        )} projected by 5 April against ${formatPence(
+          limit
+        )} tax-free. Estimated savings tax: ${formatPence(
+          summary.estimatedTaxPence
+        )}.`,
+        path: '/dashboard' as const,
+      },
+    ];
+  });
+}
+
+export function lifetimeIsaBonusReminders(context: ReminderContext): Reminder[] {
+  return activeAccounts(context).filter((a) => a.isIsa && a.isaType === 'lifetime').flatMap((account) => {
+    const summary = summariseLifetimeIsa(context, account.id);
+    return summary.byTaxYear.flatMap((year) => year.pending.filter((item) => item.overdue).map((item) => ({
+      key: `lisa-bonus:${account.id}:${item.contributionId}`,
+      dueOn: addCalendarDays(item.contributedOn, 61), type: 'lisaBonus' as const,
+      urgency: 'overdue' as const, title: `${accountName(context, account)} bonus needs checking`,
+      detail: `${formatPence(item.pendingPence)} of bonus remains unrecorded for a contribution more than 60 days ago. Check the provider statement and log any bonus received.`,
+      path: '/activity' as const,
+    })));
+  });
+}
+export function lifetimeIsaAllowanceReminders(context: ReminderContext): Reminder[] {
+  const monthDay = context.asOf.slice(5);
+  if (!(monthDay >= '02-01' && monthDay <= '04-05')) return [];
+  const accounts = activeAccounts(context).filter((a) => a.isIsa && a.isaType === 'lifetime');
+  if (!accounts.length) return [];
+  const summary = summariseLifetimeIsa(context);
+  if (summary.canContribute === false || summary.current.remainingContributionRoomPence <= 0) return [];
+  return [{ key: `lisa-room:${summary.current.taxYear}`, dueOn: taxYearEndDate(summary.current.taxYear),
+    type: 'lisaAllowance', urgency: 'upcoming', title: 'Lifetime ISA bonus room remains this tax year',
+    detail: `${formatPence(summary.current.remainingContributionRoomPence)} of contribution room could earn up to ${formatPence(summary.current.remainingBonusRoomPence)} bonus before 5 April${summary.stopsOn && summary.stopsOn <= taxYearEndDate(summary.current.taxYear) ? ` (contributions stop on ${summary.stopsOn})` : ''}.${summary.canContribute == null ? ' Add your date of birth in Settings to confirm age eligibility.' : ''}`,
+    path: '/activity' }];
+}
+
+export function taxDeadlineReminders(context: ReminderContext): Reminder[] {
+  if (!context.invoices || !context.expenses || !context.taxPayments) return [];
+  const summary = summariseSelfAssessment({ ...context, invoices: context.invoices, expenses: context.expenses, taxPayments: context.taxPayments, taxPotBalancePence: context.taxPotBalancePence ?? null, taxPotBalanceOn: context.taxPotBalanceOn ?? null });
+  return summary.deadlines.filter((d) => (d.kind === 'filing' || d.kind === 'mtd' || d.outstandingPence > 0) && [30, 7].includes(calendarDaysBetween(context.asOf, d.dueOn))).map((d) => ({ key: `tax-deadline:${d.key}:${calendarDaysBetween(context.asOf, d.dueOn)}`, dueOn: d.dueOn, type: 'taxDeadlines', urgency: 'upcoming', title: d.title, detail: `${d.dueOn}${d.outstandingPence > 0 ? ` · ${formatPence(d.outstandingPence)} outstanding` : ''}. Figures are estimates; confirm with HMRC.`, path: '/income' }));
+}
+export function overdueInvoiceReminders(context: ReminderContext): Reminder[] {
+  return (context.invoices ?? []).filter((r) => r.status === 'sent' && calendarDaysBetween(r.dueOn, context.asOf) >= 14).map((r) => ({ key: `invoice-overdue:${r.id}:${r.dueOn}`, dueOn: r.dueOn, type: 'invoiceOverdue', urgency: 'overdue', title: `Invoice ${r.number} is overdue`, detail: `${formatPence(r.amountPence)} remains unpaid, due ${r.dueOn}.`, path: '/income' }));
+}
+export function taxPotReminders(context: ReminderContext): Reminder[] {
+  if (!context.taxPotAccountId || context.taxPotBalancePence == null || !context.invoices || !context.expenses || !context.taxPayments) return [];
+  const summary = summariseSelfAssessment({ ...context, invoices: context.invoices, expenses: context.expenses, taxPayments: context.taxPayments, taxPotBalancePence: context.taxPotBalancePence, taxPotBalanceOn: context.taxPotBalanceOn ?? null });
+  const surplus = summary.taxPot.surplusPence;
+  return surplus != null && surplus < 0 ? [{ key: `tax-pot:${context.taxPotAccountId}:${notificationWeek(context.asOf)}`, dueOn: context.asOf, type: 'taxPotShortfall', urgency: 'review', title: 'Your tax pot is short', detail: `${formatPence(-surplus)} short of estimated unpaid bills due in the next 12 months, including overdue payments.`, path: '/income' }] : [];
+}
+
+export const REMINDER_CHECKS: readonly {
+  type: ReminderType;
+  check: (context: ReminderContext) => Reminder[];
+}[] = [
+  { type: 'taxDeadlines', check: taxDeadlineReminders },
+  { type: 'invoiceOverdue', check: overdueInvoiceReminders },
+  { type: 'taxPotShortfall', check: taxPotReminders },
+  { type: 'regularSaverDeposit', check: regularSaverDepositReminders },
+  { type: 'maturity', check: maturityReminders },
+  { type: 'bonusRate', check: bonusRateReminders },
+  { type: 'staleBalance', check: staleBalanceReminders },
+  { type: 'isaAllowance', check: isaAllowanceReminders },
+  { type: 'fscsLimit', check: fscsLimitReminders },
+  { type: 'psaAllowance', check: psaAllowanceReminders },
+  { type: 'lisaBonus', check: lifetimeIsaBonusReminders },
+  { type: 'lisaAllowance', check: lifetimeIsaAllowanceReminders },
+];
+export function newReminders(
+  reminders: readonly Reminder[],
+  sent: readonly (string | { key: string; sentOn: string })[],
+  today?: string
+): Reminder[] {
+  const seen = new Set(
+    sent.map((row) => (typeof row === 'string' ? row : row.key))
+  );
+  const urgency = { overdue: 0, today: 1, upcoming: 2, review: 3 };
+  return reminders
+    .filter((reminder) => {
+      if (seen.has(reminder.key)) return false;
+      // Week keys de-duplicate cron retries; a rolling cooldown also prevents Sunday/Monday double sends.
+      if (
+        (reminder.type === 'staleBalance' || reminder.type === 'taxPotShortfall') &&
+        today &&
+        sent.some(
+          (row) =>
+            typeof row !== 'string' &&
+            row.key.startsWith(reminder.key.slice(0, -10)) &&
+            calendarDaysBetween(row.sentOn, today) < 7
+        )
+      )
+        return false;
+      seen.add(reminder.key);
+      return true;
+    })
+    .sort(
+      (a, b) =>
+        urgency[a.urgency] - urgency[b.urgency] ||
+        a.dueOn.localeCompare(b.dueOn) ||
+        a.key.localeCompare(b.key)
+    );
+}
+
+export function weeklyDigestFigures(context: ReminderContext) {
+  const accounts = context.accounts.filter(
+    (account) =>
+      !account.archivedAt &&
+      account.status !== 'closed' &&
+      account.openedOn <= context.asOf
+  );
+  const from = addCalendarDays(context.asOf, -7);
+  const balances = activityBalances({
+    from,
+    to: context.asOf,
+    accountIds: accounts.map((row) => row.id),
+    snapshots: context.snapshots,
+    entries: context.entries,
+  });
+  let totalPence = 0;
+  let changePence = 0;
+  let unknownBalances = 0;
+  let unknownChanges = 0;
+  for (const account of accounts) {
+    const rows = balances.byAccount[account.id]!;
+    const first = rows[0]?.balancePence ?? null;
+    const last = rows.at(-1)?.balancePence ?? null;
+    if (last == null) unknownBalances += 1;
+    else totalPence += last;
+    if (first == null || last == null) unknownChanges += 1;
+    else changePence += last - first;
+  }
+  const interestPence = context.entries
+    .filter(
+      (row) =>
+        row.kind === 'interest' &&
+        !row.isPlanned &&
+        row.contributedOn > from &&
+        row.contributedOn <= context.asOf &&
+        accounts.some((account) => account.id === row.accountId)
+    )
+    .reduce((sum, row) => sum + row.amountPence, 0);
+  const end = addCalendarDays(context.asOf, 30);
+  const upcoming: { title: string; dueOn: string; path: Reminder['path'] }[] =
+    [];
+  for (const account of accounts) {
+    const name = accountName(context, account);
+    if (account.status !== 'active') continue;
+    if (account.type === 'regular_saver' && account.depositDay != null) {
+      const paidMonths = new Set(
+        deposits(context, account.id).map((row) =>
+          row.contributedOn.slice(0, 7)
+        )
+      );
+      for (const dueOn of scheduledDepositDates(
+        account.openedOn,
+        account.depositDay,
+        12
+      )) {
+        if (
+          dueOn < context.asOf ||
+          dueOn > end ||
+          (account.maturesOn && dueOn > account.maturesOn) ||
+          paidMonths.has(dueOn.slice(0, 7))
+        )
+          continue;
+        upcoming.push({
+          title: `${name} deposit${
+            account.monthlyLimitPence == null
+              ? ''
+              : ` Â· up to ${formatPence(account.monthlyLimitPence)}`
+          }`,
+          dueOn,
+          path: '/activity',
+        });
+      }
+    }
+    if (
+      account.maturesOn &&
+      account.maturesOn >= context.asOf &&
+      account.maturesOn <= end
+    )
+      upcoming.push({
+        title: `${name} maturity`,
+        dueOn: account.maturesOn,
+        path: '/',
+      });
+    // Include future rate changes when looking ahead, not just today's rate.
+    const bonusDates = new Set(
+      eachCalendarDate(context.asOf, end).flatMap((day) => {
+        const rate = currentRate(rates(context, account.id), day);
+        return rate?.isBonus &&
+          rate.bonusEndsOn &&
+          rate.bonusEndsOn >= context.asOf &&
+          rate.bonusEndsOn <= end
+          ? [rate.bonusEndsOn]
+          : [];
+      })
+    );
+    for (const dueOn of bonusDates)
+      upcoming.push({
+        title: `${name} bonus rate ends`,
+        dueOn,
+        path: '/dashboard',
+      });
+  }
+  return {
+    from,
+    to: context.asOf,
+    totalPence,
+    changePence,
+    unknownBalances,
+    unknownChanges,
+    interestPence,
+    upcoming: upcoming.sort(
+      (a, b) => a.dueOn.localeCompare(b.dueOn) || a.title.localeCompare(b.title)
+    ),
+    isa: reminderIsaAllowance(context),
+    taxYear: ukTaxYear(context.asOf),
+  };
+}

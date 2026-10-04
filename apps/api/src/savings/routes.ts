@@ -6,11 +6,13 @@ import {
   rateHistory,
   upsertBalanceSnapshot,
   latestBalancesForUser,
+  userSettings,
   type FinanceAuthDb,
 } from '@finance/db';
 import {
-  ISA_ALLOWANCE_PENCE,
+  limitsForTaxYear,
   accountCreateSchema,
+  accountSchema,
   accountOverviewFigures,
   accountUpdateSchema,
   activityBalances,
@@ -20,7 +22,9 @@ import {
   balanceBulkSchema,
   balanceHistoryQuerySchema,
   contributionCreateSchema,
+  summariseLifetimeIsa,
   contributionUpdateSchema,
+  countsAsSavings,
   isaAllowanceQuerySchema,
   londonDate,
   providerCreateSchema,
@@ -29,6 +33,7 @@ import {
   rateHistoryUpdateSchema,
   savingsListQuerySchema,
   summariseIsaAllowance,
+  taxYearEndDate,
   ukTaxYear,
 } from '@finance/shared';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
@@ -166,6 +171,8 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
   app.get('/api/accounts/overview', async (c) => {
     const { db, userId } = actor(c);
     const today = londonDate();
+    // Matured accounts are excluded from totals; the sheet asks for them to show history.
+    const statuses = c.req.query('include') === 'matured' ? (['active', 'matured'] as const) : (['active'] as const);
     const rows = await db
       .select({ account: accounts, provider: providers })
       .from(accounts)
@@ -174,7 +181,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
         and(
           eq(accounts.userId, userId),
           eq(providers.userId, userId),
-          eq(accounts.status, 'active'),
+          inArray(accounts.status, [...statuses]),
           isNull(accounts.archivedAt)
         )
       )
@@ -462,7 +469,10 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
     if (query.account_id && !owned.some((row) => row.id === query.account_id)) {
       throw new HttpError(404, 'Account not found');
     }
-    const totalAccountIds = owned.filter((row) => row.archivedAt == null).map((row) => row.id);
+    // Net savings history: pensions and liabilities are reported by /api/net-worth/history.
+    const totalAccountIds = owned
+      .filter((row) => row.archivedAt == null && countsAsSavings(row.type))
+      .map((row) => row.id);
     const ids = [...new Set([...totalAccountIds, ...(query.account_id ? [query.account_id] : [])])];
     const snapshots = ids.length
       ? await db
@@ -511,7 +521,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       total: overall.total,
     };
     const byType: Record<string, typeof series.total> = {};
-    const active = owned.filter((row) => row.archivedAt == null);
+    const active = owned.filter((row) => row.archivedAt == null && countsAsSavings(row.type));
     for (const type of [...new Set(active.map((row) => row.type))]) {
       const typeIds = active.filter((row) => row.type === type).map((row) => row.id);
       byType[type] = activityBalances({
@@ -630,6 +640,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
   app.post('/api/contributions', async (c) => {
     const { db, userId } = actor(c);
     const input = parseInput(activityEntrySchema, await readJson(c));
+    if (input.kind === 'card_payment') throw new HttpError(400, 'Record linked repayments in Credit cards.');
     if (input.transferId || input.kind.startsWith('transfer_'))
       throw new HttpError(400, 'Use the linked transfer form.');
     await validateActivityAccount(db, userId, input);
@@ -668,6 +679,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       draft.taxYear = ukTaxYear(patch.contributedOn);
     }
     const merged = parseInput(activityEntrySchema, draft);
+    if (existing.kind === 'card_payment' || merged.kind === 'card_payment') throw new HttpError(400, 'Edit linked repayments in Credit cards.');
     if (merged.transferId || merged.kind.startsWith('transfer_'))
       throw new HttpError(400, 'Use the linked transfer form.');
     await validateActivityAccount(db, userId, merged, id);
@@ -685,6 +697,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
   app.delete('/api/contributions/:id', async (c) => {
     const { db, userId } = actor(c);
     const existing = await findContribution(db, userId, c.req.param('id'));
+    if (existing?.kind === 'card_payment') throw new HttpError(400, 'Remove linked repayments in Credit cards.');
     if (existing?.transferId)
       throw new HttpError(400, 'Remove both sides using the linked transfer form.');
     const [row] = await db
@@ -711,25 +724,33 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       taxYearParam === undefined ? {} : { tax_year: taxYearParam }
     );
     const taxYear = query.tax_year ?? ukTaxYear(londonDate());
-    const [owned, entries] = await Promise.all([
+    if (taxYear < '2017/18') throw new HttpError(400, 'ISA limits are available from 2017/18.');
+    const [owned, entries, settings] = await Promise.all([
       db.select().from(accounts).where(eq(accounts.userId, userId)),
       db
         .select()
         .from(contributions)
-        .where(and(eq(contributions.userId, userId), eq(contributions.taxYear, taxYear))),
+        .where(eq(contributions.userId, userId)),
+      db.select().from(userSettings).where(eq(userSettings.userId, userId)),
     ]);
+    const today = londonDate();
     const subscriptions = activityIsaSubscriptions(
       owned,
       entries.map(contributionJson),
       taxYear,
-      londonDate()
+      // Viewing a future year supports imported/seeded posted history. For the
+      // current year preserve the existing paid-through-today boundary. Plans
+      // remain excluded by activityIsaSubscriptions in every year.
+      taxYear > ukTaxYear(today) ? taxYearEndDate(taxYear) : today
     );
+    const limits = limitsForTaxYear(taxYear, settings[0]?.dateOfBirth ?? null);
     return c.json({
       taxYear,
-      ...summariseIsaAllowance(subscriptions, {
-        overallPence: ISA_ALLOWANCE_PENCE.overall,
-        lifetimePence: ISA_ALLOWANCE_PENCE.lifetime,
-      }),
+      assumed: limits.assumed,
+      cashLimitAssumesUnder65: limits.cashLimitAssumesUnder65,
+      ...summariseIsaAllowance(subscriptions, limits),
+      lifetimeBonusPendingPence: summariseLifetimeIsa({ accounts: owned.map((a) => accountSchema.parse(accountJson(a))), entries: entries.map(contributionJson),
+        asOf: today, dateOfBirth: settings[0]?.dateOfBirth ?? null }).totalBonusPendingPence,
     });
   });
 }

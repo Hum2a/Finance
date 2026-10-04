@@ -17,7 +17,7 @@ function escapeCell(value: string): string {
   return value;
 }
 
-export const PROVIDER_COLUMNS = ['id', 'userId', 'name', 'colour', 'notes', 'archivedAt'] as const;
+export const PROVIDER_COLUMNS = ['id', 'userId', 'name', 'colour', 'notes', 'licenceGroup', 'archivedAt'] as const;
 export const ACCOUNT_COLUMNS = [
   'id',
   'userId',
@@ -28,6 +28,7 @@ export const ACCOUNT_COLUMNS = [
   'isaType',
   'isFlexibleIsa',
   'openedOn',
+  'interestPayment',
   'maturesOn',
   'noticeDays',
   'monthlyLimitPence',
@@ -35,6 +36,11 @@ export const ACCOUNT_COLUMNS = [
   'status',
   'source',
   'externalId',
+  'rolledIntoAccountId',
+  'staleAfterDays',
+  'aprBps',
+  'monthlyPaymentPence',
+  'endsOn',
   'sortOrder',
   'notes',
   'createdAt',
@@ -50,6 +56,7 @@ export const CONTRIBUTION_COLUMNS = [
   'contributedOn',
   'taxYear',
   'isIsaSubscription',
+  'bonusForTaxYear',
   'kind',
   'affectsBalance',
   'isPlanned',
@@ -57,4 +64,19 @@ export const CONTRIBUTION_COLUMNS = [
   'isaTreatment',
   'note',
 ] as const;
+export const GOAL_COLUMNS = [
+  'id',
+  'userId',
+  'name',
+  'targetPence',
+  'targetDate',
+  'manualPence',
+  'accountIds',
+  'notes',
+  'createdAt',
+  'archivedAt',
+] as const;
+export const FORECAST_SETTINGS_COLUMNS = ['monthlyPence', 'monthlyAccountId', 'destinations'] as const;
+export const REFERENCE_RATE_COLUMNS = ['id', 'userId', 'kind', 'rateBps', 'effectiveFrom'] as const;
 export const AUDIT_COLUMNS = ['id', 'userId', 'action', 'entity', 'entityId', 'detail', 'ip', 'createdAt'] as const;
+export const NOTIFICATION_LOG_COLUMNS = ['userId', 'key', 'sentOn', 'channel'] as const;

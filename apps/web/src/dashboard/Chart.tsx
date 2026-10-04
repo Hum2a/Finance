@@ -13,7 +13,15 @@ const WIDTH = 640;
 const HEIGHT = 200;
 const PAD = { left: 76, right: 12, top: 12, bottom: 28 };
 
-export function SavingsChart({ series }: { series: readonly ChartSeries[] }) {
+export function SavingsChart({
+  series,
+  label = 'Net savings over time',
+  testId = 'savings-chart',
+}: {
+  series: readonly ChartSeries[];
+  label?: string;
+  testId?: string;
+}) {
   const reduced = useReducedMotion();
   const dates = series[0]?.points ?? [];
   const values = series.flatMap((item) =>
@@ -34,8 +42,8 @@ export function SavingsChart({ series }: { series: readonly ChartSeries[] }) {
   const ticks = [0, Math.floor((dates.length - 1) / 2), dates.length - 1];
 
   return (
-    <figure className="chart" data-testid="savings-chart">
-      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label="Net savings over time">
+    <figure className="chart" data-testid={testId}>
+      <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label={label}>
         {[0, 1, 2, 3].map((tick) => (
           <line
             key={tick}

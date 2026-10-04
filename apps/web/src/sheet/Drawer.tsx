@@ -1,6 +1,15 @@
 import {
   ACCOUNT_TYPES,
   ISA_TYPES,
+  accountInterestPaymentDefault,
+  isTaxableSavingsAccount,
+  type InterestPayment,
+  formatBps,
+  formatSpreadBps,
+  formatSignedRate,
+  parsePercentToBps,
+  realRateBps,
+  spreadOverBaseBps,
   type AccountOverviewRow,
   type AccountType,
   type IsaType,
@@ -8,6 +17,8 @@ import {
 } from '@finance/shared';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
+import { Link } from 'react-router-dom';
+import { accountCategory } from '@finance/shared';
 import { createAccount, createProvider, createRate, deleteAccount, updateAccount } from './api';
 import { accountEditPatch, lockedIsaType, parseAccountForm, penceToPoundsInput } from './account-form';
 import { TYPE_LABELS } from './model';
@@ -17,6 +28,7 @@ import { BankPicker, CUSTOM_PROVIDER } from '../providers/BankPicker';
 import { existingProviderForName, normaliseProviderName, providerOptionForKey, providerOptions } from '../providers/options';
 import { BankLogo } from '../components/bank-logo';
 import { Button } from '../components/ui/button';
+import { LifetimeIsaDetail } from './LifetimeIsaDetail';
 
 const COLOURS = [
   '#3b82f6',
@@ -43,6 +55,9 @@ export function Drawer({
   providersError,
   onRetryProviders,
   asOf,
+  lineage = null,
+  baseRateBps = null,
+  cpiBps = null,
   sortOrder,
   onClose,
   onCreated,
@@ -54,6 +69,12 @@ export function Drawer({
   providersError: boolean;
   onRetryProviders: () => void;
   asOf: string;
+  lineage?: {
+    rolledInto: { id: string; name: string; on: string | null } | null;
+    continuesFrom: { id: string; name: string; on: string | null } | null;
+  } | null;
+  baseRateBps?: number | null;
+  cpiBps?: number | null;
   sortOrder: number;
   onClose: () => void;
   onCreated: () => Promise<void>;
@@ -81,6 +102,7 @@ export function Drawer({
   const [type, setType] = useState<AccountType>(editing?.account.type ?? 'easy_access');
   const [aer, setAer] = useState(editing?.aerBps == null ? '' : (editing.aerBps / 100).toFixed(2));
   const [openedOn, setOpenedOn] = useState(editing?.account.openedOn ?? asOf);
+  const [interestPayment, setInterestPayment] = useState<InterestPayment | null>(editing?.account.interestPayment ?? null);
   const [notes, setNotes] = useState(editing?.account.notes ?? '');
   const [monthlyLimit, setMonthlyLimit] = useState(penceToPoundsInput(editing?.account.monthlyLimitPence ?? null));
   const [depositDay, setDepositDay] = useState(
@@ -89,6 +111,12 @@ export function Drawer({
   const [maturesOn, setMaturesOn] = useState(editing?.account.maturesOn ?? '');
   const [noticeDays, setNoticeDays] = useState(
     editing?.account.noticeDays == null ? '' : String(editing.account.noticeDays),
+  );
+  const [apr, setApr] = useState(editing?.account.aprBps == null ? '' : (editing.account.aprBps / 100).toFixed(2));
+  const [monthlyPayment, setMonthlyPayment] = useState(penceToPoundsInput(editing?.account.monthlyPaymentPence ?? null));
+  const [endsOn, setEndsOn] = useState(editing?.account.endsOn ?? '');
+  const [staleAfterDays, setStaleAfterDays] = useState(
+    editing && editing.account.staleAfterDays !== 30 ? String(editing.account.staleAfterDays) : '',
   );
   const [isIsa, setIsIsa] = useState(editing?.account.isIsa ?? false);
   const [isaType, setIsaType] = useState<IsaType>(editing?.account.isaType ?? 'cash');
@@ -100,6 +128,7 @@ export function Drawer({
   const lockedIsa = lockedIsaType(type);
   const showIsa = lockedIsa != null || isIsa;
   const showMaturity = type === 'regular_saver' || type === 'fixed_term';
+  const category = accountCategory(type);
 
   useEffect(() => {
     if (confirmDelete) keepAccountRef.current?.focus();
@@ -130,6 +159,7 @@ export function Drawer({
         type,
         aer,
         openedOn,
+        interestPayment: interestPayment ?? accountInterestPaymentDefault(type),
         notes,
         monthlyLimit,
         depositDay,
@@ -138,6 +168,10 @@ export function Drawer({
         isIsa,
         isaType,
         flexible,
+        apr,
+        monthlyPayment,
+        endsOn,
+        staleAfterDays,
       },
       { providerId: savedProvider ?? 'pending', sortOrder: editing?.account.sortOrder ?? sortOrder },
     );
@@ -218,7 +252,26 @@ export function Drawer({
       testId="account-drawer"
     >
       <form onSubmit={submit}>
+        {lineage?.rolledInto || lineage?.continuesFrom ? (
+          <div className="entry-context" data-testid="account-lineage">
+            {lineage.rolledInto ? (
+              <span>
+                Rolled into{' '}
+                <Link to={`/activity?account=${encodeURIComponent(lineage.rolledInto.id)}`}>{lineage.rolledInto.name}</Link>
+                {lineage.rolledInto.on ? ` on ${lineage.rolledInto.on}` : ''}
+              </span>
+            ) : null}
+            {lineage.continuesFrom ? (
+              <span>
+                Continues from{' '}
+                <Link to={`/activity?account=${encodeURIComponent(lineage.continuesFrom.id)}`}>{lineage.continuesFrom.name}</Link>
+                {lineage.continuesFrom.on ? `, which matured on ${lineage.continuesFrom.on}` : ''}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
         <div className="drawer-fields">
+        {editing?.account.isIsa && editing.account.isaType === 'lifetime' && <LifetimeIsaDetail accountId={editing.account.id} />}
         <BankPicker options={options} selectedKey={providerKey} onSelect={(key) => { setProviderKey(key); setError(null); }} disabled={pending || providersLoading || providersError} />
         {providersLoading && <p className="hint" role="status">Loading your saved providers…</p>}
         {providersError && <div className="provider-load-error" role="alert"><p>Could not load your saved providers.</p><Button type="button" variant="outline" onClick={onRetryProviders}>Try again</Button></div>}
@@ -273,6 +326,30 @@ export function Drawer({
             ))}
           </select>
         </label>
+        {category === 'liability' ? (
+          <p className="hint" data-testid="liability-hint">
+            Record the amount you owe as a positive balance. It is subtracted in net worth and never counted as savings.
+          </p>
+        ) : category === 'pension' ? (
+          <p className="hint">Pensions count towards net worth only, not net savings, ISAs or FSCS.</p>
+        ) : null}
+        {category === 'liability' ? (
+          <>
+            <label>
+              APR (%)
+              <input value={apr} onChange={(event) => setApr(event.target.value)} inputMode="decimal" placeholder="6.9" />
+            </label>
+            <label>
+              Monthly payment (£)
+              <input value={monthlyPayment} onChange={(event) => setMonthlyPayment(event.target.value)} inputMode="decimal" placeholder="450" />
+            </label>
+            <label>
+              Ends
+              <input type="date" value={endsOn} onChange={(event) => setEndsOn(event.target.value)} />
+            </label>
+          </>
+        ) : null}
+        {category !== 'liability' && category !== 'pension' ? (
         <label>
           AER
           <input
@@ -281,6 +358,20 @@ export function Drawer({
             inputMode="decimal"
             placeholder="5.25"
           />
+          <DrawerSpread aer={aer} baseRateBps={baseRateBps} />
+          <DrawerReal aer={aer} cpiBps={cpiBps} />
+        </label>
+        ) : null}
+        <label>
+          Stale after (days)
+          <input
+            value={staleAfterDays}
+            onChange={(event) => setStaleAfterDays(event.target.value)}
+            inputMode="numeric"
+            placeholder={category === 'pension' ? '90' : '30'}
+            data-testid="stale-after-days"
+          />
+          <span className="hint">Pensions often update quarterly; try 90.</span>
         </label>
         <label>
           Opened
@@ -291,6 +382,17 @@ export function Drawer({
             required
           />
         </label>
+        <label>
+          Interest payment
+          <select aria-label="Interest payment" value={interestPayment ?? accountInterestPaymentDefault(type)}
+            onChange={(event) => setInterestPayment(event.target.value as InterestPayment)}>
+            <option value="monthly">Monthly</option>
+            <option value="annually">Annually, on the opening anniversary</option>
+            <option value="at_maturity">At maturity</option>
+          </select>
+          <span className="hint">Choose when interest is paid or becomes available. Log the actual payment date in Activity.</span>
+        </label>
+        {isTaxableSavingsAccount({ isIsa: !!showIsa, type }) && <p className="hint" data-testid="taxable-interest-note">Taxable interest: counts toward PSA.</p>}
         {type === 'regular_saver' ? (
           <>
             <label>
@@ -334,7 +436,7 @@ export function Drawer({
             />
           </label>
         ) : null}
-        {lockedIsa == null ? (
+        {lockedIsa == null && (category === 'cash' || category === 'investment') ? (
           <label className="check">
             <input
               type="checkbox"
@@ -343,10 +445,10 @@ export function Drawer({
             />
             ISA
           </label>
-        ) : (
+        ) : lockedIsa != null ? (
           <p className="hint">ISA type: {ISA_LABELS[lockedIsa]}</p>
-        )}
-        {showIsa && lockedIsa == null ? (
+        ) : null}
+        {showIsa && lockedIsa == null && (category === 'cash' || category === 'investment') ? (
           <label>
             ISA type
             <select
@@ -429,5 +531,29 @@ export function Drawer({
         </div>
       </form>
     </Dialog>
+  );
+}
+
+function DrawerSpread({ aer, baseRateBps }: { aer: string; baseRateBps: number | null }) {
+  if (baseRateBps == null) return null;
+  const spread = spreadOverBaseBps(parsePercentToBps(aer), baseRateBps);
+  if (spread == null) return null;
+  return (
+    <span className="hint" data-testid="drawer-spread">
+      <span className={spread < 0 ? 'spread-down' : 'spread-up'}>{formatSpreadBps(spread)}</span> over the{' '}
+      {formatBps(baseRateBps)} base rate
+    </span>
+  );
+}
+
+function DrawerReal({ aer, cpiBps }: { aer: string; cpiBps: number | null }) {
+  const real = realRateBps(parsePercentToBps(aer), cpiBps);
+  if (real == null || cpiBps == null) return null;
+  return (
+    <span className="hint" data-testid="drawer-real">
+      Real rate after inflation{' '}
+      <span className={real < 0 ? 'spread-down' : 'spread-up'}>{formatSignedRate(real)}</span> (CPI{' '}
+      {formatBps(cpiBps)})
+    </span>
   );
 }

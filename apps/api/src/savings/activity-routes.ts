@@ -5,6 +5,7 @@ import {
   providers,
   rateHistory,
   upsertBalanceSnapshot,
+  userSettings,
   type FinanceAuthDb,
 } from '@finance/db';
 import {
@@ -12,6 +13,7 @@ import {
   activityEntrySchema,
   activityWarnings,
   activityIsaSubscriptions,
+  isaTransferWarnings,
   accountSchema,
   addCalendarDays,
   balanceSnapshotCreateSchema,
@@ -20,6 +22,7 @@ import {
   londonDate,
   transferSchema,
   type ActivityEntryInput,
+  type TransferInput,
 } from '@finance/shared';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Hono } from 'hono';
@@ -70,7 +73,7 @@ export async function validateActivityAccount(
 export function registerActivityRoutes(app: Hono<ApiEnv>) {
   app.get('/api/activity', async (c) => {
     const { db, userId } = actor(c);
-    const [owned, banks, entries, snapshots, rates] = await Promise.all([
+    const [owned, banks, entries, snapshots, rates, settings] = await Promise.all([
       db.select().from(accounts).where(eq(accounts.userId, userId)).orderBy(asc(accounts.name)),
       db.select().from(providers).where(eq(providers.userId, userId)),
       db
@@ -88,9 +91,11 @@ export function registerActivityRoutes(app: Hono<ApiEnv>) {
         .from(rateHistory)
         .where(eq(rateHistory.userId, userId))
         .orderBy(desc(rateHistory.effectiveFrom)),
+      db.select().from(userSettings).where(eq(userSettings.userId, userId)),
     ]);
     return c.json({
       asOf: londonDate(),
+      dateOfBirth: settings[0]?.dateOfBirth ?? null,
       accounts: owned.map(accountJson),
       providers: banks.map(providerJson),
       entries: entries.map(contributionJson),
@@ -108,6 +113,7 @@ export function registerActivityRoutes(app: Hono<ApiEnv>) {
       db.transaction(async (tx) => {
         const saved = [];
         for (const item of input.entries) {
+          if (item.entry.kind === 'card_payment') throw new HttpError(400, 'Record linked card repayments in Credit cards.');
           if (item.entry.transferId || item.entry.kind.startsWith('transfer_'))
             throw new HttpError(400, 'Record linked transfers with the transfer form.');
           await validateActivityAccount(tx, userId, item.entry, item.id);
@@ -150,81 +156,7 @@ export function registerActivityRoutes(app: Hono<ApiEnv>) {
       throw new HttpError(400, 'Transfer identifier cannot be changed.');
     const saved = await write(() =>
       db.transaction(async (tx) => {
-        const owned = await tx
-          .select()
-          .from(accounts)
-          .where(
-            and(
-              eq(accounts.userId, userId),
-              inArray(accounts.id, [input.fromAccountId, input.toAccountId])
-            )
-          );
-        const source = owned.find((row) => row.id === input.fromAccountId);
-        const destination = owned.find((row) => row.id === input.toAccountId);
-        if (!source || !destination) throw new HttpError(404, 'Account not found');
-        if (c.req.method === 'PATCH') {
-          const existing = await tx
-            .select()
-            .from(contributions)
-            .where(and(eq(contributions.userId, userId), eq(contributions.transferId, input.id)));
-          if (existing.length !== 2) throw new HttpError(404, 'Transfer not found');
-          await tx
-            .delete(contributions)
-            .where(and(eq(contributions.userId, userId), eq(contributions.transferId, input.id)));
-        }
-        if (
-          input.isIsaTransfer &&
-          (!source.isIsa ||
-            !destination.isIsa ||
-            source.isaType === 'lifetime' ||
-            destination.isaType === 'lifetime')
-        )
-          throw new HttpError(
-            400,
-            'This form supports formal transfers between non-Lifetime ISAs. Record Lifetime ISA movements individually using provider-confirmed treatment.'
-          );
-        const outgoing = contributionForTransfer(input, source.id, false, false);
-        if (
-          source.isIsa &&
-          source.isFlexibleIsa &&
-          source.isaType !== 'lifetime' &&
-          !input.isIsaTransfer
-        ) {
-          outgoing.kind = 'withdrawal';
-          outgoing.isaTreatment = 'flexible_withdrawal';
-        }
-        const entries = [
-          outgoing,
-          contributionForTransfer(
-            input,
-            destination.id,
-            true,
-            destination.isIsa && !input.isIsaTransfer
-          ),
-        ];
-        const saved = [];
-        for (let i = 0; i < entries.length; i++) {
-          const entry = parseInput(activityEntrySchema, entries[i]);
-          await validateActivityAccount(tx, userId, entry);
-          const id = `${input.id}:${i}`;
-          const [inserted] = await tx
-            .insert(contributions)
-            .values({ id, userId, ...entry })
-            .onConflictDoNothing()
-            .returning();
-          const [existing] = inserted
-            ? [inserted]
-            : await tx
-                .select()
-                .from(contributions)
-                .where(and(eq(contributions.id, id), eq(contributions.userId, userId)));
-          if (!existing || !sameEntry(existing, entry))
-            throw new HttpError(
-              409,
-              'This transfer has already been recorded with different details.'
-            );
-          saved.push(contributionJson(existing));
-        }
+        const saved = await recordTransfer(tx, userId, input, c.req.method === 'PATCH');
         await recordAudit(tx, {
           userId,
           action: 'bulk_update',
@@ -319,4 +251,87 @@ export function registerActivityRoutes(app: Hono<ApiEnv>) {
 function sameEntry(row: typeof contributions.$inferSelect, input: ActivityEntryInput) {
   const saved = contributionCreateSchema.parse(contributionJson(row));
   return Object.entries(input).every(([key, value]) => saved[key as keyof typeof saved] === value);
+}
+
+/**
+ * Writes both sides of a linked transfer inside the caller's transaction.
+ * `replace` swaps an existing transfer with the same id (an edit).
+ * Shared by the transfers endpoint and the maturity rollover.
+ */
+export async function recordTransfer(
+  tx: Parameters<Parameters<FinanceAuthDb['transaction']>[0]>[0],
+  userId: string,
+  input: TransferInput,
+  replace: boolean
+) {
+  const owned = await tx
+    .select()
+    .from(accounts)
+    .where(
+      and(
+        eq(accounts.userId, userId),
+        inArray(accounts.id, [input.fromAccountId, input.toAccountId])
+      )
+    );
+  const source = owned.find((row) => row.id === input.fromAccountId);
+  const destination = owned.find((row) => row.id === input.toAccountId);
+  if (!source || !destination) throw new HttpError(404, 'Account not found');
+  const [settings] = await tx.select().from(userSettings).where(eq(userSettings.userId, userId));
+  const transferWarnings = isaTransferWarnings(input, owned, settings?.dateOfBirth ?? null);
+  if (transferWarnings.length) throw new HttpError(400, transferWarnings[0]!);
+  if (replace) {
+    const existing = await tx
+      .select()
+      .from(contributions)
+      .where(and(eq(contributions.userId, userId), eq(contributions.transferId, input.id)));
+    if (existing.length !== 2) throw new HttpError(404, 'Transfer not found');
+    await tx
+      .delete(contributions)
+      .where(and(eq(contributions.userId, userId), eq(contributions.transferId, input.id)));
+  }
+  if (
+    input.isIsaTransfer &&
+    (!source.isIsa ||
+      !destination.isIsa ||
+      source.isaType === 'lifetime' ||
+      destination.isaType === 'lifetime')
+  )
+    throw new HttpError(
+      400,
+      'This form supports formal transfers between non-Lifetime ISAs. Record Lifetime ISA movements individually using provider-confirmed treatment.'
+    );
+  const outgoing = contributionForTransfer(input, source.id, false, false, source);
+  const entries = [
+    outgoing,
+    contributionForTransfer(
+      input,
+      destination.id,
+      true,
+      destination.isIsa && !input.isIsaTransfer
+    ),
+  ];
+  const saved = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = parseInput(activityEntrySchema, entries[i]);
+    await validateActivityAccount(tx, userId, entry);
+    const id = `${input.id}:${i}`;
+    const [inserted] = await tx
+      .insert(contributions)
+      .values({ id, userId, ...entry })
+      .onConflictDoNothing()
+      .returning();
+    const [existing] = inserted
+      ? [inserted]
+      : await tx
+          .select()
+          .from(contributions)
+          .where(and(eq(contributions.id, id), eq(contributions.userId, userId)));
+    if (!existing || !sameEntry(existing, entry))
+      throw new HttpError(
+        409,
+        'This transfer has already been recorded with different details.'
+      );
+    saved.push(contributionJson(existing));
+  }
+  return saved;
 }

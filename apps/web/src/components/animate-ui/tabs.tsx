@@ -9,17 +9,19 @@ export function AnimatedTabs({
   onChange,
   items,
   children,
+  label = 'Account history views',
 }: {
   value: string;
   onChange: (value: string) => void;
   items: readonly { value: string; label: string }[];
   children: ReactNode;
+  label?: string;
 }) {
   const id = useId();
   const reduced = useReducedMotion();
   return (
     <Tabs.Root value={value} onValueChange={onChange}>
-      <Tabs.List className="activity-tabs" aria-label="Account history views">
+      <Tabs.List className="activity-tabs" aria-label={label}>
         {items.map((item) => (
           <Tabs.Trigger key={item.value} value={item.value} className="activity-tab">
             {value === item.value && (

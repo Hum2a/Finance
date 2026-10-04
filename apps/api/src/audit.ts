@@ -2,6 +2,7 @@ import { auditEvents, user, type FinanceAuthDb } from '@finance/db';
 import type { AuditEvent } from '@finance/shared';
 import { eq } from 'drizzle-orm';
 import { auditDetail } from './audit-detail';
+import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 
 export type AuditWrite = {
   userId: string | null;
@@ -12,7 +13,10 @@ export type AuditWrite = {
   ip?: string;
 };
 
-export async function recordAudit(db: Pick<FinanceAuthDb, 'insert'>, event: AuditWrite): Promise<void> {
+export async function recordAudit(
+  db: Pick<PgDatabase<PgQueryResultHKT>, 'insert'>,
+  event: AuditWrite
+): Promise<void> {
   await db.insert(auditEvents).values({
     id: crypto.randomUUID(),
     userId: event.userId,
@@ -24,8 +28,15 @@ export async function recordAudit(db: Pick<FinanceAuthDb, 'insert'>, event: Audi
   });
 }
 
-export async function recordOtpRequested(db: FinanceAuthDb, email: string, ip: string): Promise<void> {
-  const [existing] = await db.select({ id: user.id }).from(user).where(eq(user.email, email));
+export async function recordOtpRequested(
+  db: FinanceAuthDb,
+  email: string,
+  ip: string
+): Promise<void> {
+  const [existing] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.email, email));
   await recordAudit(db, {
     userId: existing?.id ?? null,
     action: 'otp_requested',

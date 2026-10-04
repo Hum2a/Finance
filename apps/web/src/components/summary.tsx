@@ -1,5 +1,5 @@
 import { Landmark, PiggyBank, TrendingUp, Wallet } from 'lucide-react';
-import type { AccountOverviewRow } from '@finance/shared';
+import { countsAsSavings, type AccountOverviewRow } from '@finance/shared';
 import { rowChange, summariseBalances } from '../sheet/model';
 import { MoneyTicker } from './magic-ui/number-ticker';
 import { StarBorder } from './react-bits/star-border';
@@ -11,8 +11,10 @@ export function SavingsSummary({
   rows: readonly AccountOverviewRow[];
   drafts?: Record<string, number>;
 }) {
+  // Pensions and liabilities appear in net worth, never in net savings.
+  const savings = rows.filter((row) => countsAsSavings(row.account));
   const totals = summariseBalances(
-    rows.map((row) => ({
+    savings.map((row) => ({
       balancePence: drafts[row.account.id] ?? row.latestBalancePence,
       isIsa: row.account.isIsa,
       isRegularSaver: row.account.type === 'regular_saver',
@@ -29,7 +31,7 @@ export function SavingsSummary({
           <MoneyTicker pence={totals.totalPence} />
         </strong>
         <span>
-          {rows.length} accounts · {new Set(rows.map((row) => row.provider.id)).size} providers
+          {savings.length} accounts · {new Set(savings.map((row) => row.provider.id)).size} providers
         </span>
       </StarBorder>
       <div className="summary-card">

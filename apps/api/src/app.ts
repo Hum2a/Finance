@@ -1,3 +1,5 @@
+import { registerIncomeRoutes } from './income/routes';
+import { registerReportRoutes } from './reports/routes';
 import { createAuthDb, type FinanceAuthDb } from '@finance/db';
 import {
   LOGIN_MESSAGE,
@@ -20,10 +22,21 @@ import {
   type RateLimitStore,
 } from './auth/rate-limit';
 import { readTestOtp, rememberTestOtp, testOtpHookEnabled } from './auth/test-otp';
+import { PASSKEY_PATHS } from './auth/passkey';
 import { registerDataRoutes } from './data/routes';
 import { HttpError } from './savings/http';
 import { registerSavingsRoutes } from './savings/routes';
 import { registerActivityRoutes } from './savings/activity-routes';
+import { registerCreditRoutes } from './credit/routes';
+import { registerReferenceRoutes } from './reference/routes';
+import { registerInterestRoutes } from './interest/routes';
+import { registerPsaRoutes } from './interest/psa-routes';
+import { registerPlanningRoutes } from './planning/routes';
+import { registerRolloverRoutes } from './rollover/routes';
+import { registerSpendingRoutes } from './spending/routes';
+import { registerNetWorthRoutes } from './net-worth/routes';
+import { registerNotificationRoutes } from './notifications/routes';
+import type { NotificationEmail } from './notifications/email';
 
 export type ApiBindings = {
   DATABASE_URL: string;
@@ -38,6 +51,8 @@ export type ApiBindings = {
 type AppVars = {
   user: { id: string; email: string; name: string };
   db: FinanceAuthDb;
+  /** Set by a route that streams its body; the pool closes when the stream ends. */
+  keepDbOpen?: boolean;
 };
 
 export type ApiEnv = { Bindings: ApiBindings; Variables: AppVars };
@@ -56,6 +71,7 @@ export type AppDeps = {
   secureCookies: boolean;
   rateLimit: RateLimitStore;
   sendEmail: (message: LoginEmail) => Promise<void>;
+  sendNotification?: (to: string, email: NotificationEmail, idempotencyKey: string) => Promise<void>;
   /** Local http only. Production createApp leaves this off. */
   testOtpHook?: boolean;
 };
@@ -144,8 +160,18 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
     const opened = deps.openDb();
     try {
       const auth = authFromDeps(deps, opened.db);
+      // Passkey changes are audited against the signed-in user, read before the change.
+      const changingPasskey = c.req.path === PASSKEY_PATHS.register || c.req.path === PASSKEY_PATHS.remove;
+      const before = changingPasskey ? await auth.api.getSession({ headers: c.req.raw.headers }).catch(() => null) : null;
       const response = await auth.handler(c.req.raw);
       await recordSuccessfulLogin(opened.db, c.req.path, c.req.method, response, clientIp(c.req.raw.headers));
+      if (before && response.ok)
+        await recordAudit(opened.db, {
+          userId: before.user.id,
+          action: c.req.path === PASSKEY_PATHS.register ? 'passkey_added' : 'passkey_removed',
+          entity: 'passkey',
+          ip: clientIp(c.req.raw.headers),
+        }).catch((error) => console.error('audit failed', error instanceof Error ? error.name : 'error'));
       return response;
     } finally {
       await opened.end?.();
@@ -160,6 +186,7 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
 
     const deps = getDeps(c.env);
     const opened = deps.openDb();
+    let release = opened.end;
     try {
       const auth = authFromDeps(deps, opened.db);
       let session: Awaited<ReturnType<typeof auth.api.getSession>> | null = null;
@@ -176,8 +203,14 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
       });
       c.set('db', opened.db);
       await next();
+      const body = c.res.body;
+      if (c.get('keepDbOpen') && body && release) {
+        const end = release;
+        release = undefined;
+        c.res = new Response(body.pipeThrough(new TransformStream({ flush: () => end() })), c.res);
+      }
     } finally {
-      await opened.end?.();
+      await release?.();
     }
   });
 
@@ -187,7 +220,18 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
 
   registerSavingsRoutes(app);
   registerActivityRoutes(app);
+  registerCreditRoutes(app);
+  registerReferenceRoutes(app);
+  registerInterestRoutes(app);
+  registerPsaRoutes(app);
+  registerPlanningRoutes(app);
+  registerRolloverRoutes(app);
+  registerSpendingRoutes(app);
+  registerNetWorthRoutes(app);
   registerDataRoutes(app);
+  registerIncomeRoutes(app);
+  registerReportRoutes(app);
+  registerNotificationRoutes(app, getDeps);
 
   app.onError((error, c) => {
     const response =
@@ -251,12 +295,16 @@ async function recordSuccessfulLogin(
 ): Promise<void> {
   const otpSignIn = method === 'POST' && path === '/api/auth/sign-in/email-otp';
   const magicLink = method === 'GET' && path.startsWith('/api/auth/magic-link/verify');
-  if (!otpSignIn && !magicLink) return;
+  const passkeySignIn = method === 'POST' && path === PASSKEY_PATHS.signIn;
+  if (!otpSignIn && !magicLink && !passkeySignIn) return;
   if (!response.ok && response.status !== 302) return;
   let userId: string | null = null;
-  if (otpSignIn) {
-    const body = (await response.clone().json().catch(() => null)) as { user?: { id?: unknown } } | null;
+  if (otpSignIn || passkeySignIn) {
+    const body = (await response.clone().json().catch(() => null)) as
+      | { user?: { id?: unknown }; session?: { userId?: unknown } }
+      | null;
     if (typeof body?.user?.id === 'string') userId = body.user.id;
+    else if (typeof body?.session?.userId === 'string') userId = body.session.userId;
     if (!userId) return;
   }
   try {
@@ -264,7 +312,7 @@ async function recordSuccessfulLogin(
       userId,
       action: 'login',
       entity: 'session',
-      detail: { method: otpSignIn ? 'otp' : 'magic-link' },
+      detail: { method: otpSignIn ? 'otp' : passkeySignIn ? 'passkey' : 'magic-link' },
       ip,
     });
   } catch (error) {

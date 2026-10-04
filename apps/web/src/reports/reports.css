@@ -1,0 +1,271 @@
+.report-page {
+  display: grid;
+  gap: 20px;
+  max-width: 1200px;
+  margin: 0 auto;
+  min-width: 0;
+}
+.report-header {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.report-header h1 {
+  margin: 8px 0;
+  font-size: clamp(1.65rem, 3vw, 2.4rem);
+  letter-spacing: -0.05em;
+}
+.report-header p {
+  margin: 8px 0;
+}
+.report-header .eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+.report-actions a {
+  color: var(--primary-foreground);
+}
+.report-actions label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.8rem;
+}
+.report-actions select {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--foreground);
+  background: var(--surface);
+}
+.report-section {
+  padding: 24px;
+  min-width: 0;
+}
+.report-section h2 {
+  font-size: 1.15rem;
+  margin: 0 0 12px;
+  letter-spacing: -0.025em;
+}
+.report-muted,
+.report-section small {
+  color: var(--muted);
+}
+.report-hero .inner-content {
+  padding: 26px;
+  text-align: left;
+}
+.report-hero strong {
+  font-size: clamp(1.6rem, 4vw, 3rem);
+  letter-spacing: -0.05em;
+}
+.report-hero p {
+  max-width: 750px;
+}
+.report-print-money {
+  display: none;
+}
+.report-table-scroll {
+  overflow-x: auto;
+  border-radius: 12px;
+}
+.report-table-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.875rem;
+}
+.report-table-scroll th,
+.report-table-scroll td {
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.report-table-scroll thead th {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.report-table-scroll tbody th {
+  font-weight: 500;
+  min-width: 160px;
+}
+.report-table-scroll td {
+  font-variant-numeric: tabular-nums;
+  min-width: 100px;
+}
+.report-table-scroll small {
+  display: block;
+  margin-top: 5px;
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.report-total {
+  display: flex;
+  justify-content: flex-end;
+  gap: 24px;
+}
+.report-metrics,
+.report-limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 18px;
+  margin: 20px 0;
+}
+.report-metrics > div,
+.report-limits > div {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  background: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.report-metrics span {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.report-metrics strong {
+  font-size: 1.2rem;
+}
+.report-limits progress {
+  width: 100%;
+  accent-color: var(--primary);
+  height: 8px;
+}
+.report-section li {
+  margin-bottom: 8px;
+  line-height: 1.65;
+}
+.report-skeleton {
+  min-height: 150px;
+  opacity: 0.5;
+}
+@media (max-width: 640px) {
+  .report-section {
+    padding: 18px 14px;
+  }
+  .report-actions {
+    width: 100%;
+  }
+  .report-header {
+    gap: 12px;
+  }
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+  html:has(.report-page),
+  body:has(.report-page),
+  body:has(.report-page) #root {
+    background: white !important;
+    color: #111 !important;
+  }
+  body:has(.report-page) .sidebar,
+  body:has(.report-page) .workspace-bar,
+  body:has(.report-page) .skip-link,
+  .report-actions,
+  .report-no-print,
+  .report-hero .border-gradient-top,
+  .report-hero .border-gradient-bottom {
+    display: none !important;
+  }
+  body:has(.report-page) .app-shell,
+  body:has(.report-page) .workspace {
+    display: block;
+    width: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+  }
+  body:has(.report-page) .main-content {
+    padding: 0;
+    margin: 0;
+    max-width: none;
+  }
+  .report-page {
+    display: block;
+    max-width: none;
+    font-size: 10pt;
+    color: #111;
+    opacity: 1 !important;
+    --muted: #444;
+    --border: #ccc;
+  }
+  .report-page * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+    background: transparent !important;
+    color: inherit;
+    animation: none !important;
+    transition: none !important;
+  }
+  .report-section,
+  .report-hero {
+    padding: 12px 0;
+    border: 0;
+    margin: 0 0 12px;
+    border-radius: 0;
+  }
+  .report-header h1 {
+    font-size: 22pt;
+  }
+  .report-hero .inner-content {
+    padding: 0;
+  }
+  .report-screen-money {
+    display: none;
+  }
+  .report-print-money {
+    display: inline;
+  }
+  .report-table-scroll {
+    overflow: visible;
+  }
+  .report-table-scroll table {
+    table-layout: fixed;
+    font-size: 9pt;
+  }
+  .report-table-scroll th,
+  .report-table-scroll td {
+    padding: 8px 5px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .report-table-scroll thead th {
+    white-space: normal;
+  }
+  .report-table-scroll tr,
+  .report-metrics > div {
+    break-inside: avoid;
+  }
+  .report-page h2 {
+    break-after: avoid;
+  }
+  .report-table-scroll thead {
+    display: table-header-group;
+  }
+  .report-metrics,
+  .report-limits {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .report-metrics > div,
+  .report-limits > div {
+    padding: 8px;
+    flex: 1 1 130px;
+    border-radius: 0;
+  }
+}

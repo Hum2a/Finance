@@ -1,0 +1,1 @@
+ALTER TABLE "accounts" ADD CONSTRAINT "accounts_interest_payment_ck" CHECK (interest_payment in ('monthly', 'annually', 'at_maturity'));

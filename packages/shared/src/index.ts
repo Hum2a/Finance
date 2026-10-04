@@ -1,13 +1,25 @@
 import { z } from 'zod';
 export * from './activity';
 export * from './activity-ledger';
+export * from './credit';
+export * from './reminders';
+export * from './rate-gap';
+export * from './interest-earned';
+export * from './forecast';
+export * from './fscs';
+export * from './real-returns';
+export * from './rollover';
+export * from './psa';
+export * from './spending';
+export * from './net-worth';
+export * from './quick-update';
 
 export { APP_TIMEZONE, MONEY_MINOR_UNIT, RATE_UNIT } from './constants';
 export { daysUntilTaxYearEnd, londonDate, taxYearEndDate, ukTaxYear } from './tax-year';
 export { addCalendarDays, addCalendarMonths, calendarDaysBetween, daysInCalendarMonth, eachCalendarDate } from './calendar';
 export { carryForwardBalances } from './carry-forward';
 export type { BalanceObservation, CarriedBalance, CarryForwardResult } from './carry-forward';
-export { ISA_ALLOWANCE_PENCE, summariseIsaAllowance } from './isa-allowance';
+export { ISA_LIMITS_BY_TAX_YEAR, limitsForTaxYear, isaTaxYears, summariseIsaAllowance } from './isa-allowance';
 export type {
   AllowanceBucket,
   IsaAllowanceLimits,
@@ -56,6 +68,8 @@ export {
   accountCreateSchema,
   accountSchema,
   accountSourceSchema,
+  accountInterestPaymentDefault,
+  interestPaymentSchema,
   accountStatusSchema,
   accountTypeSchema,
   accountUpdateSchema,
@@ -86,6 +100,7 @@ export type {
   ContributionCreate,
   ContributionUpdate,
   IsaType,
+  InterestPayment,
   Provider,
   ProviderCreate,
   ProviderUpdate,
@@ -107,6 +122,8 @@ export const healthResponseSchema = z.object({
   ok: z.literal(true),
 });
 
+export * from './lifetime-isa';
+
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
 
 export const LOGIN_MESSAGE = "If this address is registered, you'll get an email.";
@@ -118,3 +135,6 @@ export const loginRequestSchema = z.object({
 });
 
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
+
+export * from './self-assessment';
+export * from './report';

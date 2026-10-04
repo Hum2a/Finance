@@ -34,6 +34,19 @@ CREATE TABLE IF NOT EXISTS "account" (
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL
 );
+CREATE TABLE IF NOT EXISTS "passkey" (
+  id text PRIMARY KEY,
+  name text,
+  public_key text NOT NULL,
+  user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  credential_id text NOT NULL,
+  counter integer NOT NULL,
+  device_type text NOT NULL,
+  backed_up boolean NOT NULL,
+  transports text,
+  created_at timestamptz,
+  aaguid text
+);
 CREATE TABLE IF NOT EXISTS "verification" (
   id text PRIMARY KEY,
   identifier text NOT NULL,

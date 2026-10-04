@@ -90,3 +90,23 @@ describe('penceToPoundsInput', () => {
     expect(penceToPoundsInput(null)).toBe('');
   });
 });
+
+describe('pensions and liabilities', () => {
+  it('stores loan terms on the account, never an AER, and never an ISA', () => {
+    const parsed = parseAccountForm(
+      { ...base, type: 'loan', aer: '5.00', apr: '6.90', monthlyPayment: '450', endsOn: '2030-01-01', isIsa: true },
+      { providerId: 'bank', sortOrder: 0 },
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.aerBps).toBeNull();
+    expect(parsed.account).toMatchObject({ aprBps: 690, monthlyPaymentPence: 45_000, endsOn: '2030-01-01', isIsa: false, isaType: null, staleAfterDays: 30 });
+  });
+
+  it('keeps a per-account stale threshold and validates it', () => {
+    const pension = parseAccountForm({ ...base, type: 'pension_sipp', staleAfterDays: '90' }, { providerId: 'p', sortOrder: 0 });
+    expect(pension.ok && pension.account.staleAfterDays).toBe(90);
+    expect(pension.ok && pension.account.aprBps).toBeNull();
+    expect(parseAccountForm({ ...base, staleAfterDays: '0' }, { providerId: 'p', sortOrder: 0 }).ok).toBe(false);
+  });
+});

@@ -1,10 +1,15 @@
 import { createContext, useContext, type KeyboardEvent, type ReactNode } from 'react';
 import type { AccountOverviewRow } from '@finance/shared';
 import type { Editing } from './editing';
-import type { GroupMode, SheetGroup } from './model';
+import type { GroupMode, SheetColumn, SheetGroup } from './model';
 
 export type SheetContextValue = {
   asOf: string;
+  columns: readonly SheetColumn[];
+  baseRateBps: number | null;
+  cpiBps: number | null;
+  /** Providers whose banking licence is over the FSCS limit. */
+  overLimitProviderIds: ReadonlySet<string>;
   groups: SheetGroup<AccountOverviewRow>[];
   collapsed: Readonly<Record<string, boolean>>;
   toggleGroup: (key: string) => void;

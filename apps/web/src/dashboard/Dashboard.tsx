@@ -1,7 +1,13 @@
+import { TaxPotCard } from '../income/TaxPotCard';
+import '../income/income.css';
 import { useQuery } from '@tanstack/react-query';
 import {
   ISA_TYPES,
+  CATEGORY_LABELS,
+  accountCategory,
   allocateBalances,
+  countsAsSavings,
+  awaitingRollover,
   activityTotals,
   bonusEndingSoon,
   contributionSchema,
@@ -9,8 +15,11 @@ import {
   formatBps,
   formatPence,
   historyRange,
+  inflationFactor,
+  realGrowthPence,
   isaAllowanceResponseSchema,
-  lowestAerCandidates,
+  isaTaxYears,
+  ukTaxYear,
   maturingAccounts,
   rateHistorySchema,
   summariseRegularSaver,
@@ -19,6 +28,7 @@ import {
   type IsaType,
   type OverviewResponse,
   type Contribution,
+  type AllowanceBucket,
 } from '@finance/shared';
 import { useState } from 'react';
 import { motion } from 'motion/react';
@@ -29,6 +39,15 @@ import { SavingsSummary } from '../components/summary';
 import { loadOverview, request } from '../sheet/api';
 import { TYPE_LABELS } from '../sheet/model';
 import { SavingsChart, type ChartSeries } from './Chart';
+import { DebtSummary } from '../credit/DebtSummary';
+import { REFERENCE_RATES_KEY, loadReferenceRates } from '../rates/api';
+import { RateHealth } from './RateHealth';
+import { DepositProtection } from './DepositProtection';
+import { PsaPanel } from './PsaPanel';
+import { NetWorthPanel } from './NetWorthPanel';
+import { RolloverDialog } from '../rollover/RolloverDialog';
+import { ForecastPanel } from '../planning/ForecastPanel';
+import { usePlanningInputs } from '../planning/usePlanningInputs';
 
 const SPANS = [
   { days: 90, label: '90 days' },
@@ -46,7 +65,15 @@ const TYPE_COLOURS: Record<AccountType, string> = {
   lifetime_isa: '#f97316',
   current_account: '#94a3b8',
   other: '#a8a29e',
+  pension_workplace: '#6366f1',
+  pension_sipp: '#8b5cf6',
+  loan: '#ef4444',
+  student_loan: '#f87171',
+  mortgage: '#b91c1c',
+  other_liability: '#fca5a5',
 };
+
+const CATEGORY_COLOURS = { cash: '#38bdf8', investment: '#2dd4bf', pension: '#8b5cf6', liability: '#ef4444' } as const;
 
 const ISA_LABELS: Record<IsaType, string> = {
   cash: 'Cash',
@@ -65,8 +92,12 @@ const ISA_COLOURS: Record<IsaType, string> = {
 export function Dashboard() {
   const [span, setSpan] = useState<(typeof SPANS)[number]['days']>(365);
   const [splitTypes, setSplitTypes] = useState(false);
-  const overview = useQuery({ queryKey: ['overview'], queryFn: loadOverview });
+  const [selectedTaxYear, setSelectedTaxYear] = useState('');
+  const [rolling, setRolling] = useState<OverviewResponse['accounts'][number] | null>(null);
+  const [rolloverStatus, setRolloverStatus] = useState<string | null>(null);
+  const overview = useQuery({ queryKey: ['overview'], queryFn: () => loadOverview() });
   const asOf = overview.data?.asOf;
+  const taxYear = selectedTaxYear || (asOf ? ukTaxYear(asOf) : '');
   const range = asOf ? historyRange(asOf, span) : null;
   const history = useQuery({
     queryKey: ['history', range?.from, range?.to],
@@ -74,16 +105,31 @@ export function Dashboard() {
     queryFn: () => loadHistory(range?.from ?? '', range?.to ?? ''),
   });
   const allowance = useQuery({
-    queryKey: ['isa-allowance'],
-    queryFn: loadAllowance,
+    queryKey: ['isa-allowance', taxYear],
+    enabled: !!taxYear,
+    queryFn: () => loadAllowance(taxYear),
   });
   const rates = useQuery({ queryKey: ['rates'], queryFn: loadRates });
+  const referenceRates = useQuery({ queryKey: REFERENCE_RATES_KEY, queryFn: loadReferenceRates });
+  const planning = usePlanningInputs(overview.data);
   const contributions = useQuery({
     queryKey: ['contributions'],
     queryFn: loadContributions,
   });
 
-  const accounts = overview.data?.accounts ?? [];
+  const everything = overview.data?.accounts ?? [];
+  // Savings panels count cash and investments only; net worth adds pensions and liabilities.
+  const accounts = everything.filter((row) => countsAsSavings(row.account));
+  const categorySlices = allocateBalances(
+    everything
+      .filter((row) => accountCategory(row.account) !== 'liability')
+      .map((row) => ({
+        key: accountCategory(row.account),
+        label: CATEGORY_LABELS[accountCategory(row.account)],
+        colour: CATEGORY_COLOURS[accountCategory(row.account)],
+        balancePence: row.latestBalancePence,
+      }))
+  );
   const providerSlices = allocateBalances(
     accounts.map((row) => ({
       key: row.provider.id,
@@ -128,9 +174,9 @@ export function Dashboard() {
       })),
   }));
   const bonuses = asOf ? bonusEndingSoon(watchAccounts, asOf) : [];
-  const lowest = lowestAerCandidates(watchAccounts);
   const series = chartSeries(history.data, splitTypes);
   const funding = range ? activityTotals(contributions.data ?? [], range.from, range.to) : null;
+  const growth = realGrowth(history.data?.total, funding?.netFundingPence ?? 0, referenceRates.data ?? []);
 
   return (
     <motion.div
@@ -149,13 +195,22 @@ export function Dashboard() {
             Make space for what matters. See how your money is growing.
           </p>
         </div>
-        <Button variant="outline" asChild>
-          <Link to="/">
-            Update balances <ArrowUpRight size={16} />
-          </Link>
-        </Button>
+        <div className="toolbar-actions">
+          <Button variant="outline" asChild>
+            <Link to="/quick-update" data-testid="dashboard-quick-update">
+              Quick update
+            </Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link to="/">
+              Update balances <ArrowUpRight size={16} />
+            </Link>
+          </Button>
+        </div>
       </header>
       <SavingsSummary rows={accounts} />
+      <DebtSummary overview={overview.data} />
+      <NetWorthPanel rows={everything} range={range} />
       <section className="panel" data-testid="funding-analytics">
         <header className="panel-head">
           <div>
@@ -196,6 +251,19 @@ export function Dashboard() {
               <span>Fees and charges</span>
               <strong>{formatPence(funding?.feesPence ?? 0)}</strong>
             </div>
+            <div data-testid="real-growth">
+              <span>Growth after inflation</span>
+              <strong className={growth?.realPence != null && growth.realPence < 0 ? 'warn' : undefined}>
+                {growth?.realPence == null ? '—' : formatPence(growth.realPence)}
+              </strong>
+              <small className="hint">
+                {growth == null
+                  ? 'Needs balances at both ends'
+                  : growth.realPence == null
+                    ? `Nominal ${formatPence(growth.nominalPence)}; add CPI in Settings`
+                    : `Nominal ${formatPence(growth.nominalPence)}, deposits removed`}
+              </small>
+            </div>
           </div>
         )}
         <p className="hint">
@@ -220,6 +288,7 @@ export function Dashboard() {
                 void allowance.refetch();
                 void rates.refetch();
                 void contributions.refetch();
+                void referenceRates.refetch();
               }}
             >
               <RefreshCw size={16} />
@@ -251,19 +320,46 @@ export function Dashboard() {
           ) : null}
           {history.data ? <SavingsChart series={series} /> : null}
         </section>
+        <ForecastPanel inputs={planning.inputs} loading={planning.loading} failed={planning.failed} />
+        <RateHealth
+          rows={accounts}
+          asOf={asOf}
+          rates={referenceRates.data}
+          loading={referenceRates.isPending}
+          failed={referenceRates.isError}
+        />
         <div className="dash-cards">
           <Allocation title="By provider" slices={providerSlices} testId="allocation-provider" />
           <Allocation title="By type" slices={typeSlices} testId="allocation-type" />
+          <Allocation title="By category" slices={categorySlices} testId="allocation-category" />
+          <DepositProtection rows={accounts} asOf={asOf} />
           <section className="panel" aria-labelledby="isa-heading" data-testid="isa-card">
-            <h2 id="isa-heading">ISA allowance {allowance.data ? allowance.data.taxYear : ''}</h2>
+            <div className="panel-head isa-panel-head">
+              <h2 id="isa-heading">ISA allowance {taxYear}</h2>
+              <label className="isa-year-select">
+                <span className="sr-only">ISA tax year</span>
+                <select aria-label="ISA tax year" value={taxYear} onChange={(event) => setSelectedTaxYear(event.target.value)}>
+                  {asOf && isaTaxYears(accounts.map((row) => row.account.openedOn), asOf,
+                    (contributions.data ?? []).map((entry) => entry.contributedOn))
+                    .map((year) => <option key={year} value={year}>{year}</option>)}
+                </select>
+              </label>
+            </div>
             {allowance.data && asOf ? (
               <>
                 <p className="isa-remaining" data-testid="isa-remaining">
                   Remaining {formatPence(allowance.data.overall.remainingPence)}
                 </p>
-                <p className="hint" data-testid="isa-days">
+                {taxYear === ukTaxYear(asOf) && <p className="hint" data-testid="isa-days">
                   {daysLabel(daysUntilTaxYearEnd(asOf))}
-                </p>
+                </p>}
+                <IsaMeter label="Overall ISA" bucket={allowance.data.overall} colour="#2dd4bf" testId="isa-overall-meter" />
+                <IsaMeter label="Lifetime ISA" bucket={allowance.data.lifetime} colour={ISA_COLOURS.lifetime} testId="isa-lifetime-meter" />
+                {allowance.data.cash && <IsaMeter label="Cash ISA" bucket={allowance.data.cash} colour={ISA_COLOURS.cash} testId="isa-cash-meter" />}
+                {allowance.data.assumed && <p className="entry-warning" role="status">Limits not yet confirmed for {taxYear}; using the last known limits.</p>}
+                {allowance.data.cashLimitAssumesUnder65 && <p className="hint">Assuming you are under 65. <Link to="/settings">Add your date of birth</Link> for your age-specific limit.</p>}
+                {taxYear === '2026/27' && <p className="hint" data-testid="isa-next-year-note">From 6 April 2027, the cash ISA limit drops to £12,000 for savers who remain under 65 throughout the tax year. The overall limit stays £20,000.</p>}
+                <p className="eyebrow isa-breakdown-label">SUBSCRIPTIONS BY TYPE</p>
                 {ISA_TYPES.map((type) => (
                   <div key={type} className="meter">
                     <span>
@@ -285,6 +381,9 @@ export function Dashboard() {
                 <p className="hint">
                   Lifetime limit left {formatPence(allowance.data.lifetime.remainingPence)}
                 </p>
+                {allowance.data.lifetimeBonusPendingPence > 0 && <p className="entry-context" data-testid="lisa-dashboard-pending">
+                  LISA bonus pending {formatPence(allowance.data.lifetimeBonusPendingPence)} · all contribution years
+                </p>}
               </>
             ) : (
               <p className="hint">
@@ -292,6 +391,8 @@ export function Dashboard() {
               </p>
             )}
           </section>
+          <TaxPotCard />
+          <PsaPanel asOf={asOf} openedOn={accounts.map((row) => row.account.openedOn)} entryDates={(contributions.data ?? []).map((entry) => entry.contributedOn)} />
           <section className="panel" aria-labelledby="savers-heading" data-testid="regular-savers">
             <h2 id="savers-heading">Regular savers</h2>
             <SaverList
@@ -302,6 +403,26 @@ export function Dashboard() {
           </section>
           <section className="panel" aria-labelledby="maturity-heading">
             <h2 id="maturity-heading">Maturing in 90 days</h2>
+            {asOf && accounts.some((row) => awaitingRollover(row.account, asOf)) ? (
+              <ul className="plain" data-testid="matured-list">
+                {accounts
+                  .filter((row) => awaitingRollover(row.account, asOf))
+                  .map((row) => (
+                    <li key={row.account.id}>
+                      <strong>{row.account.name}</strong>
+                      <span className="warn">Matured {row.account.maturesOn}</span>
+                      <Button variant="outline" size="sm" onClick={() => setRolling(row)} data-testid={`dashboard-rollover-${row.account.id}`}>
+                        Matured – what next?
+                      </Button>
+                    </li>
+                  ))}
+              </ul>
+            ) : null}
+            {rolloverStatus ? (
+              <p role="status" className="hint">
+                {rolloverStatus}
+              </p>
+            ) : null}
             {maturing.length === 0 ? (
               <p className="hint">Nothing maturing in the next 90 days.</p>
             ) : (
@@ -317,6 +438,9 @@ export function Dashboard() {
                 ))}
               </ul>
             )}
+            {rolling && asOf ? (
+              <RolloverDialog row={rolling} rows={accounts} asOf={asOf} onClose={() => setRolling(null)} onDone={setRolloverStatus} />
+            ) : null}
           </section>
           <section className="panel" aria-labelledby="rates-heading" data-testid="rate-watch">
             <h2 id="rates-heading">Rate watch</h2>
@@ -331,21 +455,6 @@ export function Dashboard() {
                     <span className="hint">
                       {formatBps(row.aerBps)} ends {row.bonusEndsOn}
                       {row.daysLeft === 0 ? ' (today)' : ` · ${row.daysLeft}d`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <h3>Lowest AER</h3>
-            {lowest.length === 0 ? (
-              <p className="hint">No balances with a rate to compare.</p>
-            ) : (
-              <ul className="plain" data-testid="rate-watch-low">
-                {lowest.map((row) => (
-                  <li key={row.id}>
-                    <strong>{row.name}</strong>
-                    <span className="hint">
-                      {row.providerName} · {formatBps(row.aerBps)} · {formatPence(row.balancePence)}
                     </span>
                   </li>
                 ))}
@@ -518,6 +627,24 @@ function chartSeries(
   return [total, ...types];
 }
 
+/** Balance change over the range minus net deposits, then deflated by CPI. */
+function realGrowth(
+  total: readonly { date: string; balancePence: number | null }[] | undefined,
+  netDepositsPence: number,
+  rates: readonly { kind: string; rateBps: number; effectiveFrom: string }[],
+) {
+  const known = (total ?? []).filter((point) => point.balancePence != null);
+  const first = known[0];
+  const last = known.at(-1);
+  if (!first || !last || first === last) return null;
+  return realGrowthPence({
+    startPence: first.balancePence!,
+    endPence: last.balancePence!,
+    netDepositsPence,
+    inflationFactor: inflationFactor(rates, first.date, last.date),
+  });
+}
+
 function loadHistory(from: string, to: string) {
   const params = new URLSearchParams({ from, to });
   return request(`/api/balances/history?${params}`).then((body) =>
@@ -525,8 +652,20 @@ function loadHistory(from: string, to: string) {
   );
 }
 
-function loadAllowance() {
-  return request('/api/isa/allowance').then((body) => isaAllowanceResponseSchema.parse(body));
+function IsaMeter({ label, bucket, colour, testId }: { label: string; bucket: AllowanceBucket; colour: string; testId: string }) {
+  return <div className="meter" data-testid={testId}>
+    <span>{label} <strong>{formatPence(bucket.usedPence)} of {formatPence(bucket.limitPence)}</strong></span>
+    <div className="bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={bucket.limitPence}
+      aria-valuenow={Math.max(0, Math.min(bucket.limitPence, bucket.usedPence))}
+      aria-valuetext={`${formatPence(bucket.usedPence)} of ${formatPence(bucket.limitPence)}`}>
+      <motion.span initial={{ width: 0 }} animate={{ width: barWidth(bucket.usedPence, bucket.limitPence) }} style={{ background: colour }} />
+    </div>
+    {bucket.remainingPence < 0 && <p className="entry-warning">Over the limit by {formatPence(-bucket.remainingPence)}.</p>}
+  </div>;
+}
+
+function loadAllowance(taxYear: string) {
+  return request(`/api/isa/allowance?tax_year=${encodeURIComponent(taxYear)}`).then((body) => isaAllowanceResponseSchema.parse(body));
 }
 
 function loadRates() {

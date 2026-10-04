@@ -4,6 +4,9 @@ import {
   parsePoundsToPence,
   parsePercentToBps,
   transferSchema,
+  activityWarnings,
+  isaTransferWarnings,
+  contributionForTransfer,
   type ActivityResponse,
   type TransferInput,
   type BalanceSnapshot,
@@ -45,22 +48,57 @@ export function TransferForm({
     destination?.isIsa &&
     source.isaType !== 'lifetime' &&
     destination.isaType !== 'lifetime';
+  const input = transferSchema.safeParse({
+    id: id.current,
+    fromAccountId: from,
+    toAccountId: to,
+    amountPence: parsePoundsToPence(amount),
+    sentOn: sent,
+    receivedOn: received,
+    isPlanned: planned,
+    isIsaTransfer: !!formalEligible && isa,
+    note: note.trim() || null,
+  });
+  const transferWarnings = (includeAllowance: boolean) => input.success
+    ? (
+        [
+          [source, false],
+          [destination, true],
+        ] as const
+      ).flatMap(([account, incoming]) =>
+        account
+          ? activityWarnings(
+              account,
+              contributionForTransfer(
+                input.data,
+                account.id,
+                incoming,
+                incoming && account.isIsa && !input.data.isIsaTransfer,
+                account
+              ),
+              data.asOf,
+              includeAllowance ? { ...data, entries: [
+                ...data.entries.filter((entry) => entry.transferId !== input.data.id),
+                ...(incoming && source ? [{
+                  ...contributionForTransfer(input.data, source.id, false, false, source),
+                  id: 'preview:transfer-out', userId: source.userId, isPlanned: false,
+                }] : []),
+              ] } : undefined
+            ).map((warning) => account.name + ': ' + warning)
+          : []
+      ).concat(isaTransferWarnings(input.data, data.accounts, data.dateOfBirth ?? null))
+    : [];
+  const dateWarnings = transferWarnings(true);
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError('');
-    const input = transferSchema.safeParse({
-      id: id.current,
-      fromAccountId: from,
-      toAccountId: to,
-      amountPence: parsePoundsToPence(amount),
-      sentOn: sent,
-      receivedOn: received,
-      isPlanned: planned,
-      isIsaTransfer: !!formalEligible && isa,
-      note: note.trim() || null,
-    });
     if (!input.success) {
       setError(input.error.issues[0]?.message ?? 'Check the transfer.');
+      return;
+    }
+    const blockingWarnings = transferWarnings(false);
+    if (blockingWarnings.length) {
+      setError(blockingWarnings[0]!);
       return;
     }
     setPending(true);
@@ -91,6 +129,11 @@ export function TransferForm({
       testId="transfer-form"
     >
       <form className="activity-form" onSubmit={submit}>
+        {dateWarnings.map((warning) => (
+          <p className="entry-warning" role="status" key={warning}>
+            {warning}
+          </p>
+        ))}
         <label>
           From account
           <select value={from} onChange={(event) => setFrom(event.target.value)} required>
