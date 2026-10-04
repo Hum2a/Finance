@@ -41,6 +41,7 @@ export const ACCOUNT_COLUMNS = [
   'aprBps',
   'monthlyPaymentPence',
   'endsOn',
+  'pennyChallenge',
   'sortOrder',
   'notes',
   'createdAt',

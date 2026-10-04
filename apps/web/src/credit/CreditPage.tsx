@@ -68,6 +68,8 @@ import {
   StatementForm,
   type EntryDraft,
 } from './Forms';
+import { UnitField } from '../components/ui/UnitField';
+import { poundsField } from '../components/ui/unit-field';
 
 type Editor =
   | { type: 'card'; initial: CreditCard | null }
@@ -1152,7 +1154,7 @@ function PayoffPlanner({
   asOf: string;
 }) {
   const [amount, setAmount] = useState(
-    card.directDebitAmountPence ? formatPence(card.directDebitAmountPence) : ''
+    card.directDebitAmountPence ? poundsField(card.directDebitAmountPence) : ''
   );
   const [rate, setRate] = useState((card.purchaseAprBps / 100).toFixed(2));
   const pence = parsePoundsToPence(amount);
@@ -1164,20 +1166,12 @@ function PayoffPlanner({
       <h3>Explore a fixed repayment</h3>
       <div className="form-pair">
         <label>
-          Monthly repayment (£)
-          <input
-            value={amount}
-            inputMode="decimal"
-            onChange={(event) => setAmount(event.target.value)}
-          />
+          Monthly repayment
+          <UnitField unit="£" value={amount} onChange={setAmount} placeholder="25.00" />
         </label>
         <label>
-          APR for this estimate (%)
-          <input
-            value={rate}
-            inputMode="decimal"
-            onChange={(event) => setRate(event.target.value)}
-          />
+          APR for this estimate
+          <UnitField unit="%" value={rate} onChange={setRate} placeholder="24.90" />
         </label>
       </div>
       {plan &&

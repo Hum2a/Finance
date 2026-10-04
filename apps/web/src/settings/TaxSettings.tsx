@@ -10,6 +10,7 @@ import {
   type TaxBand,
 } from '@finance/shared';
 import { AnimatedButton } from '../components/animate-ui/button';
+import { UnitField } from '../components/ui/UnitField';
 import { loadOverview, request } from '../sheet/api';
 import { penceToPoundsInput } from '../sheet/account-form';
 
@@ -128,14 +129,14 @@ export function TaxSettings() {
             </label>
           </div>
           <label>
-            Other annual taxable income (£){' '}
+            Other annual taxable income{' '}
             <span className="hint">optional</span>
-            <input
-              aria-label="Other annual taxable income"
+            <UnitField
+              unit="£"
+              aria-label="Other annual taxable income £"
               value={value}
-              inputMode="decimal"
-              onChange={(event) => {
-                setIncome(event.target.value);
+              onChange={(next) => {
+                setIncome(next);
                 setStatus('');
               }}
               placeholder="Leave blank if unknown"

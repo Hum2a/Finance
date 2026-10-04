@@ -1,30 +1,58 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { AppShell } from './AppShell';
+import { AnimatedButton } from './components/animate-ui/button';
+import { londonDate, pennyChallengeCatchUpResponseSchema, pennyChallengeSessionSchema } from '@finance/shared';
+import { useQueryClient } from '@tanstack/react-query';
 
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const [status, setStatus] = useState<'loading' | 'ok' | 'no'>('loading');
+  const [status, setStatus] = useState<'loading' | 'ok' | 'no' | 'error'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const checkedDay = useRef<string | null>(null);
+  const queries = useQueryClient();
 
   useEffect(() => {
     let cancelled = false;
     fetch('/api/me', { credentials: 'include' })
-      .then((response) => {
-        if (!cancelled) setStatus(response.ok ? 'ok' : 'no');
+      .then(async (response) => {
+        if (cancelled) return;
+        if (!response.ok) { setStatus(response.status === 401 ? 'no' : 'error'); return; }
+        const session = pennyChallengeSessionSchema.parse(await response.json());
+        if (!session.hasDailySavers) { checkedDay.current = londonDate(); if (!cancelled) setStatus('ok'); return; }
+        // Complete catch-up before any screen reads its balances. The server cursor makes retries safe.
+        const caughtUp = await fetch('/api/penny-challenges/catch-up', { method: 'POST', credentials: 'include' });
+        if (caughtUp.ok) {
+          const result = pennyChallengeCatchUpResponseSchema.parse(await caughtUp.json());
+          checkedDay.current = result.checkedOn;
+          if (!cancelled) { queries.removeQueries(); setStatus('ok'); }
+        } else if (!cancelled) setStatus(caughtUp.status === 401 ? 'no' : 'error');
       })
       .catch(() => {
-        if (!cancelled) setStatus('no');
+        if (!cancelled) setStatus('error');
       });
     return () => {
       cancelled = true;
     };
+  }, [attempt, queries]);
+
+  useEffect(() => {
+    const revisit = () => {
+      if (document.visibilityState === 'visible' && checkedDay.current && checkedDay.current !== londonDate()) {
+        checkedDay.current = null; setStatus('loading'); setAttempt((value) => value + 1);
+      }
+    };
+    window.addEventListener('focus', revisit);
+    document.addEventListener('visibilitychange', revisit);
+    return () => { window.removeEventListener('focus', revisit); document.removeEventListener('visibilitychange', revisit); };
   }, []);
 
   if (status === 'loading')
     return (
       <main className="login">
-        <p>Loading</p>
+        <p role="status">Opening your workspace and checking daily savers…</p>
       </main>
     );
   if (status === 'no') return <Navigate to="/login" replace />;
+  if (status === 'error') return <main className="login"><p role="alert">Could not open your workspace or check daily savers. Your recorded data is safe.</p><AnimatedButton onClick={() => { setStatus('loading'); setAttempt((value) => value + 1); }}>Try again</AnimatedButton></main>;
   return <AppShell>{children}</AppShell>;
 }

@@ -24,12 +24,14 @@ import { accountEditPatch, lockedIsaType, parseAccountForm, penceToPoundsInput }
 import { TYPE_LABELS } from './model';
 import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
+import { UnitField } from '../components/ui/UnitField';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { BankPicker, CUSTOM_PROVIDER } from '../providers/BankPicker';
 import { existingProviderForName, normaliseProviderName, providerOptionForKey, providerOptions } from '../providers/options';
 import { BankLogo } from '../components/bank-logo';
 import { Button } from '../components/ui/button';
 import { LifetimeIsaDetail } from './LifetimeIsaDetail';
+import { PennyChallengePanel } from './PennyChallengePanel';
 
 const COLOURS = [
   '#3b82f6',
@@ -272,6 +274,7 @@ export function Drawer({
           </div>
         ) : null}
         <div className="drawer-fields">
+        {editing && <PennyChallengePanel account={editing.account} asOf={asOf} onSaved={onCreated} />}
         {editing?.account.isIsa && editing.account.isaType === 'lifetime' && <LifetimeIsaDetail accountId={editing.account.id} />}
         <BankPicker options={options} selectedKey={providerKey} onSelect={(key) => { setProviderKey(key); setError(null); }} disabled={pending || providersLoading || providersError} />
         {providersLoading && <p className="hint" role="status">Loading your saved providers…</p>}
@@ -337,12 +340,12 @@ export function Drawer({
         {category === 'liability' ? (
           <>
             <label>
-              APR (%)
-              <input value={apr} onChange={(event) => setApr(event.target.value)} inputMode="decimal" placeholder="6.9" />
+              APR
+              <UnitField unit="%" value={apr} onChange={setApr} placeholder="6.9" />
             </label>
             <label>
-              Monthly payment (£)
-              <input value={monthlyPayment} onChange={(event) => setMonthlyPayment(event.target.value)} inputMode="decimal" placeholder="450" />
+              Monthly payment
+              <UnitField unit="£" value={monthlyPayment} onChange={setMonthlyPayment} placeholder="450" />
             </label>
             <label>
               Ends
@@ -353,12 +356,7 @@ export function Drawer({
         {category !== 'liability' && category !== 'pension' ? (
         <label>
           AER
-          <input
-            value={aer}
-            onChange={(event) => setAer(event.target.value)}
-            inputMode="decimal"
-            placeholder="5.25"
-          />
+          <UnitField unit="%" value={aer} onChange={setAer} placeholder="5.25" />
           <DrawerSpread aer={aer} baseRateBps={baseRateBps} />
           <DrawerReal aer={aer} cpiBps={cpiBps} />
         </label>
@@ -397,12 +395,7 @@ export function Drawer({
           <>
             <label>
               Monthly limit
-              <input
-                value={monthlyLimit}
-                onChange={(event) => setMonthlyLimit(event.target.value)}
-                inputMode="decimal"
-                placeholder="250"
-              />
+              <UnitField unit="£" value={monthlyLimit} onChange={setMonthlyLimit} placeholder="250" />
             </label>
             <label>
               Deposit day

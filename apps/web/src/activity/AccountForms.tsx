@@ -15,6 +15,8 @@ import {
 import { useRef, useState, type FormEvent } from 'react';
 import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
+import { UnitField } from '../components/ui/UnitField';
+import { poundsField } from '../components/ui/unit-field';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { saveCheckpoint, saveRate, saveTransfer } from './api';
 
@@ -34,7 +36,7 @@ export function TransferForm({
   const id = useRef(initial?.id ?? crypto.randomUUID());
   const [from, setFrom] = useState(initial?.fromAccountId ?? accountId);
   const [to, setTo] = useState(initial?.toAccountId ?? '');
-  const [amount, setAmount] = useState(initial ? formatPence(initial.amountPence) : '');
+  const [amount, setAmount] = useState(initial ? poundsField(initial.amountPence) : '');
   const [sent, setSent] = useState(initial?.sentOn ?? data.asOf);
   const [received, setReceived] = useState(initial?.receivedOn ?? data.asOf);
   const [planned, setPlanned] = useState(initial?.isPlanned ?? false);
@@ -150,13 +152,8 @@ export function TransferForm({
           </select>
         </label>
         <label>
-          Transfer amount (£)
-          <input
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            inputMode="decimal"
-            required
-          />
+          Transfer amount
+          <UnitField unit="£" value={amount} onChange={setAmount} placeholder="250.00" required />
         </label>
         <div className="form-pair">
           <label>
@@ -248,7 +245,7 @@ export function CheckpointForm({
 }: Props & { initial: BalanceSnapshot | null }) {
   const [account, setAccount] = useState(initial?.accountId ?? accountId);
   const [date, setDate] = useState(initial?.recordedOn ?? data.asOf);
-  const [balance, setBalance] = useState(initial ? formatPence(initial.balancePence) : '');
+  const [balance, setBalance] = useState(initial ? poundsField(initial.balancePence) : '');
   const [note, setNote] = useState(initial?.note ?? '');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -308,13 +305,8 @@ export function CheckpointForm({
           </select>
         </label>
         <label>
-          Closing balance (£)
-          <input
-            inputMode="decimal"
-            value={balance}
-            onChange={(event) => setBalance(event.target.value)}
-            required
-          />
+          Closing balance
+          <UnitField unit="£" value={balance} onChange={setBalance} placeholder="1,234.56" required />
         </label>
         <label>
           Statement date
@@ -423,14 +415,8 @@ export function RateForm({
           </select>
         </label>
         <label>
-          AER (%)
-          <input
-            inputMode="decimal"
-            value={rate}
-            onChange={(event) => setRate(event.target.value)}
-            placeholder="5.25"
-            required
-          />
+          AER
+          <UnitField unit="%" value={rate} onChange={setRate} placeholder="5.25" required />
         </label>
         <label>
           Effective date

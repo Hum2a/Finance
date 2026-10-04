@@ -1,0 +1,65 @@
+.unit-field {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  transition:
+    border-color 160ms ease-out,
+    box-shadow 160ms ease-out;
+}
+
+.unit-field:hover {
+  border-color: color-mix(in srgb, var(--foreground) 28%, var(--border));
+}
+
+.unit-field:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.unit-field:has(input:disabled) {
+  opacity: 0.55;
+}
+
+.unit-field input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 10px 12px;
+}
+
+.unit-field input:focus-visible {
+  outline: none;
+}
+
+.unit-field-adornment {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+}
+
+.unit-field-money .unit-field-adornment {
+  padding-left: 12px;
+}
+
+.unit-field-money input {
+  padding-left: 6px;
+}
+
+.unit-field-percent .unit-field-adornment {
+  padding-right: 12px;
+}
+
+.unit-field-percent input {
+  padding-right: 6px;
+}

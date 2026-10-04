@@ -190,6 +190,11 @@ export function registerActivityRoutes(app: Hono<ApiEnv>) {
     if (!Number.isSafeInteger(input.balancePence) || Math.abs(input.balancePence) > 2_147_483_647)
       throw new HttpError(400, 'Balance is outside the supported range.');
     const saved = await db.transaction(async (tx) => {
+      // Serialize statements with daily saver catch-up so confirmed balances always win.
+      const [locked] = await tx.select().from(accounts)
+        .where(and(eq(accounts.id, input.accountId), eq(accounts.userId, userId))).for('update');
+      if (!locked) throw new HttpError(404, 'Account not found');
+      if (locked.archivedAt) throw new HttpError(400, 'Restore this account before changing its activity.');
       const [row] = await upsertBalanceSnapshot(tx, {
         id: crypto.randomUUID(),
         userId,

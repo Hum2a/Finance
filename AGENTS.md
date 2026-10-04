@@ -103,6 +103,7 @@
 - An invalid address gets `Enter a valid email address.` and no email.
 - Passkeys (`@better-auth/passkey`, table `passkey`) are the other sign-in: only a signed-in user can register one (a fresh session is required), from Settings, and a passkey never creates a user. User creation is allowed only when the new email equals `app.login_email` for that request.
 - The relying party comes from `WEB_ORIGIN` via `relyingParty`: `finance.humza.website` in production, `localhost` locally (an IP cannot be an RP ID, so use http://localhost for passkeys).
+- `authTrustedOrigins` trusts `WEB_ORIGIN`, those loopback origins, and both `http://finance.humza.website` and `https://finance.humza.website`. Local Wrangler rewrites a browser origin of `http://127.0.0.1:8787` to the http site origin, so sign-in from the Worker port needs that origin. Passkey ceremonies still use the relying-party list only.
 - Audit `passkey_added`, `passkey_removed`, and `login` with `{ method: 'passkey' }`; never store credential material.
 - Sessions last 90 days, refresh on use, and use an httpOnly, Secure, SameSite=Lax cookie.
 - Secure is on when `WEB_ORIGIN` is https, so local http dev can still store the cookie.
@@ -151,6 +152,15 @@
 - Pass each account's `stale_after_days` (default 30) to `isBalanceStale`. Missing balances stay unknown, not fabricated zeroes.
 - Overview defaults to active accounts; `?include=matured` includes history, and savings totals exclude matured accounts. Provider/account deletion archives unless `confirm=true`.
 - Reuse shared carry-forward/activity helpers. Observations before a range can supply opening values; a date with no prior observation remains unknown.
+
+### Daily 1p challenges
+
+- `accounts.penny_challenge` is an optional opt-in configuration for active, manual, non-ISA cash accounts. Use shared `pennyChallengeEligible`, schemas and `penny-challenge.ts` integer-pence/calendar-day helpers. Day 1 pays the chosen increment, day N pays N times it; supported lengths are 364 and 365 days.
+- Catch up through the current London day on sign-in/app opening and on returning to a visible app after the London date changes. `/api/me` reports whether enabled savers exist; the web guard waits for authenticated `POST /api/penny-challenges/catch-up` before showing financial data. Failures need a retry, not stale figures. Do not add a cron, timer, scheduled-handler dependency or mutation to a GET request.
+- Lock user-owned account rows in a consistent order, then write deposits, `processedThrough` and audits in one transaction. Deterministic per-account/day contribution IDs and the cursor prevent repeat payments across sessions. Pause/resume retains recorded history; resumed challenges catch up missed days. Once processed, the calculation settings are fixed.
+- Statements are authoritative and already include same-day payments. Skip days through the latest statement; skip matching posted, balance-affecting deposits. Create an explicit user-supplied opening checkpoint only when no statement exists. Calculated deposits are posted only after explicit opt-in, labelled as assuming bank deposits succeeded, and never turn existing planned entries into received money. No funds move at the bank.
+- Keep challenge settings/cursor in CSV and JSON account backups. Older backups without the field restore with automation off. Challenge setup uses its dedicated PUT endpoint; ordinary account create/update must not accept a client-supplied cursor. Reject incompatible account changes until the challenge is paused.
+- Update `docs/penny-challenge.md` and test missed days, month/leap-year/London midnight boundaries, completion, pause/resume, duplicate prevention, statement precedence, ownership/RLS and transactional rollback when changing this feature.
 
 ## 120 - Activity statements and linked transfers
 

@@ -21,7 +21,7 @@ test('logs a LISA contribution with a planned bonus, shows pending in the drawer
   await page.goto(`/activity?account=${account.id}`);
   await page.getByRole('button', { name: 'Record payment', exact: true }).click();
   const form = page.getByTestId('entry-form');
-  await form.getByLabel('Amount (£)', { exact: true }).fill('250');
+  await form.getByRole('textbox', { name: 'Amount £', exact: true }).fill('250');
   await expect(form.getByTestId('lisa-bonus-offer')).toContainText('£62.50');
   await form.getByLabel('Create planned government bonus').check();
   await form.getByRole('button', { name: 'Record payment', exact: true }).click();
@@ -37,11 +37,11 @@ test('logs a LISA contribution with a planned bonus, shows pending in the drawer
   await page.getByTestId(`edit-account-${account.id}`).click();
   const detail = page.getByTestId('lisa-detail');
   await expect(detail.getByTestId('lisa-bonus-pending')).toContainText('£62.50');
-  await detail.getByLabel('Amount to withdraw (£)').fill('10000');
+  await detail.getByRole('textbox', { name: 'Amount to withdraw £', exact: true }).fill('10000');
   await expect(detail).toContainText('£2,500.00');
   await expect(detail).toContainText('£7,500.00');
   await expect(detail).toContainText('£500.00');
-  await detail.getByLabel('Amount to withdraw (£)').press('Enter');
+  await detail.getByRole('textbox', { name: 'Amount to withdraw £', exact: true }).press('Enter');
   await expect(page.getByTestId('account-drawer')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await detail.locator('h3').evaluate((element) => element.scrollIntoView({ block: 'start' }));

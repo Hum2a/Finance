@@ -19,6 +19,7 @@ import { Landmark, RefreshCw, ThermometerSun, Trophy } from 'lucide-react';
 import { DateField, MonthField } from '../components/date-field/DateField';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
+import { UnitField } from '../components/ui/UnitField';
 import { ApiError } from '../sheet/api';
 import { REFERENCE_RATES_KEY, loadReferenceRates, refreshBaseRate, refreshCpi, saveReferenceRate } from '../rates/api';
 
@@ -190,13 +191,13 @@ function RateForm({
   return (
     <form className={compact ? 'rate-form compact' : 'rate-form'} onSubmit={submit} noValidate>
       <label>
-        {label} (%)
-        <input
+        {label}
+        <UnitField
+          unit="%"
           value={rate}
-          inputMode="decimal"
           placeholder="4.75"
           data-testid={`${testId}-input`}
-          onChange={(event) => setRate(event.target.value)}
+          onChange={setRate}
         />
       </label>
       <label>
@@ -299,8 +300,8 @@ function CpiSettings() {
       ) : null}
       <form className="rate-form" onSubmit={submit} noValidate>
         <label>
-          CPI annual rate (%)
-          <input value={rate} inputMode="text" placeholder="3.1" data-testid="cpi-input" onChange={(event) => setRate(event.target.value)} />
+          CPI annual rate
+          <UnitField unit="%" value={rate} inputMode="text" placeholder="3.1" data-testid="cpi-input" onChange={setRate} />
         </label>
         <label>
           Month it covers

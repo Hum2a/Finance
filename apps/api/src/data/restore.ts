@@ -12,7 +12,7 @@ import {
   userSettings,
   type FinanceAuthDb,
 } from '@finance/db';
-import type { Backup } from '@finance/shared';
+import { pennyChallengeEligible, type Backup } from '@finance/shared';
 import { eq } from 'drizzle-orm';
 import { HttpError } from '../savings/http';
 import { assertPlanningBackup, restorePlanning, savePlanning } from './planning-restore';
@@ -41,6 +41,9 @@ export function assertBackupGraph(backup: Backup): void {
   );
   const days = new Set<string>();
   for (const account of backup.accounts) {
+    if (account.pennyChallenge && (account.pennyChallenge.startOn < account.openedOn ||
+      (account.pennyChallenge.enabled && account.status === 'active' && !account.archivedAt && !pennyChallengeEligible(account))))
+      throw new HttpError(400, 'Daily challenge requires a manual non-ISA cash account and a valid start date.');
     if (!providerIds.has(account.providerId))
       throw new HttpError(400, 'Account provider is missing');
     if (account.rolledIntoAccountId && !accountIds.has(account.rolledIntoAccountId))
@@ -275,6 +278,7 @@ export async function replaceUserData(
           aprBps: row.aprBps,
           monthlyPaymentPence: row.monthlyPaymentPence,
           endsOn: row.endsOn,
+          pennyChallenge: row.pennyChallenge ?? null,
           sortOrder: row.sortOrder,
           notes: row.notes,
           createdAt: new Date(row.createdAt),

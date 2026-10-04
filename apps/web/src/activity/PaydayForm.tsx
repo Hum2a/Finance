@@ -1,7 +1,6 @@
 import {
   activityBulkSchema,
   activityWarnings,
-  formatPence,
   paydayDefaults,
   parsePoundsToPence,
   ukTaxYear,
@@ -9,6 +8,8 @@ import {
 } from '@finance/shared';
 import { useRef, useState, type FormEvent } from 'react';
 import { DateField } from '../components/date-field/DateField';
+import { UnitField } from '../components/ui/UnitField';
+import { poundsField } from '../components/ui/unit-field';
 import { Dialog } from '../components/ui/dialog';
 import { Button } from '../components/ui/button';
 import { AnimatedButton } from '../components/animate-ui/button';
@@ -35,7 +36,7 @@ export function PaydayForm({
       return {
         accountId: account.id,
         selected: true,
-        amount: draft.amountPence == null ? '' : formatPence(draft.amountPence),
+        amount: draft.amountPence == null ? '' : poundsField(draft.amountPence),
         date: draft.contributedOn,
         planned: draft.isPlanned,
       };
@@ -138,12 +139,13 @@ export function PaydayForm({
                 </label>
                 <div className="form-pair">
                   <label>
-                    Amount for {account.name} (£)
-                    <input
-                      inputMode="decimal"
+                    Amount for {account.name}
+                    <UnitField
+                      unit="£"
                       value={row.amount}
                       disabled={!row.selected}
-                      onChange={(event) => change(index, { amount: event.target.value })}
+                      onChange={(amount) => change(index, { amount })}
+                      placeholder="250.00"
                       required={row.selected}
                     />
                   </label>

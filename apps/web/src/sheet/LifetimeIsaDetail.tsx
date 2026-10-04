@@ -6,6 +6,7 @@ import { Gift, House, ShieldCheck } from 'lucide-react';
 import { formatPence, LIFETIME_ISA_RULES, parsePoundsToPence, summariseLifetimeIsa, withdrawalCharge } from '@finance/shared';
 import { loadActivity } from '../activity/api';
 import { Button } from '../components/ui/button';
+import { UnitField } from '../components/ui/UnitField';
 import { MoneyTicker } from '../components/magic-ui/number-ticker';
 import { StarBorder } from '../components/react-bits/star-border';
 
@@ -48,8 +49,7 @@ export function LifetimeIsaDetail({ accountId }: { accountId: string }) {
       </div></div>
       <fieldset className="lisa-calculator">
         <legend><ShieldCheck size={18} aria-hidden="true" /> Unauthorised withdrawal calculator</legend>
-        <label>Amount to withdraw (£)<input inputMode="decimal" value={amount} placeholder="10,000.00"
-          onChange={(event) => setAmount(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} /></label>
+        <label>Amount to withdraw<UnitField unit="£" value={amount} placeholder="10,000.00" onChange={setAmount} onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }} /></label>
         {amount && !calculation && <p className="form-error">Enter a non-negative amount in pounds.</p>}
         {calculation && <div className="lisa-figures" aria-live="polite">
           <div><span>25% charge</span><strong>{formatPence(calculation.chargePence)}</strong></div>

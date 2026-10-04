@@ -27,6 +27,8 @@ import {
   countsAsSavings,
   isaAllowanceQuerySchema,
   londonDate,
+  pennyChallengeEligible,
+  pennyChallengeSchema,
   providerCreateSchema,
   providerUpdateSchema,
   rateHistoryCreateSchema,
@@ -331,6 +333,11 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       ...accountWrite(existing),
       ...defined(patch),
     });
+    if (existing.pennyChallenge != null) {
+      const challenge = pennyChallengeSchema.parse(existing.pennyChallenge);
+      if (challenge.enabled && (!pennyChallengeEligible(merged) || merged.openedOn > challenge.startOn))
+        throw new HttpError(409, 'Pause the daily challenge before changing its account eligibility or opening date.');
+    }
     if (patch.providerId !== undefined) await requireProvider(db, userId, merged.providerId);
     const [row] = await write(() =>
       db
@@ -405,7 +412,8 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       const owned = await tx
         .select({ id: accounts.id, openedOn: accounts.openedOn, archivedAt: accounts.archivedAt })
         .from(accounts)
-        .where(and(eq(accounts.userId, userId), inArray(accounts.id, accountIds)));
+        .where(and(eq(accounts.userId, userId), inArray(accounts.id, accountIds)))
+        .orderBy(asc(accounts.id)).for('update');
       if (owned.length !== accountIds.length) throw new HttpError(404, 'Account not found');
       const rows: (typeof balanceSnapshots.$inferSelect)[] = [];
       for (const item of items) {

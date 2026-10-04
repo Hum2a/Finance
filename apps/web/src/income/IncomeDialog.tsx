@@ -12,6 +12,7 @@ import {
   type IncomeResponse,
 } from '@finance/shared';
 import { DateField } from '../components/date-field/DateField';
+import { UnitField } from '../components/ui/UnitField';
 import { Dialog } from '../components/ui/dialog';
 import { Button } from '../components/ui/button';
 import { AnimatedButton } from '../components/animate-ui/button';
@@ -314,10 +315,10 @@ export function IncomeDialog({
         )}
         {['invoice', 'expense', 'payment'].includes(editor.kind) && (
           <label>
-            Amount (£)
-            <input
+            Amount
+            <UnitField
+              unit="£"
               name="amount"
-              inputMode="decimal"
               required
               autoComplete="off"
               placeholder="1,250.00"

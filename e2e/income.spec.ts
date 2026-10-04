@@ -69,7 +69,7 @@ test('adds a client and invoice, marks it paid and updates the tax estimate and 
     .selectOption({ label: name });
   const number = `INV-${crypto.randomUUID().slice(0, 8)}`;
   await dialog.getByLabel('Invoice number').fill(number);
-  await dialog.getByLabel('Amount (£)', { exact: true }).fill('25,000');
+  await dialog.getByRole('textbox', { name: 'Amount £', exact: true }).fill('25,000');
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const invoice = page.getByRole('listitem').filter({ hasText: number });

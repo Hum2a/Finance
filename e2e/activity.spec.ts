@@ -102,6 +102,8 @@ async function mock(page: Page, options: { payday?: boolean; failFirst?: boolean
     const method = request.method();
     if (path === '/api/me')
       return route.fulfill({ json: { user: { id: 'owner', email: 'owner@example.com' } } });
+    if (path === '/api/penny-challenges/catch-up')
+      return route.fulfill({ json: { completed: true } });
     if (path === '/api/activity') {
       if (first) {
         first = false;
@@ -208,7 +210,7 @@ async function mock(page: Page, options: { payday?: boolean; failFirst?: boolean
 async function payment(page: Page, amount: string, date: string, note: string) {
   await page.getByRole('button', { name: 'Record payment', exact: true }).click();
   const form = page.getByTestId('entry-form');
-  await form.getByLabel('Amount (£)', { exact: true }).fill(amount);
+  await form.getByRole('textbox', { name: 'Amount £', exact: true }).fill(amount);
   await form.getByLabel('Payment date', { exact: true }).fill(date);
   await form.getByLabel('Notes', { exact: true }).fill(note);
   return form;
@@ -228,7 +230,7 @@ test('dated deposits can be corrected and removed with analytics recalculated', 
   const id = data.entries[0]!.id;
   await expect(page.getByTestId(`payment-${id}`)).toContainText('15 Sept 2026');
   await page.getByRole('button', { name: `Edit payment ${id}` }).click();
-  await page.getByTestId('entry-form').getByLabel('Amount (£)').fill('100.01');
+  await page.getByTestId('entry-form').getByRole('textbox', { name: 'Amount £', exact: true }).fill('100.01');
   await page.getByTestId('entry-form').getByLabel('Payment date').fill('2026-09-20');
   await page.getByTestId('entry-form').getByRole('button', { name: 'Save payment' }).click();
   await expect(balance(page)).toHaveText('£1,100.01');
@@ -265,9 +267,18 @@ test('linked transfers preserve total funding and identify ordinary ISA subscrip
   const data = await mock(page);
   await page.getByRole('button', { name: 'Record transfer' }).click();
   const form = page.getByTestId('transfer-form');
+  const amount = form.getByRole('textbox', { name: 'Transfer amount £', exact: true });
+  await expect(amount).toHaveValue('');
+  await expect(amount).toHaveAttribute('placeholder', '250.00');
+  await expect(form.locator('.unit-field-money').getByText('£', { exact: true })).toBeVisible();
+  await amount.fill('£250.00');
+  await expect(amount).toHaveValue('250.00');
+  await amount.fill('');
+  await expect(amount).toHaveValue('');
+  await expect(form.locator('.unit-field-money').getByText('£', { exact: true })).toBeVisible();
   await form.getByLabel('To account').selectOption('isa');
   await expect(form.getByText(/receiving payment is a new ISA subscription/)).toBeVisible();
-  await form.getByLabel('Transfer amount (£)').fill('100');
+  await form.getByRole('textbox', { name: 'Transfer amount £', exact: true }).fill('100');
   await form.getByRole('button', { name: 'Save transfer' }).click();
   await expect(balance(page)).toHaveText('£900.00');
   expect(data.entries).toHaveLength(2);
@@ -285,7 +296,7 @@ test('linked transfers preserve total funding and identify ordinary ISA subscrip
     page.getByText('Net new funding', { exact: true }).locator('..').locator('strong')
   ).toHaveText('£0.00');
   await page.getByRole('button', { name: `Edit transfer ${transferId}`, exact: true }).click();
-  await form.getByLabel('Transfer amount (£)').fill('50');
+  await form.getByRole('textbox', { name: 'Transfer amount £', exact: true }).fill('50');
   await form.getByRole('button', { name: 'Save transfer' }).click();
   await expect(page.getByTestId(`transfer-${transferId}`)).toContainText('£50.00');
   await page.getByRole('button', { name: `Remove transfer ${transferId}`, exact: true }).click();
@@ -294,7 +305,7 @@ test('linked transfers preserve total funding and identify ordinary ISA subscrip
   await page.getByLabel('Account', { exact: true }).selectOption('saver');
   await page.getByRole('button', { name: 'Record statement balance', exact: true }).click();
   const checkpoint = page.getByTestId('checkpoint-form');
-  await checkpoint.getByLabel('Closing balance (£)').fill('1500');
+  await checkpoint.getByRole('textbox', { name: 'Closing balance £', exact: true }).fill('1500');
   await checkpoint.getByRole('button', { name: 'Save statement balance' }).click();
   await expect(balance(page)).toHaveText('£1,500.00');
   const checkpointId = data.snapshots.at(-1)!.id;
@@ -317,7 +328,8 @@ test('monthly shortcuts prefill the right account, remaining amount and date, wi
     .click();
   let form = page.getByTestId('entry-form');
   await expect(form.getByLabel('Account', { exact: true })).toHaveValue('saver');
-  await expect(form.getByLabel('Amount (£)', { exact: true })).toHaveValue('£250.00');
+  await expect(form.getByRole('textbox', { name: 'Amount £', exact: true })).toHaveValue('250.00');
+  await expect(form.locator('.unit-field-money').getByText('£', { exact: true })).toBeVisible();
   await expect(form.getByLabel('Payment date', { exact: true })).toHaveValue('2026-09-01');
   await expect(form.getByLabel('Planned payment')).not.toBeChecked();
   await form.getByRole('button', { name: 'Record payment', exact: true }).click();
@@ -375,13 +387,13 @@ test('statement checkpoints, rates, monthly funding, themes and keyboard navigat
   await page.getByRole('tab', { name: 'Statement balances' }).click();
   await page.getByRole('button', { name: 'Add balance', exact: true }).click();
   const form = page.getByTestId('checkpoint-form');
-  await form.getByLabel('Closing balance (£)').fill('1500');
+  await form.getByRole('textbox', { name: 'Closing balance £', exact: true }).fill('1500');
   await form.getByRole('button', { name: 'Save statement balance' }).click();
   await expect(balance(page)).toHaveText('£1,500.00');
   await expect(page.getByText(/£500.00 unexplained difference/)).toBeVisible();
   await page.getByRole('tab', { name: 'Interest rates' }).click();
   await page.getByRole('button', { name: 'Add rate' }).click();
-  await page.getByTestId('rate-form').getByLabel('AER (%)').fill('5.25');
+  await page.getByTestId('rate-form').getByRole('textbox', { name: 'AER %', exact: true }).fill('5.25');
   await page.getByTestId('rate-form').getByRole('button', { name: 'Save interest rate' }).click();
   await expect(page.getByText('5.25% AER', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Monthly funding' }).click();
@@ -404,10 +416,10 @@ test('payday deposits retain individual dates and plans, and totals follow note 
   await expect(page.getByTestId('nav-audit')).toHaveText('Audit & backups');
   await page.getByRole('button', { name: 'Payday deposits', exact: true }).click();
   const form = page.getByTestId('payday-form');
-  await expect(form.getByLabel('Amount for Saver (£)', { exact: true })).toHaveValue('£250.00');
+  await expect(form.getByRole('textbox', { name: 'Amount for Saver £', exact: true })).toHaveValue('250.00');
   await expect(form.getByLabel('Date for Second saver', { exact: true })).toHaveValue('2026-10-15');
   await expect(form.getByLabel('Plan Second saver', { exact: true })).toBeChecked();
-  await form.getByLabel('Amount for Saver (£)', { exact: true }).fill('1,250.5');
+  await form.getByRole('textbox', { name: 'Amount for Saver £', exact: true }).fill('1,250.5');
   await form.getByRole('button', { name: 'Save 2 deposits', exact: true }).click();
   await expect(form).toHaveCount(0);
   expect(data.entries).toHaveLength(2);

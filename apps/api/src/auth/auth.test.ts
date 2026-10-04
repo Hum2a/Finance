@@ -169,6 +169,24 @@ describe('OTP rules', () => {
   });
 });
 
+describe('sign-in origin', () => {
+  it('accepts the http site origin Wrangler uses for the local Worker', async () => {
+    const db = await testDb();
+    const app = buildApp(db, []);
+    const response = await signInFrom(app, 'http://finance.humza.website');
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ code: 'INVALID_OTP' });
+  });
+
+  it('rejects a foreign origin', async () => {
+    const db = await testDb();
+    const app = buildApp(db, []);
+    const response = await signInFrom(app, 'https://evil.example');
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ code: 'INVALID_ORIGIN' });
+  });
+});
+
 describe('requireAuth', () => {
   it('returns 401 without a session', async () => {
     const db = await testDb();
@@ -193,5 +211,20 @@ async function signIn(app: ReturnType<typeof buildApp>, otp: string) {
     method: 'POST',
     headers: headers(),
     body: JSON.stringify({ email: allowed, otp }),
+  });
+}
+
+async function signInFrom(app: ReturnType<typeof buildApp>, requestOrigin: string) {
+  const requestHeaders = headers({
+    'sec-fetch-site': 'same-origin',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-dest': 'empty',
+  });
+  requestHeaders.set('origin', requestOrigin);
+  requestHeaders.set('cookie', 'better-auth.session_token=not-a-session');
+  return app.request('/api/auth/sign-in/email-otp', {
+    method: 'POST',
+    headers: requestHeaders,
+    body: JSON.stringify({ email: allowed, otp: '000000' }),
   });
 }

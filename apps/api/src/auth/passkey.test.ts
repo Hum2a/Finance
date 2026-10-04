@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { consumePasskeyAttempt, relyingParty } from './passkey';
+import { authTrustedOrigins, consumePasskeyAttempt, relyingParty } from './passkey';
 import { memoryRateLimitStore } from './rate-limit';
 
 describe('relyingParty', () => {
@@ -17,6 +17,25 @@ describe('relyingParty', () => {
       origins: ['http://localhost:5173', 'http://127.0.0.1:5173'],
     });
     expect(relyingParty('http://localhost:5173/')).toMatchObject({ rpID: 'localhost', origins: ['http://localhost:5173'] });
+  });
+});
+
+describe('authTrustedOrigins', () => {
+  it('trusts the http route origin that local Wrangler substitutes for port 8787', () => {
+    expect(authTrustedOrigins('http://127.0.0.1:5173')).toEqual([
+      'http://127.0.0.1:5173',
+      'http://localhost:5173',
+      'http://finance.humza.website',
+      'https://finance.humza.website',
+    ]);
+  });
+
+  it('keeps production passkey origins on https while still accepting the http route', () => {
+    expect(relyingParty('https://finance.humza.website').origins).toEqual(['https://finance.humza.website']);
+    expect(authTrustedOrigins('https://finance.humza.website')).toEqual([
+      'https://finance.humza.website',
+      'http://finance.humza.website',
+    ]);
   });
 });
 

@@ -3,6 +3,7 @@ import { formatPence, parsePoundsToPence, type ForecastSettings as Settings } fr
 import { useEffect, useState, type FormEvent } from 'react';
 import { LineChart } from 'lucide-react';
 import { Button } from '../components/ui/button';
+import { UnitField } from '../components/ui/UnitField';
 import { ApiError, loadOverview } from '../sheet/api';
 import { FORECAST_SETTINGS_KEY, loadForecastSettings, saveForecastSettings } from '../planning/api';
 
@@ -68,13 +69,13 @@ export function ForecastSettings() {
       <form className="activity-form" onSubmit={submit} noValidate>
         <div className="form-pair">
           <label>
-            Monthly saving (£)
-            <input
+            Monthly saving
+            <UnitField
+              unit="£"
               value={monthly}
-              inputMode="decimal"
-              placeholder="0"
+              onChange={setMonthly}
+              placeholder="250.00"
               data-testid="forecast-monthly"
-              onChange={(event) => setMonthly(event.target.value)}
             />
           </label>
           <label>

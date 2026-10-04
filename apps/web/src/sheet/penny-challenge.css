@@ -1,0 +1,21 @@
+.penny-challenge { padding: 1rem; border: 1px solid var(--border); border-radius: 1rem; display: grid; gap: .8rem; min-width: 0; }
+.penny-challenge-heading { display: flex; align-items: center; gap: .5rem; }
+.penny-challenge-heading h3 { margin: 0; font-size: 1rem; flex: 1; }
+.penny-challenge-details { display: grid; gap: .75rem; overflow: hidden; }
+.penny-challenge fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .75rem; min-width: 0; }
+.penny-challenge-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.penny-challenge-summary { display: grid; gap: .5rem; border-radius: .75rem; padding: .8rem; background: var(--soft); }
+.penny-challenge-summary > div { display: flex; gap: .75rem; justify-content: space-between; flex-wrap: wrap; }
+.penny-challenge-summary span { font-size: .85rem; }
+.penny-challenge :is(input, select, button) { transition: color 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out, opacity 160ms ease-out; }
+.penny-challenge-toggle { position: relative; cursor: pointer; }
+.penny-challenge-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.penny-challenge-switch { display: inline-flex; align-items: center; flex: 0 0 auto; width: 2.5rem; height: 1.4rem; padding: .15rem; border-radius: 1rem; background: var(--secondary); border: 1px solid var(--border); transition: background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out; }
+.penny-challenge-switch > span { width: 1rem; height: 1rem; border-radius: 50%; background: var(--muted); transform: translateX(0); transition: transform 160ms ease-out, background-color 160ms ease-out; }
+.penny-challenge-toggle input:checked + span { background: var(--primary); border-color: var(--primary); }
+.penny-challenge-toggle input:checked + span > span { transform: translateX(1rem); background: var(--primary-foreground); }
+.penny-challenge-toggle input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 3px; }
+.penny-challenge-toggle:hover .penny-challenge-switch { box-shadow: 0 0 0 3px var(--soft); }
+.penny-challenge-assumption { border-left: 2px solid var(--primary); padding-left: .75rem; }
+@media (max-width: 420px) { .penny-challenge-fields { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .penny-challenge :is(input, select, button, .penny-challenge-switch, .penny-challenge-switch > span) { transition-duration: 0s; } }

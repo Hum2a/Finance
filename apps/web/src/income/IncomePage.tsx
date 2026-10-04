@@ -26,6 +26,7 @@ import { AnimatedTabs, TabPanel } from '../components/animate-ui/tabs';
 import { MoneyTicker } from '../components/magic-ui/number-ticker';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
+import { UnitField } from '../components/ui/UnitField';
 import { request } from '../sheet/api';
 import { INCOME_KEY, loadIncome } from './api';
 import { IncomeDialog, type IncomeEditor } from './IncomeDialog';
@@ -734,24 +735,24 @@ function IncomePreferences({
           </Button>
         </fieldset>
         <label>
-          Gross pay (£)
-          <input
+          Gross pay
+          <UnitField
+            unit="£"
             name="salary"
-            inputMode="decimal"
             data-testid="salary-gross"
             value={grossText}
-            onChange={(event) => setGrossText(event.target.value)}
+            onChange={setGrossText}
             placeholder={entry === 'monthly' ? 'Each month' : 'Whole tax year'}
           />
         </label>
         <label>
-          PAYE already deducted (£)
-          <input
+          PAYE already deducted
+          <UnitField
+            unit="£"
             name="paye"
-            inputMode="decimal"
             data-testid="salary-paye"
             value={payeText}
-            onChange={(event) => setPayeText(event.target.value)}
+            onChange={setPayeText}
             placeholder={entry === 'monthly' ? 'Each month' : 'Whole tax year'}
           />
         </label>
@@ -781,13 +782,11 @@ function IncomePreferences({
           </select>
         </label>
         <label>
-          {previous} HMRC liability (£)
-          <input
+          {previous} HMRC liability
+          <UnitField
+            unit="£"
             name="previous"
-            inputMode="decimal"
-            defaultValue={pounds(
-              data.preferences.previousYearLiabilityPenceByYear[previous]
-            )}
+            defaultValue={pounds(data.preferences.previousYearLiabilityPenceByYear[previous])}
             placeholder="Unknown"
           />
         </label>
@@ -797,37 +796,31 @@ function IncomePreferences({
           records when available.
         </p>
         <label>
-          {previous} tax collected at source (£)
-          <input
+          {previous} tax collected at source
+          <UnitField
+            unit="£"
             name="source"
-            inputMode="decimal"
-            defaultValue={pounds(
-              data.preferences.taxCollectedAtSourcePenceByYear[previous]
-            )}
-            placeholder="0"
+            defaultValue={pounds(data.preferences.taxCollectedAtSourcePenceByYear[previous])}
+            placeholder="0.00"
           />
         </label>
         <label>
-          {data.summary.taxYear} tax collected at source (£)
-          <input
+          {data.summary.taxYear} tax collected at source
+          <UnitField
+            unit="£"
             name="currentSource"
-            inputMode="decimal"
             defaultValue={pounds(
-              data.preferences.taxCollectedAtSourcePenceByYear[
-                data.summary.taxYear
-              ]
+              data.preferences.taxCollectedAtSourcePenceByYear[data.summary.taxYear]
             )}
-            placeholder="0"
+            placeholder="0.00"
           />
         </label>
         <label>
-          {base} MTD qualifying income (£)
-          <input
+          {base} MTD qualifying income
+          <UnitField
+            unit="£"
             name="qualifying"
-            inputMode="decimal"
-            defaultValue={pounds(
-              data.preferences.mtdQualifyingIncomePenceByYear[base]
-            )}
+            defaultValue={pounds(data.preferences.mtdQualifyingIncomePenceByYear[base])}
             placeholder="Gross self-employment + property income"
           />
         </label>

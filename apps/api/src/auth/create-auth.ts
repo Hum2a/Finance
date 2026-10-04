@@ -8,7 +8,7 @@ import { LOGIN_MESSAGE, RATE_LIMIT_MESSAGE } from '@finance/shared';
 import { normalizeEmail } from './allowlist';
 import { clientIp, consumeOtpRequest, type RateLimitStore } from './rate-limit';
 import { currentLoginDraft, noteLoginLink, noteLoginOtp } from './draft';
-import { consumePasskeyAttempt, relyingParty } from './passkey';
+import { authTrustedOrigins, consumePasskeyAttempt, relyingParty } from './passkey';
 
 const NINETY_DAYS_SECONDS = 60 * 60 * 24 * 90;
 const TEN_MINUTES_SECONDS = 10 * 60;
@@ -48,7 +48,7 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
     secret: options.secret,
     baseURL: options.baseURL,
     basePath: '/api/auth',
-    trustedOrigins: [...new Set([options.baseURL, ...party.origins])],
+    trustedOrigins: authTrustedOrigins(options.baseURL),
     database: drizzleAdapter(options.db as never, {
       provider: 'pg',
       schema: authSchema,
@@ -64,6 +64,8 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
       updateAge: 1,
     },
     advanced: {
+      // Better Auth skips the origin check in tests unless this is set explicitly.
+      disableOriginCheck: false,
       useSecureCookies: secure,
       defaultCookieAttributes: {
         httpOnly: true,

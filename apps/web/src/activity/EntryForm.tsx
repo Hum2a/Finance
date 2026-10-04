@@ -15,6 +15,8 @@ import {
 import { useRef, useState, type FormEvent } from 'react';
 import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
+import { UnitField } from '../components/ui/UnitField';
+import { poundsField } from '../components/ui/unit-field';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
 import { editEntry, saveEntries } from './api';
@@ -44,9 +46,9 @@ export function EntryForm({
   const [kind, setKind] = useState<ActivityKind>(entry?.kind ?? 'deposit');
   const [amount, setAmount] = useState(
     entry
-      ? formatPence(entry.kind === 'adjustment' ? entry.amountPence : Math.abs(entry.amountPence))
+      ? poundsField(entry.kind === 'adjustment' ? entry.amountPence : Math.abs(entry.amountPence))
       : draft?.amountPence != null
-        ? formatPence(draft.amountPence)
+        ? poundsField(draft.amountPence)
         : ''
   );
   const [date, setDate] = useState(
@@ -201,11 +203,11 @@ export function EntryForm({
         </label>
         <div className="form-pair">
           <label>
-            Amount (£)
-            <input
+            Amount
+            <UnitField
+              unit="£"
               value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-              inputMode="decimal"
+              onChange={setAmount}
               placeholder="250.00"
               required
               autoComplete="off"

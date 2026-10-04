@@ -83,6 +83,8 @@ async function mock(page: Page) {
       method = request.method();
     if (path === '/api/me')
       return route.fulfill({ json: { user: { id: 'owner', email: 'owner@example.com' } } });
+    if (path === '/api/penny-challenges/catch-up')
+      return route.fulfill({ json: { completed: true } });
     if (path === '/api/credit' && method === 'GET') return route.fulfill({ json: data });
     if (path === '/api/credit/cards' && method === 'POST') {
       const input = request.postDataJSON();
@@ -208,8 +210,8 @@ test('issuer selection, exact spending, pending confirmation and retained archiv
     .getByRole('option', { name: 'American Express', exact: true })
     .click();
   await cardForm.getByLabel('Card name', { exact: true }).fill('New spending card');
-  await cardForm.getByLabel('Credit limit (£)', { exact: true }).fill('3000');
-  await cardForm.getByLabel('Purchase APR (%)', { exact: true }).fill('24.9');
+  await cardForm.getByRole('textbox', { name: 'Credit limit £', exact: true }).fill('3000');
+  await cardForm.getByRole('textbox', { name: 'Purchase APR %', exact: true }).fill('24.9');
   await cardForm.getByLabel('Last four digits (optional)').fill('1234');
   await expect(cardForm.getByLabel('Card network')).toHaveValue('amex');
   await cardForm.getByRole('button', { name: 'Add card', exact: true }).click();
@@ -219,14 +221,14 @@ test('issuer selection, exact spending, pending confirmation and retained archiv
   const debt = page.getByTestId(`credit-debt-${id}`);
   await page.getByRole('button', { name: 'Record activity', exact: true }).click();
   const form = page.getByTestId('credit-entry-form');
-  await form.getByLabel('Amount (£)', { exact: true }).fill('10.01');
+  await form.getByRole('textbox', { name: 'Amount £', exact: true }).fill('10.01');
   await form.getByLabel('Merchant (optional)').fill('Coffee Shop');
   await form.getByLabel('Category (optional)').fill('Dining');
   await form.getByRole('button', { name: 'Save movement' }).click();
   await expect(debt).toHaveText('£10.01');
   const purchaseId = data.entries.at(-1)!.id;
   await page.getByRole('button', { name: 'Record activity', exact: true }).click();
-  await form.getByLabel('Amount (£)', { exact: true }).fill('5');
+  await form.getByRole('textbox', { name: 'Amount £', exact: true }).fill('5');
   await form.getByLabel('Movement status').selectOption('pending');
   await form.getByRole('button', { name: 'Save movement' }).click();
   await expect(debt).toHaveText('£10.01');
@@ -237,7 +239,7 @@ test('issuer selection, exact spending, pending confirmation and retained archiv
   await form.getByRole('button', { name: 'Save movement' }).click();
   await expect(debt).toHaveText('£15.01');
   await page.getByRole('button', { name: `Edit card movement ${purchaseId}`, exact: true }).click();
-  await form.getByLabel('Amount (£)', { exact: true }).fill('20.01');
+  await form.getByRole('textbox', { name: 'Amount £', exact: true }).fill('20.01');
   await form.getByRole('button', { name: 'Save movement' }).click();
   await expect(debt).toHaveText('£25.01');
   await page
@@ -283,7 +285,7 @@ test('linked repayment edits, authoritative statements, paired transfers and CSV
   const paymentId = data.entries.at(-1)!.id;
   expect(cash.get(paymentId)).toBe(-2000);
   await page.getByRole('button', { name: `Edit card movement ${paymentId}` }).click();
-  await form.getByLabel('Amount (£)', { exact: true }).fill('25');
+  await form.getByRole('textbox', { name: 'Amount £', exact: true }).fill('25');
   await form.getByRole('button', { name: 'Save movement' }).click();
   await expect(debt).toHaveText('£75.00');
   expect(cash.get(paymentId)).toBe(-2500);
@@ -294,7 +296,7 @@ test('linked repayment edits, authoritative statements, paired transfers and CSV
   await page.getByRole('tab', { name: 'Statements & payments' }).click();
   await page.getByRole('button', { name: 'Edit statement statement' }).click();
   const statement = page.getByTestId('credit-statement-form');
-  await statement.getByLabel('Statement amount owed (£)', { exact: true }).fill('50');
+  await statement.getByRole('textbox', { name: 'Statement amount owed £', exact: true }).fill('50');
   await statement.getByLabel(/^Issuer minimum payment/).fill('5');
   await statement.getByRole('button', { name: 'Save statement' }).click();
   await expect(debt).toHaveText('£50.00');
@@ -303,8 +305,8 @@ test('linked repayment edits, authoritative statements, paired transfers and CSV
   await page.getByRole('button', { name: 'Balance transfer', exact: true }).click();
   const transfer = page.getByTestId('credit-transfer-form');
   await transfer.getByLabel('To card (debt received)').selectOption('backup');
-  await transfer.getByLabel('Balance transferred (£)').fill('50');
-  await transfer.getByLabel('Transfer fee (£)').fill('1');
+  await transfer.getByRole('textbox', { name: 'Balance transferred £', exact: true }).fill('50');
+  await transfer.getByRole('textbox', { name: 'Transfer fee £', exact: true }).fill('1');
   await transfer.getByRole('button', { name: 'Save balance transfer' }).click();
   await expect(debt).toHaveText('£0.00');
   await page.getByLabel('View card', { exact: true }).selectOption('backup');
@@ -317,7 +319,7 @@ test('linked repayment edits, authoritative statements, paired transfers and CSV
   await expect(page.getByTestId('credit-debt-backup')).toHaveText('£51.01');
   await page.getByRole('tab', { name: 'Spending & payoff' }).click();
   await expect(page.locator('.funding-analytics-values')).toContainText('£0.01');
-  await page.getByLabel('Monthly repayment (£)').fill('25');
-  await page.getByLabel('APR for this estimate (%)').fill('0');
+  await page.getByRole('textbox', { name: 'Monthly repayment £', exact: true }).fill('25');
+  await page.getByRole('textbox', { name: 'APR for this estimate %', exact: true }).fill('0');
   await expect(page.locator('.credit-plan-result')).toContainText('3');
 });

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ukTaxYear } from './tax-year';
+import { addCalendarDays } from './calendar';
 
 export const ACCOUNT_TYPES = [
   'regular_saver',
@@ -55,6 +56,26 @@ export const taxYearSchema = z
     return Number(endText) === (Number(startText) + 1) % 100;
   }, 'Tax year end must be the following year');
 
+export const pennyChallengeConfigSchema = z.object({
+  enabled: z.boolean(),
+  startOn: calendarDateSchema,
+  lengthDays: z.union([z.literal(364), z.literal(365)]),
+  incrementPence: z.number().int().min(1).max(100),
+  openingBalancePence: z.number().int().min(0).max(2_147_483_647),
+}).strict();
+
+/** The cursor is server-managed and is never accepted by configuration endpoints. */
+export const pennyChallengeSchema = pennyChallengeConfigSchema.extend({
+  processedThrough: calendarDateSchema.nullable(),
+}).superRefine((value, ctx) => {
+  if (value.processedThrough && (value.processedThrough < addCalendarDays(value.startOn, -1) ||
+    value.processedThrough > addCalendarDays(value.startOn, value.lengthDays - 1))) {
+    ctx.addIssue({ code: 'custom', path: ['processedThrough'], message: 'Challenge checkpoint is outside its dates.' });
+  }
+});
+export type PennyChallenge = z.infer<typeof pennyChallengeSchema>;
+export type PennyChallengeConfig = z.infer<typeof pennyChallengeConfigSchema>;
+
 /** Integer pence. */
 export const penceSchema = z.number().int();
 
@@ -106,6 +127,7 @@ const accountFields = z.object({
   aprBps: z.number().int().min(0).max(100_000).nullable().default(null),
   monthlyPaymentPence: penceSchema.nonnegative().nullable().default(null),
   endsOn: calendarDateSchema.nullable().default(null),
+  pennyChallenge: pennyChallengeSchema.nullable().optional(),
   sortOrder: z.number().int().nonnegative(),
   notes: z.string().nullable(),
   createdAt: z.string().datetime(),
@@ -117,7 +139,7 @@ export const accountSchema = accountFields.superRefine(refineIsa).transform((row
 }));
 
 export const accountCreateSchema = accountFields
-  .omit({ id: true, userId: true, createdAt: true })
+  .omit({ id: true, userId: true, createdAt: true, pennyChallenge: true })
   .extend({
     isFlexibleIsa: z.boolean().default(false),
     maturesOn: calendarDateSchema.nullable().default(null),
@@ -137,7 +159,7 @@ export const accountCreateSchema = accountFields
   }));
 
 export const accountUpdateSchema = accountFields
-  .omit({ id: true, userId: true, createdAt: true })
+  .omit({ id: true, userId: true, createdAt: true, pennyChallenge: true })
   .partial()
   .refine(hasUpdate, { message: 'No fields to update' });
 

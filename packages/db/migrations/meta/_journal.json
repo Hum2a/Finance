@@ -134,6 +134,13 @@
       "when": 1791119301860,
       "tag": "0018_row_level_security",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1791123195566,
+      "tag": "0019_complete_frightful_four",
+      "breakpoints": true
     }
   ]
 }

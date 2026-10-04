@@ -43,6 +43,7 @@ export function accountJson(row: AccountRow) {
     aprBps: row.aprBps,
     monthlyPaymentPence: row.monthlyPaymentPence,
     endsOn: row.endsOn,
+    pennyChallenge: row.pennyChallenge,
     sortOrder: row.sortOrder,
     notes: row.notes,
     createdAt: row.createdAt.toISOString(),

@@ -13,6 +13,7 @@ import {
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
+import { UnitField } from '../components/ui/UnitField';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
 import { ApiError, loadProviders, request } from '../sheet/api';
@@ -135,14 +136,15 @@ export function RolloverDialog({
       <form className="activity-form" onSubmit={submit} noValidate>
         <div className="form-pair">
           <label>
-            Final balance with interest (£)
-            <input
+            Final balance with interest
+            <UnitField
+              unit="£"
               value={final}
-              inputMode="decimal"
               data-testid="rollover-final"
-              onChange={(event) => {
+              placeholder="1,234.56"
+              onChange={(value) => {
                 setEdited(true);
-                setFinal(event.target.value);
+                setFinal(value);
               }}
             />
             <span className="hint">
@@ -202,8 +204,14 @@ export function RolloverDialog({
                 <input value={newName} data-testid="rollover-new-name" onChange={(event) => setNewName(event.target.value)} />
               </label>
               <label>
-                AER (%)
-                <input value={newAer} inputMode="decimal" placeholder="4.50" data-testid="rollover-new-aer" onChange={(event) => setNewAer(event.target.value)} />
+                AER
+                <UnitField
+                  unit="%"
+                  value={newAer}
+                  placeholder="4.50"
+                  data-testid="rollover-new-aer"
+                  onChange={setNewAer}
+                />
               </label>
             </div>
           </fieldset>

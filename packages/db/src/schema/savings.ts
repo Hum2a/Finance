@@ -6,6 +6,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -106,6 +107,8 @@ export const accounts = pgTable(
     aprBps: integer('apr_bps'),
     monthlyPaymentPence: integer('monthly_payment_pence'),
     endsOn: date('ends_on', { mode: 'string' }),
+    /** Explicit opt-in daily saver configuration and its last processed London day. */
+    pennyChallenge: jsonb('penny_challenge'),
     rolledIntoAccountId: text('rolled_into_account_id').references((): AnyPgColumn => accounts.id, {
       onDelete: 'set null',
     }),

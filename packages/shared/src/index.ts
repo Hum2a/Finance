@@ -138,3 +138,6 @@ export type LoginRequest = z.infer<typeof loginRequestSchema>;
 
 export * from './self-assessment';
 export * from './report';
+export * from './penny-challenge';
+export { pennyChallengeConfigSchema, pennyChallengeSchema } from './savings';
+export type { PennyChallenge, PennyChallengeConfig } from './savings';

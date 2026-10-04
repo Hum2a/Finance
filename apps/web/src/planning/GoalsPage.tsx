@@ -14,6 +14,7 @@ import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
 import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
+import { UnitField } from '../components/ui/UnitField';
 import { MoneyTicker } from '../components/magic-ui/number-ticker';
 import { ApiError, loadOverview } from '../sheet/api';
 import { GOALS_KEY, archiveGoal, createGoal, loadGoals, updateGoal } from './api';
@@ -280,8 +281,8 @@ function GoalDialog({
         </label>
         <div className="form-pair">
           <label>
-            Target (£)
-            <input value={target} inputMode="decimal" onChange={(event) => setTarget(event.target.value)} placeholder="25,000" data-testid="goal-target" />
+            Target
+            <UnitField unit="£" value={target} onChange={setTarget} placeholder="25,000" data-testid="goal-target" />
           </label>
           <label>
             Target date
@@ -310,8 +311,8 @@ function GoalDialog({
         </fieldset>
         {linked.length === 0 ? (
           <label>
-            Saved so far (£)
-            <input value={manual} inputMode="decimal" onChange={(event) => setManual(event.target.value)} placeholder="0" data-testid="goal-manual" />
+            Saved so far
+            <UnitField unit="£" value={manual} onChange={setManual} placeholder="2,500.00" data-testid="goal-manual" />
             <span className="hint">Used only when no accounts are linked.</span>
           </label>
         ) : null}

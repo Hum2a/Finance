@@ -20,6 +20,8 @@ import {
 } from '@finance/shared';
 import { DateField } from '../components/date-field/DateField';
 import { Dialog } from '../components/ui/dialog';
+import { UnitField } from '../components/ui/UnitField';
+import { poundsField } from '../components/ui/unit-field';
 import { Button } from '../components/ui/button';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { BankPicker, CUSTOM_PROVIDER } from '../providers/BankPicker';
@@ -33,7 +35,7 @@ import {
 } from './api';
 import { previewCreditImport } from './csv';
 type Callbacks = { onClose: () => void; onSaved: () => Promise<void> };
-const pounds = (value: number | null | undefined) => (value == null ? '' : formatPence(value));
+const pounds = (value: number | null | undefined) => (value == null ? '' : poundsField(value));
 const percent = (value: number | null | undefined) =>
   value == null ? '' : (value / 100).toFixed(2);
 function failure(cause: unknown) {
@@ -222,11 +224,12 @@ export function CardForm({
           </label>
         </div>
         <label>
-          Credit limit (£)
-          <input
+          Credit limit
+          <UnitField
+            unit="£"
             value={money.limit}
-            inputMode="decimal"
-            onChange={(event) => setMoney((row) => ({ ...row, limit: event.target.value }))}
+            onChange={(limit) => setMoney((row) => ({ ...row, limit }))}
+            placeholder="3,000.00"
             required
           />
         </label>
@@ -256,11 +259,12 @@ export function CardForm({
           </label>
         </div>
         <label>
-          Opening amount owed (£)
-          <input
+          Opening amount owed
+          <UnitField
+            unit="£"
             value={money.opening}
-            inputMode="decimal"
-            onChange={(event) => setMoney((row) => ({ ...row, opening: event.target.value }))}
+            onChange={(opening) => setMoney((row) => ({ ...row, opening }))}
+            placeholder="1,234.56"
             required
           />
           <span className="hint">Enter a negative amount for a credit balance.</span>
@@ -286,20 +290,21 @@ export function CardForm({
         </label>
         <div className="form-pair">
           <label>
-            Purchase APR (%)
-            <input
+            Purchase APR
+            <UnitField
+              unit="%"
               value={rates.purchase}
-              inputMode="decimal"
-              onChange={(event) => setRates((row) => ({ ...row, purchase: event.target.value }))}
+              onChange={(purchase) => setRates((row) => ({ ...row, purchase }))}
+              placeholder="24.90"
               required
             />
           </label>
           <label>
-            Balance transfer APR (%)
-            <input
+            Balance transfer APR
+            <UnitField
+              unit="%"
               value={rates.transfer}
-              inputMode="decimal"
-              onChange={(event) => setRates((row) => ({ ...row, transfer: event.target.value }))}
+              onChange={(transfer) => setRates((row) => ({ ...row, transfer }))}
               placeholder="Optional"
             />
           </label>
@@ -309,13 +314,12 @@ export function CardForm({
           <div className="activity-form">
             <div className="form-pair">
               <label>
-                Purchase promo APR (%)
-                <input
+                Purchase promo APR
+                <UnitField
+                  unit="%"
                   value={rates.purchasePromo}
-                  inputMode="decimal"
-                  onChange={(event) =>
-                    setRates((row) => ({ ...row, purchasePromo: event.target.value }))
-                  }
+                  onChange={(purchasePromo) => setRates((row) => ({ ...row, purchasePromo }))}
+                  placeholder="0.00"
                 />
               </label>
               <label>
@@ -328,13 +332,12 @@ export function CardForm({
             </div>
             <div className="form-pair">
               <label>
-                Transfer promo APR (%)
-                <input
+                Transfer promo APR
+                <UnitField
+                  unit="%"
                   value={rates.transferPromo}
-                  inputMode="decimal"
-                  onChange={(event) =>
-                    setRates((row) => ({ ...row, transferPromo: event.target.value }))
-                  }
+                  onChange={(transferPromo) => setRates((row) => ({ ...row, transferPromo }))}
+                  placeholder="0.00"
                 />
               </label>
               <label>
@@ -386,11 +389,12 @@ export function CardForm({
             </label>
             {draft.directDebit === 'fixed' && (
               <label>
-                Fixed Direct Debit (£)
-                <input
+                Fixed Direct Debit
+                <UnitField
+                  unit="£"
                   value={money.debit}
-                  inputMode="decimal"
-                  onChange={(event) => setMoney((row) => ({ ...row, debit: event.target.value }))}
+                  onChange={(debit) => setMoney((row) => ({ ...row, debit }))}
+                  placeholder="25.00"
                   required
                 />
               </label>
@@ -587,13 +591,8 @@ export function CreditEntryForm({
           </select>
         </label>
         <label>
-          Amount (£)
-          <input
-            value={amount}
-            inputMode="decimal"
-            onChange={(event) => setAmount(event.target.value)}
-            required
-          />
+          Amount
+          <UnitField unit="£" value={amount} onChange={setAmount} placeholder="10.00" required />
         </label>
         <div className="form-pair">
           <label>
@@ -842,22 +841,12 @@ export function StatementForm({
           The suggested date is only a convenience. Use the actual date printed on your statement.
         </p>
         <label>
-          Statement amount owed (£)
-          <input
-            value={balance}
-            inputMode="decimal"
-            onChange={(event) => setBalance(event.target.value)}
-            required
-          />
+          Statement amount owed
+          <UnitField unit="£" value={balance} onChange={setBalance} placeholder="50.00" required />
         </label>
         <label>
-          Issuer minimum payment (£)
-          <input
-            value={minimum}
-            inputMode="decimal"
-            onChange={(event) => setMinimum(event.target.value)}
-            required
-          />
+          Issuer minimum payment
+          <UnitField unit="£" value={minimum} onChange={setMinimum} placeholder="25.00" required />
           <span className="hint">
             Enter the issuer’s figure, including any arrears. Refunds do not automatically satisfy
             the minimum.
@@ -970,22 +959,12 @@ export function CreditTransferForm({
         </label>
         <div className="form-pair">
           <label>
-            Balance transferred (£)
-            <input
-              value={amount}
-              inputMode="decimal"
-              onChange={(event) => setAmount(event.target.value)}
-              required
-            />
+            Balance transferred
+            <UnitField unit="£" value={amount} onChange={setAmount} placeholder="500.00" required />
           </label>
           <label>
-            Transfer fee (£)
-            <input
-              value={fee}
-              inputMode="decimal"
-              onChange={(event) => setFee(event.target.value)}
-              required
-            />
+            Transfer fee
+            <UnitField unit="£" value={fee} onChange={setFee} placeholder="15.00" required />
           </label>
         </div>
         <div className="form-pair">

@@ -1,6 +1,7 @@
 import { registerIncomeRoutes } from './income/routes';
 import { registerReportRoutes } from './reports/routes';
-import { createAuthDb, setRlsUser, verification, type FinanceAuthDb, type RlsContext } from '@finance/db';
+import { registerPennyChallengeRoutes } from './penny-challenge/routes';
+import { accounts, createAuthDb, setRlsUser, verification, type FinanceAuthDb, type RlsContext } from '@finance/db';
 import {
   LOGIN_MESSAGE,
   RATE_LIMIT_MESSAGE,
@@ -8,7 +9,7 @@ import {
   healthResponseSchema,
   loginRequestSchema,
 } from '@finance/shared';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { recordAudit, recordOtpRequested } from './audit';
 import { normalizeEmail } from './auth/allowlist';
@@ -227,11 +228,16 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
     }
   });
 
-  app.get('/api/me', (c) => {
-    return c.json({ user: c.get('user') });
+  app.get('/api/me', async (c) => {
+    const rows = await c.get('db').select({ challenge: accounts.pennyChallenge }).from(accounts).where(and(
+      eq(accounts.userId, c.get('user').id), eq(accounts.status, 'active'), isNull(accounts.archivedAt), isNotNull(accounts.pennyChallenge),
+    ));
+    return c.json({ user: c.get('user'), hasDailySavers: rows.some((row) =>
+      row.challenge && typeof row.challenge === 'object' && 'enabled' in row.challenge && row.challenge.enabled === true) });
   });
 
   registerSavingsRoutes(app);
+  registerPennyChallengeRoutes(app);
   registerActivityRoutes(app);
   registerCreditRoutes(app);
   registerReferenceRoutes(app);
