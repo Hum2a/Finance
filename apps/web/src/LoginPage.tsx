@@ -1,7 +1,7 @@
 import { LOGIN_MESSAGE, RATE_LIMIT_MESSAGE } from '@finance/shared';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Leaf, LockKeyhole, ArrowRight, KeyRound } from 'lucide-react';
+import { Leaf, LockKeyhole, ArrowRight, KeyRound, RefreshCw } from 'lucide-react';
 import { motion, MotionConfig } from 'motion/react';
 import { AnimatedButton } from './components/animate-ui/button';
 import { CodeSlots, type CodeSlotsStatus } from './components/react-bits/code-slots';
@@ -20,33 +20,55 @@ export function LoginPage() {
   const [codeStatus, setCodeStatus] = useState<CodeSlotsStatus>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [resending, setResending] = useState(false);
   const [passkeysAvailable] = useState(supportsPasskeys);
+
+  async function sendLoginEmail(): Promise<boolean> {
+    const response = await fetch('/api/auth/login/request', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    const body = (await response.json()) as { message?: string };
+    if (response.status === 429) {
+      setMessage(body.message ?? RATE_LIMIT_MESSAGE);
+      return false;
+    }
+    if (!response.ok) {
+      setMessage(body.message ?? 'Enter a valid email address.');
+      return false;
+    }
+    setMessage(body.message ?? LOGIN_MESSAGE);
+    return true;
+  }
 
   async function requestCode(event: FormEvent) {
     event.preventDefault();
     setPending(true);
     setMessage(null);
     try {
-      const response = await fetch('/api/auth/login/request', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
-      });
-      const body = (await response.json()) as { message?: string };
-      if (response.status === 429) {
-        setMessage(body.message ?? RATE_LIMIT_MESSAGE);
-        return;
-      }
-      if (!response.ok) {
-        setMessage(body.message ?? 'Enter a valid email address.');
-        return;
-      }
-      setMessage(body.message ?? LOGIN_MESSAGE);
-      setStep('code');
+      if (await sendLoginEmail()) setStep('code');
     } catch {
       setMessage('Something went wrong. Try again.');
     } finally {
+      setPending(false);
+    }
+  }
+
+  async function resendCode() {
+    setPending(true);
+    setResending(true);
+    setMessage(null);
+    try {
+      if (await sendLoginEmail()) {
+        setCode('');
+        setCodeStatus('idle');
+      }
+    } catch {
+      setMessage('Something went wrong. Try again.');
+    } finally {
+      setResending(false);
       setPending(false);
     }
   }
@@ -173,7 +195,7 @@ export function LoginPage() {
                 testId="login-code"
                 value={code}
                 status={codeStatus}
-                disabled={pending}
+                disabled={pending && !resending}
                 autoFocus
                 slotSize={40}
                 gap={6}
@@ -183,9 +205,22 @@ export function LoginPage() {
                 }}
               />
               <AnimatedButton type="submit" data-testid="login-code-submit" disabled={pending}>
-                {pending ? 'Signing in…' : 'Sign in'}
+                {pending && !resending ? 'Signing in…' : 'Sign in'}
                 <ArrowRight size={16} />
               </AnimatedButton>
+              <p className="login-resend">
+                Didn't get it?
+                <Button
+                  type="button"
+                  variant="link"
+                  data-testid="login-resend"
+                  disabled={pending}
+                  onClick={() => void resendCode()}
+                >
+                  <RefreshCw size={14} className={resending && !reduced ? 'refreshing' : undefined} />
+                  {resending ? 'Sending…' : 'Resend email'}
+                </Button>
+              </p>
             </form>
           )}
           {message ? (

@@ -1266,6 +1266,25 @@ label.check {
   justify-content: space-between;
   border-radius: 8px;
 }
+.login-resend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 8px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.login form .login-resend button {
+  margin-top: 0;
+  height: auto;
+  padding: 0;
+  justify-content: center;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
 .login-security {
   display: flex;
   gap: 7px;

@@ -31,6 +31,26 @@ test('a spaced email code is entered as six digits', async ({ page }) => {
   await expect.poll(() => otp).toBe('556176');
 });
 
+test('resend asks for a new email and code', async ({ page }) => {
+  const emails: string[] = [];
+  await page.route('**/api/auth/login/request', async (route) => {
+    emails.push((route.request().postDataJSON() as { email: string }).email);
+    await route.fulfill({ json: { message: "If this address is registered, you'll get an email." } });
+  });
+  await page.goto('/login');
+  await page.getByTestId('login-email').fill('owner@example.com');
+  await page.getByTestId('login-submit').click();
+  await page.getByTestId('login-code').fill('123456');
+  await expect(page.locator('.code-slots__digit')).toHaveText(['1', '2', '3', '4', '5', '6']);
+  await page.getByTestId('login-resend').click();
+  await expect.poll(() => emails).toEqual(['owner@example.com', 'owner@example.com']);
+  await expect(page.getByTestId('login-message')).toHaveText(
+    "If this address is registered, you'll get an email.",
+  );
+  await expect(page.locator('.code-slots__slot[data-filled]')).toHaveCount(0);
+  await expect(page.getByTestId('login-code')).toBeVisible();
+});
+
 test('the app can be installed to a phone home screen', async ({ page }) => {
   await page.goto('/login');
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
