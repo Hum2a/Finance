@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { Leaf, LockKeyhole, ArrowRight, KeyRound } from 'lucide-react';
 import { motion, MotionConfig } from 'motion/react';
 import { AnimatedButton } from './components/animate-ui/button';
+import { CodeSlots, type CodeSlotsStatus } from './components/react-bits/code-slots';
 import { Button } from './components/ui/button';
 import { signInWithPasskey, supportsPasskeys } from './auth/passkeys';
 import { useReducedMotion } from './hooks/use-reduced-motion';
@@ -16,6 +17,7 @@ export function LoginPage() {
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
+  const [codeStatus, setCodeStatus] = useState<CodeSlotsStatus>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [passkeysAvailable] = useState(supportsPasskeys);
@@ -71,6 +73,11 @@ export function LoginPage() {
 
   async function submitCode(event: FormEvent) {
     event.preventDefault();
+    if (code.length !== 6) {
+      setMessage('Enter the 6-digit code.');
+      setCodeStatus('error');
+      return;
+    }
     setPending(true);
     setMessage(null);
     try {
@@ -82,6 +89,7 @@ export function LoginPage() {
       });
       if (!response.ok) {
         setMessage('That code is invalid or expired.');
+        setCodeStatus('error');
         return;
       }
       navigate('/', { replace: true });
@@ -160,15 +168,19 @@ export function LoginPage() {
             <form onSubmit={submitCode}>
               <p data-testid="login-check-email">Check your email for a link.</p>
               <label htmlFor="code">Code</label>
-              <input
+              <CodeSlots
                 id="code"
-                data-testid="login-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
+                testId="login-code"
                 value={code}
-                onChange={(event) => setCode(event.target.value)}
-                required
+                status={codeStatus}
+                disabled={pending}
+                autoFocus
+                slotSize={40}
+                gap={6}
+                onChange={(next) => {
+                  setCode(next);
+                  setCodeStatus((current) => (current === 'error' ? 'idle' : current));
+                }}
               />
               <AnimatedButton type="submit" data-testid="login-code-submit" disabled={pending}>
                 {pending ? 'Signing in…' : 'Sign in'}

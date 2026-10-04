@@ -1250,6 +1250,16 @@ label.check {
 .login form input {
   height: 44px;
 }
+.login .code-slots {
+  display: flex;
+  justify-content: center;
+}
+.login .code-slots__input {
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
 .login form button {
   margin-top: 6px;
   height: 43px;

@@ -10,6 +10,27 @@ test('signed-out visitors are sent to the login page', async ({ page }) => {
   expect(icon.headers()['content-type'] ?? '').toContain('image/svg+xml');
 });
 
+test('a spaced email code is entered as six digits', async ({ page }) => {
+  let otp = '';
+  await page.route('**/api/auth/login/request', (route) =>
+    route.fulfill({ json: { message: 'Check your email for a link.' } }),
+  );
+  await page.route('**/api/auth/sign-in/email-otp', async (route) => {
+    otp = (route.request().postDataJSON() as { otp: string }).otp;
+    await route.fulfill({ status: 200, json: {} });
+  });
+  await page.goto('/login');
+  await page.getByTestId('login-email').fill('owner@example.com');
+  await page.getByTestId('login-submit').click();
+  const code = page.getByTestId('login-code');
+  await expect(code).toBeVisible();
+  await expect(page.locator('.code-slots__slot')).toHaveCount(6);
+  await code.fill('5 5 6 1 7 6');
+  await expect(page.locator('.code-slots__digit')).toHaveText(['5', '5', '6', '1', '7', '6']);
+  await page.getByTestId('login-code-submit').click();
+  await expect.poll(() => otp).toBe('556176');
+});
+
 test('the app can be installed to a phone home screen', async ({ page }) => {
   await page.goto('/login');
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute(
