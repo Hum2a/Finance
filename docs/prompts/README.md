@@ -1,5 +1,7 @@
 # Feature prompts
 
+> Historical briefs. What the app does today is in the [guides](../README.md).
+
 One prompt per feature, ready to paste into a coding agent (or say "implement docs/prompts/04-personal-savings-allowance.md"). Each assumes the agent follows `AGENTS.md`: hard rules, the UI standard, and the editing checklist.
 
 Every prompt also implies:

@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">Guides</a> · <a href="../README.md">Finance</a></p>
+
 # Email reminders
 
 The Worker has no cron trigger (`crons = []`). `londonNotificationSchedule` uses the scheduled timestamp and acts only at 07:00 Europe/London; Sunday also sends the digest. Nothing invokes the handler until a schedule is added again. No signed-in user means no email. Notification preferences default to enabled and are stored as extensible JSON in `user_settings`.

@@ -1,0 +1,30 @@
+<p align="center">
+  <img src="brand/mark.svg" width="56" height="56" alt="">
+</p>
+
+<h1 align="center">Guides</h1>
+
+<p align="center">
+  How the live app behaves.<br>
+  <a href="../README.md">Back to Finance</a>
+</p>
+
+These notes match the code. Amounts are integer pence. Dates are London calendar days. A plan stays a plan until the receipt date is confirmed. Each query is limited to the signed-in person, and Postgres row security enforces the same boundary.
+
+| Guide | Open it when you are |
+| --- | --- |
+| [Account activity](account-activity.md) | Recording payments, statements, transfers or an ISA movement |
+| [Daily 1p challenges](penny-challenge.md) | Setting up a saver that catches up calculated daily deposits when you open the app |
+| [Credit cards](credit-cards.md) | Adding a card, a statement, a repayment or a balance transfer |
+| [Income and tax](income-and-tax.md) | Logging freelance cash, salary, or the tax pot |
+| [Tax-year reports](tax-year-reports.md) | Reading or exporting one tax year |
+| [Email reminders](email-reminders.md) | Checking what a morning email would contain |
+
+Production has no cron trigger. Reminder preferences and the Settings test send still work. The morning job itself waits until a schedule is added again.
+
+[AGENTS.md](../AGENTS.md) is the instruction file for coding agents. The folders below are history, kept so the original briefs stay readable:
+
+| Folder | What it is |
+| --- | --- |
+| [prompts](prompts/README.md) | The briefs used to build each feature |
+| [decisions](decisions/2026-10-01-open-banking-ais.md) | Research on open banking. The app does not connect to banks. |

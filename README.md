@@ -1,30 +1,79 @@
-# Finance
+<p align="center">
+  <img src="docs/brand/mark.svg" width="72" height="72" alt="">
+</p>
 
-Personal finance tracker for savings, net worth, credit cards, spending, goals, freelance income and tax-year reports. Each signed-in person sees only their own rows. The accounts page is a spreadsheet for balances; the dashboard brings together savings, allowance, interest and risk summaries. Sign-in is passwordless, with registered passkeys also supported.
+<h1 align="center">Finance</h1>
 
-Money is integer pence. Interest rates are integer basis points (5.25% AER is 525). Dates and the UK tax year (from 6 April) use `Europe/London`. See [AGENTS.md](AGENTS.md).
+<p align="center">
+  A private UK ledger for savings, spending, credit and tax.<br>
+  Each signed-in person sees only their own rows.
+</p>
 
-## Stack
+<p align="center">
+  <a href="https://finance.humza.website"><strong>finance.humza.website</strong></a>
+  &nbsp;&middot;&nbsp;
+  <a href="docs/README.md">Guides</a>
+  &nbsp;&middot;&nbsp;
+  <a href="AGENTS.md">Agent instructions</a>
+</p>
 
-- npm workspaces + Turborepo
-- `apps/web`: React 19 + Vite + TypeScript, served as static assets from the Worker
-- `apps/api`: Hono on the same Cloudflare Worker at `finance.humza.website` (same origin, no CORS)
-- `packages/db`: Drizzle ORM + Neon Postgres
-- `packages/shared`: Zod schemas and types
-- Vitest and Playwright
-- Changesets (packages stay private)
+<p align="center">
+  <a href="https://github.com/Hum2a/Finance/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Hum2a/Finance/actions/workflows/ci.yml/badge.svg"></a>
+</p>
 
-## Auth
+The accounts page is a spreadsheet of balances. The dashboard brings savings, allowance, interest and deposit protection into one view. Sign-in is a code or a magic link, and a passkey can be added afterwards from Settings.
 
-`POST /api/auth/login/request` with `{ "email" }` sends one Resend message from `Finance <noreply@humza.website>` with a 6-digit code and a magic link for any valid address. The response is the same whether or not the account already exists. The first successful code or magic link creates the user. A passkey cannot create an account.
+Money is integer pence. Rates are integer basis points, so 525 is 5.25% AER. Calendar days and the UK tax year, which starts on 6 April, use `Europe/London`.
 
-Sessions last 90 days, refresh on use, and use an httpOnly, SameSite=Lax cookie. The cookie is `Secure` when `WEB_ORIGIN` is https.
+## What it keeps
 
-OTP requests are capped at 5 per 15 minutes per IP and per email via the `RATE_LIMIT` KV namespace. Codes expire after 10 minutes and allow 5 attempts.
+| | |
+| --- | --- |
+| **Accounts** | Providers, balances, rates and net worth. Missing balances stay unknown. Opt-in [daily 1p challenges](docs/penny-challenge.md) catch up when you open the app. |
+| **Payments** | Statements, transfers, ISA treatment and imports. [Guide](docs/account-activity.md) |
+| **Credit cards** | Debt, statements, repayments and balance transfers. [Guide](docs/credit-cards.md) |
+| **Interest** | Posted interest, plans, and Personal Savings Allowance. |
+| **Goals** | Targets, a monthly forecast, and maturity rollover. |
+| **Spending** | Emma and Monzo imports, categories, rules and budgets. |
+| **Income** | Freelance cash-basis records, employment salary, and a tax pot. [Guide](docs/income-and-tax.md) |
+| **Reports** | One tax year, on screen, on paper, or as CSV. [Guide](docs/tax-year-reports.md) |
+| **Quick update** | Stale balances, confirmed, then saved in one step. |
+| **Audit** | Login, restores, deletes, and a versioned backup. |
 
-## Local setup
+Estimates say so. Planned payments stay plans until you confirm the date they actually happened.
 
-Node 22 (`/.nvmrc`). Package manager is npm.
+## How it is built
+
+One Cloudflare Worker, `finance`, serves `finance.humza.website`. The site is the Vite build. `/api/*` is Hono on the same origin, so cookies stay first-party.
+
+| Piece | Role |
+| --- | --- |
+| `apps/web` | React 19, Vite, TypeScript |
+| `apps/api` | Hono on the Worker |
+| `packages/db` | Drizzle and Neon Postgres |
+| `packages/shared` | Zod contracts and the financial calculations |
+| Tests | Vitest and Playwright |
+| Releases | Changesets. Packages stay private. |
+
+npm workspaces and Turborepo. Node 22.
+
+<details>
+<summary><strong>Sign-in</strong></summary>
+
+<br>
+
+`POST /api/auth/login/request` with `{ "email" }` sends one message from `Finance <noreply@humza.website>`: a 6-digit code and a magic link. Any valid address receives that message. The reply is the same whether the account is new or already exists. The first successful code or magic link creates the person. A passkey never creates an account. There is no sign-up screen.
+
+Sessions last 90 days, refresh on use, and sit in an httpOnly, SameSite=Lax cookie. The cookie is `Secure` when `WEB_ORIGIN` is https.
+
+A code request is limited to 5 per 15 minutes per IP and per email, counted in the `RATE_LIMIT` KV namespace. Codes expire after 10 minutes and allow 5 attempts. Passkey verification uses the same limit.
+
+</details>
+
+<details>
+<summary><strong>Run it locally</strong></summary>
+
+<br>
 
 ```bash
 npm install
@@ -32,8 +81,6 @@ npx playwright install chromium
 copy .env.example .env
 copy apps\api\.dev.vars.example apps\api\.dev.vars
 ```
-
-Fill in `.env` and `apps/api/.dev.vars`:
 
 | Name | Where | Notes |
 | --- | --- | --- |
@@ -43,13 +90,13 @@ Fill in `.env` and `apps/api/.dev.vars`:
 | `WEB_ORIGIN` | `.dev.vars` | `http://127.0.0.1:5173` locally. Production is `https://finance.humza.website`. |
 | `OTP_TEST_HOOK` | `.dev.vars` only | `1` lets Playwright read the login code. Ignored unless `WEB_ORIGIN` is `http://` and is not `finance.humza.website`. |
 
-Create the rate-limit namespace and put the id in `apps/api/wrangler.toml`:
+Create the rate-limit namespace and put its id in `apps/api/wrangler.toml`:
 
 ```bash
 npx wrangler kv namespace create finance-rate-limit
 ```
 
-Apply the schema and optional fake accounts:
+Apply the ordered migrations, then optionally load fake accounts for one user:
 
 ```bash
 npm run db:migrate
@@ -57,45 +104,67 @@ npm run db:seed
 npm run dev
 ```
 
-Open http://127.0.0.1:5173. `db:seed` replaces savings rows for `SEED_USER_ID` (default `seed-user`) and does not touch other users.
+Open http://127.0.0.1:5173. Vite is on 5173 and proxies `/api` to Wrangler on 8787. `db:seed` replaces savings rows for `SEED_USER_ID` (default `seed-user`, email `seed@finance.local`) and leaves every other person untouched. Schema changes go through `npm run db:generate`, then a reviewed migration. The journal in `packages/db/migrations` is the chain tests and production both run.
 
-`packages/db/migrations/0000_init.sql` creates the auth tables, savings tables, and `audit_events`. `npm run db:generate` is for later schema changes.
+</details>
 
-## DNS
+<details>
+<summary><strong>Deploy</strong></summary>
+
+<br>
+
+`npm run deploy:worker` builds the Vite app and publishes Worker `finance` with that build as its assets. The route is `finance.humza.website/*`. `workers.dev` and preview URLs are off.
 
 The zone is `humza.website` on Cloudflare.
 
 1. Point `finance.humza.website` at Cloudflare (proxied) on the `humza.website` zone.
-2. Deploy the Worker `finance`. Its route is `finance.humza.website/*` (`apps/api/wrangler.toml`). That one Worker serves the Vite build and `/api/*`.
-3. Remove any older Pages project or `finance.humza.website/api/*` route so they do not also answer the hostname.
-4. Leave cookies first-party. Do not add CORS for the web app.
+2. Deploy Worker `finance`. Its route is `finance.humza.website/*` in `apps/api/wrangler.toml`.
+3. Remove any older Pages project or extra route for that hostname so only this Worker answers it.
 
-## Resend
+Login mail is sent from `noreply@humza.website`. In Resend, add the domain `humza.website` and publish the SPF and DKIM records on the Cloudflare zone. Sending stays off until those records verify. The key is the `RESEND_API_KEY` secret.
 
-The login email is sent from `noreply@humza.website`. In Resend, add the domain `humza.website` and publish the SPF and DKIM records it shows on the Cloudflare zone. Sending stays disabled until those records verify. The API key is `RESEND_API_KEY`, set with `wrangler secret put`, not in git.
+```bash
+npm run secrets:sync
+```
 
-## Export, backup, and audit
+That refreshes `.env` from the linked Neon branch, copies `DATABASE_URL`, `RESEND_API_KEY` and `BETTER_AUTH_SECRET` into `apps/api/.dev.vars`, and deploys those Worker secrets. It leaves `DATABASE_URL_UNPOOLED`, `NEON_BRANCH` and `OTP_TEST_HOOK` where they are. A missing name stops the command and is printed without its value.
 
-Signed-in routes:
+`npm run secrets:rotate-auth` writes a new `BETTER_AUTH_SECRET` and deploys it. Sessions signed with the previous secret stop working.
 
-- `GET /api/export/csv` downloads a zip of one CSV per table.
-- `GET /api/backup` downloads a version 4 JSON backup of financial records and supported preferences. Notification delivery history and operational leases/tokens are excluded.
-- `POST /api/backup/restore` with `{ "confirm": true, "backup": { ... } }` restores that user's records inside a transaction. Versions 1-4 are accepted, with older versions preserving omitted optional domains/preferences. Incomplete domain groups or invalid links are rejected; a pre-card backup cannot replace an existing card workspace while omitting its debt and linked cash. Ownership is rewritten to the signed-in user, without touching auth users or sessions. The Audit page provides the explicit replacement confirmation.
-- `GET /api/audit` lists login, OTP requested, bulk update, delete, and restore. The log never stores the code or the magic link.
+GitHub Actions runs typecheck, lint, unit tests and Playwright on every push and pull request. On `main`, after that check, `migrate` runs `npm run db:migrate` and `deploy` runs `deploy:worker` and `secrets:sync`. Both use the `production` environment. Required reviewers on that environment hold migrate and deploy until someone approves. Job secrets: `DATABASE_URL`, `RESEND_API_KEY`, `BETTER_AUTH_SECRET`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
 
-The Audit page is `/audit`.
+</details>
 
-## Security headers
+<details>
+<summary><strong>Backup, audit and row access</strong></summary>
 
-Static assets (`apps/web/public/_headers`, copied into the Vite build) and Worker responses send the same set from `SECURITY_HEADERS` in `@finance/shared`: a strict CSP (`script-src 'self'`, no third-party script hosts), HSTS, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`. `style-src` allows `'unsafe-inline'` because the UI sets React `style` attributes.
+<br>
 
-## Tests and CI
+| Route | What it does |
+| --- | --- |
+| `GET /api/export/csv` | A zip, one CSV per table. |
+| `GET /api/backup` | Version 4 JSON of financial records and supported preferences. Delivery history, leases and tokens stay out. |
+| `POST /api/backup/restore` | `{ "confirm": true, "backup": { ... } }` replaces that person's records in one transaction. Versions 1–4 restore. Older files keep omitted sections as they are. Incomplete groups and broken links are rejected. A backup from before credit cards cannot replace an existing card workspace. Ownership is rewritten to the signed-in person. Auth users and sessions stay. |
+| `GET /api/audit` | Login, OTP requested, bulk update, delete and restore. The log never stores the code or the magic link. |
 
-`npm run test:e2e` starts `apps/api/src/e2e-server.ts` (the real Hono app on PGlite, with the OTP hook on) and Vite. The flow test reads the code from `GET /api/auth/test/otp`, adds an account, saves a balance, and checks the total. It does not run when `PLAYWRIGHT_NO_SERVER=1`.
+The Audit page is `/audit`, and that is where a restore is confirmed.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests, and e2e on every push and pull request. On `main`, the `migrate` job then runs `npm run db:migrate`, and `deploy` runs `deploy:worker` and `secrets:sync`. Both jobs use the GitHub environment `production`. Add required reviewers on that environment so migrate and deploy wait for approval. Secrets for those jobs: `DATABASE_URL`, `RESEND_API_KEY`, `BETTER_AUTH_SECRET`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
+The Worker connects as the `finance_app` role. That role cannot bypass row security, so a query returns a financial row only when it belongs to the signed-in person. In the Neon SQL editor, which uses the table owner, set the person first:
 
-## Scripts
+```sql
+select set_config('app.user_id', '<id>', false);
+```
+
+Static files (`apps/web/public/_headers`) and Worker responses share `SECURITY_HEADERS` from `@finance/shared`: `script-src 'self'`, no third-party script hosts, HSTS, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`. `style-src` allows `'unsafe-inline'` because the UI sets React `style` attributes.
+
+Production cron is empty. The reminder handler remains in the Worker and can still be tested from Settings. [Email reminders](docs/email-reminders.md) describes what it would send at 07:00 London time if a schedule were added again.
+
+</details>
+
+<details>
+<summary><strong>Scripts</strong></summary>
+
+<br>
 
 | Script | What it does |
 | --- | --- |
@@ -104,44 +173,37 @@ GitHub Actions (`.github/workflows/ci.yml`) runs typecheck, lint, unit tests, an
 | `npm run dev:api` | `wrangler dev` on `127.0.0.1:8787` |
 | `npm run build` | Turborepo build |
 | `npm run typecheck` | `tsc -b` |
-| `npm run lint` | Checks CSP, frame denial, and that the OTP hook is not in production wrangler vars |
+| `npm run lint` | Checks CSP, frame denial, and that the OTP hook is absent from production Wrangler vars |
 | `npm run db:generate` | `drizzle-kit generate` |
 | `npm run db:migrate` | `drizzle-kit migrate` (needs `DATABASE_URL`) |
 | `npm run db:seed` | Replace one user's savings rows with fake accounts |
 | `npm run test:unit` | Vitest |
-| `npm run test:e2e` | Playwright (mobile + desktop), plus the desktop OTP flow |
-| `npm run deploy:worker` | Build the site and deploy the one Worker |
+| `npm run test:e2e` | Playwright on mobile and desktop, including the OTP flow |
+| `npm run deploy:worker` | Build the site and deploy the Worker |
 | `npm run secrets:sync` | Pull Neon env, then upload Worker secrets |
 | `npm run secrets:rotate-auth` | Generate a new `BETTER_AUTH_SECRET` and upload it |
-| `npm run agents:sync` | Regenerate agent instructions, ignore files, and project skills |
+| `npm run agents:sync` | Regenerate agent instructions, ignore files and project skills |
 | `npm run agents:check` | Fail if those generated files drift |
 
-## Deploy
+`npm run test:e2e` starts the real Hono app on PGlite, with the OTP hook on, and Vite. The flow reads the code from `GET /api/auth/test/otp`. It stays idle when `PLAYWRIGHT_NO_SERVER=1`.
 
-`npm run deploy:worker` builds the Vite app and publishes Worker `finance` with that build as its assets. The hostname route is `finance.humza.website/*`. `workers.dev` is off. There is no second Worker.
+</details>
 
-Put `DATABASE_URL`, `RESEND_API_KEY`, and `BETTER_AUTH_SECRET` in `.env` (Neon writes `DATABASE_URL` on `neon env pull`). Then:
+<details>
+<summary><strong>For agents</strong></summary>
 
-```bash
-npm run secrets:sync
-```
+<br>
 
-That refreshes `.env` from the linked Neon branch, copies those three values into `apps/api/.dev.vars`, and deploys Worker `finance` with those secrets. It does not upload `DATABASE_URL_UNPOOLED`, `NEON_BRANCH`, or `OTP_TEST_HOOK`. A missing name fails the command and is printed without its value.
+[AGENTS.md](AGENTS.md) is the only source of project instructions. It has 32 numbered categories, `00` through `310`: workflow, architecture, financial features, security, UI, verification and operations. Read it before changing the project.
 
-`npm run secrets:rotate-auth` generates a new `BETTER_AUTH_SECRET`, writes it to `.env` and `apps/api/.dev.vars`, and deploys that same Worker with the new secret. Other Worker secrets stay as they are. Sessions signed with the previous secret stop working.
+`npm run agents:sync` writes one always-on `.cursor/rules/<number>-<title>.mdc` per section, plus Claude, Windsurf, Copilot and Aider copies that read `AGENTS.md`. Edit the canonical file. Generated copies carry a banner and are replaced on the next sync. A renamed or removed section drops its old rule. Handwritten rules without that banner stay.
 
-The Worker connects as `finance_app`. That role has no bypass of row security, so a query returns rows only for the signed-in user. The Neon SQL editor, using the table owner, sees no financial rows until `select set_config('app.user_id', '<id>', false)`.
+Headings look like `## 00 - Project and rule map`, with numbers rising in multiples of 10. The numbers organise topics. They do not rank them.
 
-## Agents
+New UI follows the [design and motion rule](.cursor/rules/260-design-system-ui-toolbox-and-motion.mdc): Motion, Animate UI, React Bits and Magic UI, with smooth transitions into and out of hover, press and release. Reduced motion is the exception. Editable amounts stay exact and still.
 
-[AGENTS.md](AGENTS.md) is the canonical source for all project instructions. It has 32 numbered categories, from `00` through `310`, covering workflow, architecture, financial features, security, UI, verification and operations. Every agent should read it before changing the project.
+When behaviour changes, update the affected category and the feature guide in the same change. The [maintenance rule](.cursor/rules/310-keep-rules-and-documents-current.mdc) treats that as part of finishing. After editing `AGENTS.md`, `scripts/ignore-base.mjs` or `skills-lock.json`, run `npm run agents:sync` and then `npm run agents:check`.
 
-`npm run agents:sync` generates one always-applicable `.cursor/rules/<number>-<title>.mdc` per numbered section, along with complete instructions for Claude, Windsurf and Copilot and an Aider configuration that reads `AGENTS.md`. Edit the canonical file rather than generated copies. Renaming/removing a section removes its obsolete generated rule; handwritten rules without the project banner are preserved. The previous single `finance.mdc` is replaced by the numbered files.
+`docs/prompts/` holds the original feature briefs. `docs/decisions/` holds research. The guides and the code are what the app does today.
 
-Use level-two headings such as `## 00 - Project and rule map`, with numbers increasing in multiples of 10. Use level-three headings within categories. Numbering organizes topics, rather than establishing precedence.
-
-New UI follows the [design and motion rule](.cursor/rules/260-design-system-ui-toolbox-and-motion.mdc): broadly reuse Motion, Animate UI, React Bits and Magic UI, and provide fast, smooth transitions into and out of interaction states, including hover, press and release. Reduced-motion preferences are an explicit exception; editable financial values remain exact and unanimated.
-
-For each new feature or meaningful behaviour change, update the affected categories and feature docs in the same change. The [maintenance rule](.cursor/rules/310-keep-rules-and-documents-current.mdc) makes this part of completing the work; it covers contracts, data, security, calculations, compatibility, UI and operational changes.
-
-After editing `AGENTS.md`, `scripts/ignore-base.mjs` or `skills-lock.json`, run `npm run agents:sync` and then `npm run agents:check`. Include canonical and generated changes together. The check detects missing, edited and obsolete generated rules, ignore drift and skill-mirror drift. The sync also regenerates ignore files and restores/mirrors pinned project skills. Generator changes have focused tests in `scripts/agents.test.ts`.
+</details>

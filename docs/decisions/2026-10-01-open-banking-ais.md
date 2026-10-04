@@ -1,8 +1,10 @@
 # Open Banking for this app
 
+> Research from 1 October 2026. There is still no bank feed. Any valid email can sign in, and each person sees only their own rows.
+
 Status: research only. No code. Checked 1 October 2026.
 
-This app is one person tracking their own savings. The question is whether a UK account-information aggregator, or a provider's own API, can fill `balance_snapshots` without a commercial Open Banking contract.
+This note assumed one person tracking their own savings. The question is whether a UK account-information aggregator, or a provider's own API, can fill `balance_snapshots` without a commercial Open Banking contract.
 
 ## Decision
 

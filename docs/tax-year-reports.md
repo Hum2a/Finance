@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">Guides</a> · <a href="../README.md">Finance</a></p>
+
 # Tax-year reports
 
 Open **Reports** to view the tax year that most recently ended. The picker changes the report URL (`/reports/2025-26`), so a year can be bookmarked. Use **Print / save PDF** for a plain paper layout, or **Download CSV** for one spreadsheet with a `section` column and integer-pence amounts.

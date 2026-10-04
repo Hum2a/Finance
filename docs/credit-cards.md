@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">Guides</a> · <a href="../README.md">Finance</a></p>
+
 # Credit cards
 
 Open **Credit cards** to add a card using the issuer picker, including American Express, Barclaycard, MBNA and Capital One. Enter its name, last four digits if useful, credit limit, purchase APR and opening balance. No full card numbers, expiry dates, CVVs or bank credentials are stored.

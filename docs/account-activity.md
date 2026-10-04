@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">Guides</a> · <a href="../README.md">Finance</a></p>
+
 # Account activity
 
 Open **Payments**, or **History** on an account, to record its exact movements. Amounts are stored as integer pence; all dates are London calendar dates.
@@ -11,6 +13,8 @@ Open **Payments**, or **History** on an account, to record its exact movements. 
 5. Compare statements against recorded payments. An unexplained difference is shown exactly and is never automatically counted as interest.
 
 Changing or deleting a posted movement recalculates balances between closing statements and updates funding, regular-saver and ISA analytics. Statement balances remain authoritative: correcting a payment before a later statement does not change that later bank-confirmed balance.
+
+For a manual cash pot outside an ISA, [Daily 1p challenges](penny-challenge.md) can record calculated deposits when you open the app. Enable this in Edit account only if you want to assume the bank makes those payments. The tracker skips days already covered by a statement and labels every generated deposit; existing plans remain unconfirmed. Pause/resume retains history, and deleted calculated deposits are not recreated.
 
 In **Monthly funding**, each month has a shortcut that fills in the account, scheduled date and remaining monthly amount. Future months open as planned payments. You can adjust all these fields before saving, including the date if the bank credited your payment on a different day.
 

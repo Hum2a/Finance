@@ -1,4 +1,6 @@
-# Income & tax
+<p align="right"><a href="README.md">Guides</a> · <a href="../README.md">Finance</a></p>
+
+# Income and tax
 
 `/income` records freelance clients, invoices, allowable business expenses and payments to HMRC. Income is recognised on the invoice's **paid date**, expenses on the **spent date**: this is cash basis. The summary is an estimate, not tax advice, and uses England, Wales and Northern Ireland bands. Estimates are available from 2024/25; future unconfirmed annual tax/NI rules use the latest known rates and are labelled assumed.
 
@@ -15,7 +17,7 @@ Historic HMRC liability maps use the **actual liability tax year**, not the date
 
 MTD uses gross qualifying self-employment **and property** income from the relevant earlier return, not profit. An explicit HMRC gross-income figure overrides potentially incomplete invoices. Current verified phase-in: over £50,000 in 2024/25 for 2026/27, over £30,000 in 2025/26 for 2027/28, and over £20,000 in 2026/27 for 2028/29. Updates are due 7 August, 7 November, 7 February and 7 May. The app records dates; submission requires HMRC-compatible software. Continuing obligations, exemptions and other income sources should be checked with HMRC.
 
-The existing 07:00 London Worker job sends individually configurable reminders 30/7 days before payment/filing dates, once when a sent invoice becomes 14 days overdue, and at most once in seven days for a tax-pot shortfall. The usual per-user delivery log, leases, error isolation and escaped email templates apply.
+The reminder handler can send individually configurable reminders 30 and 7 days before payment and filing dates, once when a sent invoice becomes 14 days overdue, and at most once in seven days for a tax-pot shortfall. It uses the per-user delivery log, leases, error isolation and escaped email templates. Production cron is empty, so those emails wait until a schedule is added again. A test send from Settings still works. See [Email reminders](email-reminders.md).
 
 New authenticated routes: `GET /api/income?tax_year=2026/27`; client and invoice POST/PATCH; client DELETE archives; `POST /api/invoices/:id/paid`; business-expense POST/PATCH/DELETE; tax-payment POST/DELETE. Preferences use `/api/settings`. All queries and writes filter by `user_id`; client and tax-pot references must belong to that user. Edits record scoped audit events without note bodies.
 
