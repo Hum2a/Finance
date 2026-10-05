@@ -145,3 +145,5 @@ export * from './penny-challenge';
 export { pennyChallengeConfigSchema, pennyChallengeSchema } from './savings';
 export type { PennyChallenge, PennyChallengeConfig } from './savings';
 export * from './bills';
+export * from './bill-tools';
+export * from './bills-view';

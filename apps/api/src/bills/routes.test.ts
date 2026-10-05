@@ -135,6 +135,61 @@ afterAll(async () => {
   await pg.close();
 });
 describe('bills ownership, payment evidence and backups', () => {
+  it('updates reminders immediately across revisions without altering schedules or receipts', async () => {
+    const { bill, row } = await add({ cancelBy: addCalendarDays(today, 3) });
+    await pay(row.id);
+    const before = await workspace();
+    expect((await send(`/api/bills/${bill.id}`, {
+      name: bill.name, type: bill.type, version: bill.version,
+      effectiveFrom: addCalendarDays(today, 1),
+      config: { ...before.revisions[0]!.config, amountPence: 1200, endOn: addCalendarDays(today, 90) },
+    }, 'PATCH')).status).toBe(200);
+    const scheduled = await workspace();
+    const reminders = { cancellationEnabled: true, cancellationOn: addCalendarDays(today, 2), cancellationLeadDays: 1, trialEnabled: false, renewalEnabled: false };
+    expect((await send(`/api/bills/${bill.id}/reminders`, { version: 2, reminders }, 'PUT')).status).toBe(200);
+    const after = await workspace();
+    expect(after.revisions).toHaveLength(2);
+    for (const revision of after.revisions) {
+      const { reminders: _reminders, ...config } = revision.config;
+      const { reminders: _old, ...old } = scheduled.revisions.find((r) => r.id === revision.id)!.config;
+      expect(config).toEqual(old);
+      expect(revision.config.reminders).toEqual(reminders);
+    }
+    expect(after.allocations).toEqual(scheduled.allocations);
+    expect(after.overrides).toEqual(scheduled.overrides);
+    expect(after.evidence).toEqual(scheduled.evidence);
+    expect(after.bills[0]!.version).toBe(3);
+    expect((await send(`/api/bills/${bill.id}/reminders`, { version: 2, reminders }, 'PUT')).status).toBe(409);
+  });
+  it('validates reminder preferences, enforces ownership and rolls back audit failures', async () => {
+    const { bill } = await add();
+    expect((await send(`/api/bills/${bill.id}/reminders`, { version: 1, reminders: { cancellationLeadDays: 731 } }, 'PUT')).status).toBe(400);
+    await setRlsContext(db, { userId: 'other' });
+    expect((await send(`/api/bills/${bill.id}/reminders`, { version: 1, reminders: {} }, 'PUT')).status).toBe(404);
+    expect(await workspace()).toMatchObject({ bills: [], revisions: [] });
+    await setRlsContext(db, { userId: 'owner' });
+    const before = await workspace();
+    await pg.exec("RESET ROLE; ALTER TABLE audit_events ADD CONSTRAINT reject_bill_test CHECK (entity <> 'bill_reminders'); SET ROLE finance_app;");
+    expect((await send(`/api/bills/${bill.id}/reminders`, { version: 1, reminders: { cancellationEnabled: false } }, 'PUT')).status).toBe(500);
+    expect(await workspace()).toEqual(before);
+  });
+  it('round-trips new preferences, end dates and finite amounts, and defaults old configs', async () => {
+    await add({ endOn: addCalendarDays(today, 60), frequency: 'dates', dates: [
+      { dueOn: today, amountPence: 1001 }, { dueOn: addCalendarDays(today, 30), amountPence: 901 },
+    ], reminders: { cancellationEnabled: false, cancellationOn: addCalendarDays(today, 15), cancellationLeadDays: 4, trialEnabled: false } });
+    const before = await workspace();
+    const backup = backupSchema.parse(await (await app.request('/api/backup')).json());
+    expect((await send('/api/backup/restore', { confirm: true, backup })).status).toBe(200);
+    expect((await workspace()).revisions).toEqual(before.revisions);
+    const csv = new TextDecoder().decode(await (await app.request('/api/export/csv')).arrayBuffer());
+    expect(csv).toContain('cancellationLeadDays');
+    const older = { ...backup, billRevisions: backup.billRevisions!.map((r) => {
+      const { reminders: _reminders, ...config } = r.config;
+      return { ...r, config };
+    }) };
+    expect((await send('/api/backup/restore', { confirm: true, backup: older })).status).toBe(200);
+    expect((await workspace()).revisions[0]!.config.reminders).toEqual({ cancellationEnabled: true, cancellationOn: null, cancellationLeadDays: null, trialEnabled: true, renewalEnabled: true });
+  });
   it('allows a future first collection’s terms to change before that collection', async () => {
     const anchor = addCalendarDays(today, 30);
     const response = await send('/api/bills', {

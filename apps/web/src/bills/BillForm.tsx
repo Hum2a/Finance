@@ -6,7 +6,6 @@ import {
   billDates,
   billInputSchema,
   formatPence,
-  parsePoundsToPence,
   parsePercentToBps,
   type Bill,
   type BillConfig,
@@ -18,23 +17,15 @@ import { DateField } from '../components/date-field/DateField';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { PayDisclosure } from '../income/PayDisclosure';
 import { billWrite } from './api';
+import { BillAmountTools, BillInstalmentBuilder } from './BillAmountTools';
+import { BillReminderFields } from './BillReminders';
+import { sourceValue, parseSource, pounds, amount } from './bill-form-values';
+export { sourceValue, parseSource, pounds, amount } from './bill-form-values';
 
 export type BillOptions = {
   sources: { value: string; name: string }[];
   categories: { id: string; name: string }[];
   goals: { id: string; name: string }[];
-};
-export const sourceValue = (s: BillConfig['source']) => (s ? `${s.kind}:${s.id}` : '');
-export const parseSource = (s: string): BillConfig['source'] =>
-  s ? { kind: s.startsWith('card:') ? 'card' : 'account', id: s.slice(s.indexOf(':') + 1) } : null;
-export const pounds = (p: number | null | undefined) =>
-  p == null ? '' : `${Math.floor(p / 100)}.${String(p % 100).padStart(2, '0')}`;
-export const amount = (s: string) => {
-  if (!s.trim()) return null;
-  const p = parsePoundsToPence(s.trim());
-  if (p == null || p < 0)
-    throw Error('Enter a positive amount or zero, with up to two decimal places.');
-  return p;
 };
 export function BillForm({
   bill,
@@ -84,6 +75,8 @@ export function BillForm({
         return { dueOn: columns[0]!.trim(), amountPence: amount(columns[1] ?? '') };
       })
       .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+  const writeDates = (entries: { dueOn: string; amountPence: number | null }[]) =>
+    setDates(entries.map((d) => `${d.dueOn},${pounds(d.amountPence)}`).join('\n'));
   try {
     const entries = config.frequency === 'dates' ? instalments() : [];
     const anchor = !bill && entries.length ? entries[0]!.dueOn : config.anchorOn;
@@ -200,6 +193,12 @@ export function BillForm({
             />
             Amount varies (shown as an estimate)
           </label>
+          {config.frequency !== 'dates' && (
+            <BillAmountTools
+              values={() => [amount(price)]}
+              onApply={(values) => setPrice(pounds(values[0]))}
+            />
+          )}
           <label>
             Frequency
             <select
@@ -235,16 +234,51 @@ export function BillForm({
               onChange={(e) => change({ anchorOn: e.target.value })}
             />
           </label>
+          {date('Last collection date (optional)', 'endOn')}
+          <p className="hint">
+            A collection scheduled on this date is included. Later collections stop. Leave blank
+            for ongoing payments. Saved receipts and occurrence history remain.
+          </p>
           {config.frequency === 'dates' && (
-            <label>
-              Instalments — one date,amount per line
-              <textarea
-                value={dates}
-                onChange={(e) => setDates(e.target.value)}
-                placeholder={'2026-11-01,100.00\n2026-12-01,95.00'}
+            <>
+              <BillInstalmentBuilder
+                anchorOn={config.anchorOn}
+                price={price}
+                onApply={(entries) => {
+                  writeDates(entries);
+                  if (!bill) change({ anchorOn: entries[0]!.dueOn });
+                }}
               />
-              <span className="hint">Amounts are pounds. Leave the amount blank if unknown.</span>
-            </label>
+              <label>
+                Instalments — one date,amount per line
+                <textarea
+                  value={dates}
+                  onChange={(e) => setDates(e.target.value)}
+                  placeholder={'2026-11-01,100.00\n2026-12-01,95.00'}
+                />
+                <span className="hint">Amounts are pounds. Leave the amount blank if unknown.</span>
+              </label>
+              <BillAmountTools
+                allowSplit
+                values={() =>
+                  instalments()
+                    .filter((d) => !bill || d.dueOn >= effective)
+                    .map((d) => d.amountPence)
+                }
+                onApply={(values) => {
+                  let i = 0;
+                  writeDates(
+                    instalments().map((d) =>
+                      !bill || d.dueOn >= effective ? { ...d, amountPence: values[i++]! } : d,
+                    ),
+                  );
+                }}
+              />
+              <p className="hint">
+                Adjustments apply to instalments from the revision date onward. Edit any line
+                manually for a different final payment.
+              </p>
+            </>
           )}
           {bill && (
             <label>
@@ -315,7 +349,6 @@ export function BillForm({
               Otherwise the original day is retained: 31 January → 28 February → 31 March. Leap-day
               yearly bills clamp to February's last day. Weekends are not shifted.
             </p>
-            {date('Last collection date', 'endOn')}
             <label>
               Merchant aliases (comma separated)
               <input
@@ -445,6 +478,12 @@ export function BillForm({
               These fields track your arrangement. They do not contact the provider. Paused dates
               are excluded; resuming does not invent back-payments.
             </p>
+          </PayDisclosure>
+          <PayDisclosure label="Cancellation & deadline reminders">
+            <BillReminderFields
+              value={config.reminders}
+              onChange={(reminders) => change({ reminders })}
+            />
           </PayDisclosure>
           <PayDisclosure label="Shared costs, annual reserve & notes">
             <label>

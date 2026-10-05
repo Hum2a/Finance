@@ -226,3 +226,619 @@
   gap: 0.6rem;
   cursor: pointer;
 }
+
+/* Bills use readable content headings rather than the shell's small panel labels. */
+.bills-page {
+  --bill-accent: var(--primary);
+  --bill-wash: color-mix(in srgb, var(--bill-accent) 9%, var(--surface));
+}
+.bills-accent-blue {
+  --bill-accent: #275f91;
+}
+.bills-accent-violet {
+  --bill-accent: #6948a2;
+}
+.bills-accent-amber {
+  --bill-accent: #8d5c0f;
+}
+[data-theme='dark'] .bills-accent-blue {
+  --bill-accent: #92c9ff;
+}
+[data-theme='dark'] .bills-accent-violet {
+  --bill-accent: #c5aeef;
+}
+[data-theme='dark'] .bills-accent-amber {
+  --bill-accent: #edc184;
+}
+.bills-page .panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1.4rem;
+  line-height: 1.4;
+}
+.bills-page .panel h3 {
+  font-size: 1.25rem;
+  line-height: 1.45;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-transform: none;
+  color: var(--foreground);
+}
+.bills-page .hint {
+  font-size: 1rem;
+  line-height: 1.65;
+}
+.bills-page .panel {
+  padding: 1.5rem;
+}
+.bills-filters {
+  gap: 0.85rem;
+}
+.bills-filters label {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.bill-view-toolbar {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+.bill-view-toolbar label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 1rem;
+}
+.bill-view-toolbar select {
+  width: auto;
+  min-width: 150px;
+}
+.bill-advanced-filters {
+  overflow: hidden;
+  padding: 1rem;
+  border-radius: 1rem;
+  background: var(--soft);
+}
+.bill-section-heading {
+  margin-bottom: 1.3rem;
+}
+.bill-section-heading h2 {
+  margin: 0;
+}
+.bill-section-heading p {
+  margin: 0.35rem 0 0;
+}
+.bill-section-count {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--bill-accent);
+  background: var(--bill-wash);
+}
+.bill-collections {
+  gap: 1rem;
+}
+.bills-layout-cards .bill-collections,
+.bills-layout-cards .bill-commitments {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+}
+.bill-row.bill-collection {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.85rem;
+  padding: 1.35rem;
+  min-width: 0;
+  border-radius: 1.2rem;
+  border-color: color-mix(in srgb, var(--bill-accent) 16%, var(--border));
+  background: linear-gradient(135deg, var(--bill-wash), var(--surface) 65%);
+  box-shadow: var(--shadow);
+  transition: background-color 160ms ease-out, border-color 160ms ease-out,
+    box-shadow 160ms ease-out;
+}
+.bill-collection:hover {
+  border-color: color-mix(in srgb, var(--bill-accent) 50%, var(--border));
+  box-shadow: 0 5px 22px color-mix(in srgb, var(--bill-accent) 8%, transparent);
+}
+.bill-row.bill-collection > div:first-child {
+  flex: none;
+  min-width: 0;
+}
+.bill-collection-top {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.9rem;
+}
+.bill-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid color-mix(in srgb, var(--bill-accent) 24%, var(--border));
+  border-radius: 14px;
+  background: var(--bill-wash);
+  color: var(--bill-accent);
+}
+.bill-identity {
+  min-width: 0;
+}
+.bills-page .bill-collection h3 {
+  font-size: 1.4rem;
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+.bill-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.9rem;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.bill-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.bill-meta svg {
+  flex: none;
+}
+.bill-collection-money {
+  display: grid;
+  gap: 0.35rem;
+  text-align: right;
+  max-width: 190px;
+}
+.bill-collection-money > span {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.bill-collection .bill-money {
+  font-size: 1.5rem;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.bill-collection-details {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  font-size: 1rem;
+}
+.bill-collection-details time {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  margin-right: 0.35rem;
+}
+.bill-date-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bill-accent);
+}
+.bill-timing,
+.bill-essential {
+  color: var(--bill-accent);
+  background: var(--bill-wash);
+  border-radius: 6px;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.9rem;
+}
+.bill-collection .bill-status {
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 0.25rem 0.6rem;
+}
+.bill-status.is-needs_confirmation,
+.bill-status.is-partial,
+.bill-status.is-due {
+  color: var(--warning);
+}
+.bill-collection .bill-receipt-note {
+  color: var(--muted);
+  font-size: 1rem;
+  margin: 0;
+}
+.bill-collection-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
+}
+.bill-collection-actions button,
+.bill-more-actions button {
+  min-height: 38px;
+  font-size: 1rem;
+  padding: 0.5rem 0.7rem;
+}
+.bill-more-actions {
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.bill-chevron {
+  transform: rotate(0);
+  transition: transform 180ms ease-out;
+}
+.bill-chevron.is-open {
+  transform: rotate(180deg);
+}
+.bills-layout-list .bill-collection {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.bills-layout-list .bill-collection-top {
+  grid-column: 1/-1;
+}
+.bills-layout-list .bill-collection-actions {
+  border: 0;
+  padding: 0;
+  grid-column: 2;
+  grid-row: 2/4;
+}
+.bills-layout-list .bill-more-actions {
+  grid-column: 1/-1;
+}
+.bills-layout-compact .bill-collection {
+  padding: 0.95rem 1.15rem;
+  gap: 0.6rem;
+}
+.bills-layout-compact .bill-collection h3 {
+  font-size: 1.25rem;
+}
+.bills-layout-compact .bill-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.bills-layout-compact .bill-collection-top {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+}
+.bills-layout-compact .bill-collection-actions {
+  padding-top: 0.5rem;
+}
+.bill-commitment {
+  align-items: start;
+  padding: 1.4rem;
+  border-radius: 1.2rem;
+}
+.bills-layout-cards .bill-commitment {
+  display: grid;
+  gap: 1rem;
+}
+.bill-agenda-date {
+  margin: 1rem 0 0.4rem;
+}
+.bill-style-options {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.6rem;
+}
+.bill-style-options .bill-style-option {
+  display: grid;
+  grid-template-columns: 24px 1fr 20px;
+  gap: 0.35rem 0.75rem;
+  align-items: center;
+  text-align: left;
+  padding: 1rem;
+  height: auto;
+  white-space: normal;
+}
+.bill-style-option strong {
+  font-size: 1.1rem;
+}
+.bill-style-option span {
+  grid-column: 2;
+  color: var(--muted);
+}
+.bill-style-option > svg:first-child {
+  grid-row: 1/3;
+}
+.bill-style-option > svg:last-child:not(:first-child) {
+  grid-column: 3;
+  grid-row: 1/3;
+}
+.bills-customise legend {
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin-bottom: 0.7rem;
+}
+.bills-customise button[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--accent);
+}
+.bill-accent-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.bill-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #32684b;
+}
+.swatch-blue {
+  background: #275f91;
+}
+.swatch-violet {
+  background: #6948a2;
+}
+.swatch-amber {
+  background: #8d5c0f;
+}
+.bill-insights {
+  display: grid;
+  gap: 1.3rem;
+}
+.bill-insight-hero .inner-content {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.5rem;
+  justify-content: space-between;
+  text-align: left;
+  padding: 1.7rem;
+  background: linear-gradient(125deg, var(--bill-wash), var(--surface));
+}
+.bill-insight-hero h2 {
+  font-size: 1.6rem;
+  font-weight: 700;
+  margin: 0.7rem 0;
+  letter-spacing: -0.025em;
+}
+.bill-insight-hero p {
+  font-size: 1rem;
+  color: var(--muted);
+  max-width: 65ch;
+  line-height: 1.65;
+  margin: 0;
+}
+.bill-insight-kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--bill-accent);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.bill-net-paid {
+  display: grid;
+  gap: 0.4rem;
+}
+.bill-net-paid strong {
+  font-size: 2rem;
+}
+.bill-net-paid small {
+  color: var(--muted);
+}
+.bill-insights-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.3rem;
+}
+.bill-chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+}
+.bill-chart-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--bill-accent);
+}
+.bill-outlook-bars {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+.bill-outlook-bars > div {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 0.6rem;
+  min-width: 0;
+  font-size: 0.95rem;
+}
+.bill-outlook-bars strong {
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.bill-outlook-bars small {
+  color: var(--warning);
+  text-align: center;
+}
+.bill-outlook-track {
+  display: flex;
+  align-items: end;
+  width: min(100%, 70px);
+  height: 140px;
+  background: var(--soft);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.bill-outlook-track > span {
+  width: 100%;
+  background: linear-gradient(
+    0deg,
+    var(--bill-accent),
+    color-mix(in srgb, var(--bill-accent) 65%, var(--surface))
+  );
+  border-radius: 10px;
+}
+.bill-chart-data summary {
+  cursor: pointer;
+  color: var(--bill-accent);
+  padding: 0.5rem 0;
+}
+.bill-chart-table {
+  overflow-x: auto;
+  margin-top: 0.6rem;
+}
+.bill-chart-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.bill-chart-table :is(th, td) {
+  color: var(--foreground);
+  text-align: left;
+  padding: 0.7rem;
+  border-bottom: 1px solid var(--border);
+}
+.bill-chart-table caption {
+  color: var(--muted);
+  text-align: left;
+  padding-bottom: 0.6rem;
+}
+.bill-breakdown ul,
+.bill-costliest ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.65rem;
+}
+.bill-breakdown button,
+.bill-costliest button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  background: transparent;
+  color: var(--foreground);
+  border: 1px solid transparent;
+  border-radius: 0.7rem;
+  padding: 0.7rem;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 1rem;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out;
+}
+.bill-breakdown button:hover,
+.bill-costliest button:hover {
+  background: var(--soft);
+  border-color: var(--border);
+}
+.bill-breakdown button > span:first-child,
+.bill-costliest button > span {
+  overflow-wrap: anywhere;
+}
+.bill-breakdown small,
+.bill-costliest small {
+  color: var(--muted);
+  grid-column: 1/-1;
+  font-size: 0.9rem;
+}
+.bill-costliest small {
+  display: block;
+  margin-top: 0.4rem;
+}
+.bill-breakdown-track {
+  grid-column: 1/-1;
+  height: 6px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--soft);
+}
+.bill-breakdown-track > span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--bill-accent);
+}
+.bill-receipt-breakdown dl {
+  display: grid;
+  gap: 0.8rem;
+}
+.bill-receipt-breakdown dl > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  font-size: 1rem;
+}
+.bill-receipt-breakdown dd {
+  margin: 0;
+  font-weight: 700;
+}
+@media (max-width: 700px) {
+  .bills-page .panel {
+    padding: 1.1rem;
+  }
+  .bill-view-toolbar label {
+    flex: 1;
+    flex-wrap: wrap;
+  }
+  .bill-view-toolbar select {
+    width: 100%;
+  }
+  .bill-collection-top {
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+  .bill-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .bill-collection-money {
+    grid-column: 2;
+    text-align: left;
+    max-width: none;
+  }
+  .bills-layout-compact .bill-collection-top {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+  .bills-layout-list .bill-collection {
+    grid-template-columns: 1fr;
+  }
+  .bills-layout-list .bill-collection-actions {
+    grid-column: 1;
+    grid-row: auto;
+    border-top: 1px solid var(--border);
+    padding-top: 0.7rem;
+  }
+  .bill-insights-grid {
+    grid-template-columns: 1fr;
+  }
+  .bill-outlook-bars {
+    gap: 0.35rem;
+  }
+  .bill-outlook-bars strong {
+    font-size: 0.85rem;
+  }
+  .bill-outlook-bars > div {
+    font-size: 0.85rem;
+  }
+  .bill-outlook-track {
+    height: 110px;
+    width: 32px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bill-chevron,
+  .bill-row.bill-collection,
+  .bill-breakdown button,
+  .bill-costliest button {
+    transition-duration: 0s;
+  }
+}

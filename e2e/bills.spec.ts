@@ -70,7 +70,7 @@ for (const theme of ['light', 'dark'] as const)
     await payment.getByRole('button', { name: 'Confirm receipt', exact: true }).click();
     await expect(payment).toHaveCount(0);
     await bills.getByRole('tab', { name: 'Calendar', exact: true }).click();
-    await expect(row).toContainText('paid');
+    await expect(row.locator('.bill-status')).toHaveText('Paid');
     await expect(row).toContainText('£12.50');
     await row.getByRole('button', { name: 'History', exact: true }).click();
     const history = page.getByTestId('bill-history');

@@ -12,6 +12,8 @@ The digest uses authoritative statement balances plus posted activity, reports i
 
 Employment calculations use the selected received-payroll or yearly-total basis. Missing payroll gross/PAYE details suppress amount-based tax and tax-pot reminders; filing and MTD date reminders remain. See [Payroll and contract payments](payroll.md).
 
+Bill and subscription cancellation reminders use in-app deadlines and calendar exports, with independent controls, chosen-date snoozing and restoration. They do not join this email handler. See [Bills and subscriptions](bills-and-subscriptions.md).
+
 ## Going live
 
 Apply the ordered database migrations before deploying the Worker, including `0004_notifications.sql`. Deploy with the existing secrets. Morning and Sunday email do not send while `crons` is empty; test delivery through Settings still works.

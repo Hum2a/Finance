@@ -10,6 +10,14 @@ import {
 const id = z.string().min(1).max(200);
 const money = z.number().int().min(0).max(2_147_483_647);
 export const billSourceSchema = z.object({ kind: z.enum(['account', 'card']), id }).strict();
+export const billReminderSettingsSchema = z.object({
+  cancellationEnabled: z.boolean().default(true),
+  cancellationOn: calendarDateSchema.nullable().default(null),
+  cancellationLeadDays: z.number().int().min(0).max(730).nullable().default(null),
+  trialEnabled: z.boolean().default(true),
+  renewalEnabled: z.boolean().default(true),
+}).strict();
+export type BillReminderSettings = z.infer<typeof billReminderSettingsSchema>;
 export const billConfigSchema = z
   .object({
     anchorOn: calendarDateSchema,
@@ -49,6 +57,7 @@ export const billConfigSchema = z
     reserveAccountId: id.nullable().default(null),
     goalId: id.nullable().default(null),
     leadDays: z.number().int().min(0).max(90).default(7),
+    reminders: billReminderSettingsSchema.default({}),
     url: z
       .string()
       .url()
@@ -473,6 +482,7 @@ export function billsCalendar(
   rows: readonly BillOccurrence[],
   names: ReadonlyMap<string, string>,
   stamp: string,
+  reminders: readonly { id: string; date: string; label: string; name: string; leadDays: number }[] = [],
 ) {
   const escape = (s: string) =>
     s
@@ -499,6 +509,23 @@ export function billsCalendar(
       `TRIGGER:-P${r.config.leadDays}D`,
       'ACTION:DISPLAY',
       'DESCRIPTION:Bill due',
+      'END:VALARM',
+      'END:VEVENT',
+    );
+  }
+  for (const r of reminders) {
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${escape(r.id)}@finance.humza.website`,
+      `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${r.date.replaceAll('-', '')}`,
+      `DTEND;VALUE=DATE:${addCalendarDays(r.date, 1).replaceAll('-', '')}`,
+      `SUMMARY:${escape(`${r.label}: ${r.name}`)}`,
+      'DESCRIPTION:Review or cancel with your provider. Finance does not cancel the contract. Calendar export is a snapshot.',
+      'BEGIN:VALARM',
+      `TRIGGER:-P${r.leadDays}D`,
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${escape(r.label)}`,
       'END:VALARM',
       'END:VEVENT',
     );

@@ -16,7 +16,8 @@ describe('backup schema', () => {
     expect(backupSchema.safeParse(empty).success).toBe(true);
     expect(restoreRequestSchema.safeParse({ confirm: true, backup: empty }).success).toBe(true);
     expect(restoreRequestSchema.safeParse({ confirm: false, backup: empty }).success).toBe(false);
-    expect(backupSchema.safeParse({ ...empty, version: 5 }).success).toBe(false);
+    expect(backupSchema.safeParse({ ...empty, version: 5 }).success).toBe(true);
+    expect(backupSchema.safeParse({ ...empty, version: 6 }).success).toBe(false);
   });
   it('accepts version 3 tax preferences and defaults legacy account payment timing', () => {
     const parsed = backupSchema.parse({ ...empty, version: 3,

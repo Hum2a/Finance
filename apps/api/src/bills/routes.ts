@@ -23,6 +23,7 @@ import {
   billOverrideSchema,
   billSchema,
   billRevisionSchema,
+  billReminderSettingsSchema,
   billsWorkspaceSchema,
   calendarDateSchema,
   creditEntryInputSchema,
@@ -618,6 +619,45 @@ export function registerBillRoutes(app: Hono<ApiEnv>) {
           userId,
           action: 'bulk_update',
           entity: 'bill',
+          entityId: id,
+          detail: { count: 1 },
+        });
+      })
+    );
+    return c.json({ saved: true });
+  });
+  app.put('/api/bills/:id/reminders', async (c) => {
+    const { db, userId } = actor(c),
+      id = c.req.param('id');
+    const input = parseInput(
+      z.object({
+        version: z.number().int().positive(),
+        reminders: billReminderSettingsSchema,
+      }).strict(),
+      await readJson(c)
+    );
+    await write(() =>
+      db.transaction(async (tx) => {
+        const [bill] = await tx.select().from(bills)
+          .where(and(eq(bills.userId, userId), eq(bills.id, id))).for('update');
+        if (!bill) throw new HttpError(404, 'Bill not found.');
+        if (bill.version !== input.version)
+          throw new HttpError(409, 'This bill changed. Refresh before saving reminders.');
+        const revisions = await tx.select().from(billRevisions)
+          .where(and(eq(billRevisions.userId, userId), eq(billRevisions.billId, id)));
+        // Reminder preferences apply immediately, including to scheduled future revisions.
+        // Schedule, amounts, receipts and contractual dates are preserved.
+        for (const revision of revisions) {
+          const config = billConfigSchema.parse({ ...revision.config, reminders: input.reminders });
+          await tx.update(billRevisions).set({ config })
+            .where(and(eq(billRevisions.userId, userId), eq(billRevisions.id, revision.id)));
+        }
+        await tx.update(bills).set({ version: bill.version + 1 })
+          .where(and(eq(bills.userId, userId), eq(bills.id, id)));
+        await recordAudit(tx, {
+          userId,
+          action: 'bulk_update',
+          entity: 'bill_reminders',
           entityId: id,
           detail: { count: 1 },
         });

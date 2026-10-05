@@ -12,6 +12,7 @@ import { DateField } from '../components/date-field/DateField';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { amount, parseSource, pounds, sourceValue, type BillOptions } from './BillForm';
 import { billWrite } from './api';
+import { BillAmountTools } from './BillAmountTools';
 
 export function BillPayment({
   row,
@@ -299,6 +300,10 @@ export function BillOccurrenceEditor({
             Final invoice / expected amount
             <UnitField unit="£" value={price} onChange={setPrice} />
           </label>
+          <BillAmountTools
+            values={() => [amount(price)]}
+            onApply={(values) => setPrice(pounds(values[0]))}
+          />
           <label>
             Collection state
             <select
