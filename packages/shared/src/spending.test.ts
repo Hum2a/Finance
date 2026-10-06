@@ -41,6 +41,10 @@ describe('Monzo export', () => {
       category: 'Category',
       reference: 'Transaction ID',
       currency: 'Currency',
+      counterparty: null,
+      details: null,
+      account: null,
+      bank: null,
     });
   });
 

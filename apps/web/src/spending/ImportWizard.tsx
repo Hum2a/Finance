@@ -8,6 +8,7 @@ import {
   detectSource,
   formatPence,
   guessMapping,
+  importAccountOptions,
   mapRows,
   parseCsv,
   type AccountOverviewRow,
@@ -19,6 +20,7 @@ import { useMemo, useState } from 'react';
 import { FileUp, Save, Upload } from 'lucide-react';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { Button } from '../components/ui/button';
+import { NumberTicker } from '../components/magic-ui/number-ticker';
 import { ApiError } from '../sheet/api';
 import { SPENDING_KEYS, loadCategories, loadPresets, loadRules, loadTransactions, savePreset, sendImport } from './api';
 
@@ -32,6 +34,10 @@ const FIELDS: { key: keyof ColumnMapping; label: string; required?: boolean }[] 
   { key: 'category', label: 'Category' },
   { key: 'reference', label: 'Reference / ID' },
   { key: 'currency', label: 'Currency' },
+  { key: 'counterparty', label: 'Counterparty (description fallback)' },
+  { key: 'details', label: 'Additional details (description fallback)' },
+  { key: 'account', label: 'Account in export' },
+  { key: 'bank', label: 'Bank in export' },
 ];
 
 type Source = 'monzo_csv' | 'emma_csv';
@@ -50,8 +56,16 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
   const [forced, setForced] = useState<Set<number>>(new Set());
   const [presetName, setPresetName] = useState('');
   const [message, setMessage] = useState<string | null>(null);
+  const [sourceAccount, setSourceAccount] = useState('');
+  const [includeExcluded, setIncludeExcluded] = useState(false);
 
-  const mapped = useMemo(() => (table && mapping ? mapRows(table, mapping) : null), [table, mapping]);
+  const sourceAccounts = useMemo(() => table && mapping ? importAccountOptions(table, mapping) : [], [table, mapping]);
+  const selectedSourceAccount = sourceAccounts.length === 1 ? sourceAccounts[0]!.key : sourceAccounts.some((item) => item.key === sourceAccount) ? sourceAccount : '';
+  const needsSourceAccount = sourceAccounts.length > 1 && !selectedSourceAccount;
+  const mapped = useMemo(() => (table && mapping ? mapRows(table, mapping, {
+    ...(sourceAccounts.length ? { sourceAccount: selectedSourceAccount } : {}),
+    skipExcluded: source === 'emma_csv' && !includeExcluded,
+  }) : null), [table, mapping, sourceAccounts.length, selectedSourceAccount, source, includeExcluded]);
   const dates = mapped?.rows.map((row) => row.postedOn).sort() ?? [];
   const existing = useQuery({
     queryKey: ['transactions', 'import-check', accountId, dates[0], dates.at(-1)],
@@ -68,7 +82,7 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
     return { row, categoryId, check: checks[index] ?? 'new' };
   });
   const importable = preview.filter(
-    (item, index) => item.check === 'new' || (item.check === 'possible_duplicate' && forced.has(index)),
+    (item) => item.check === 'new' || (item.check === 'possible_duplicate' && forced.has(item.row.line)),
   );
 
   const run = useMutation({
@@ -122,17 +136,37 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
   async function choose(file: File | undefined) {
     setMessage(null);
     if (!file) return;
+    setTable(null);
+    setMapping(null);
+    setFilename(null);
+    if (/\.xlsx?$/i.test(file.name)) return setMessage('Save the Emma spreadsheet as CSV (UTF-8) in Excel, then choose that CSV file.');
     if (file.size > 10_000_000) return setMessage('That file is over 10 MB. Export a shorter date range.');
-    const parsed = parseCsv(await file.text());
+    let parsed: string[][];
+    try {
+      const text = await file.text();
+      if (text.startsWith('PK\u0003\u0004')) return setMessage('This is an Excel workbook. Save it as CSV (UTF-8) first.');
+      parsed = parseCsv(text);
+    } catch (error) {
+      return setMessage(error instanceof Error ? error.message : 'That file could not be read. Choose a CSV (UTF-8) export.');
+    }
     if (parsed.length < 2) return setMessage('That file has no rows to import.');
     const headers = parsed[0]!;
     const detected = detectSource(headers);
-    const matchingPreset = presets.data?.find((item) => Object.values(item.mapping).every((column) => column == null || headers.includes(column)));
+    const matchingPreset = presets.data?.find((item) => (!detected || item.source === detected) && Object.values(item.mapping).every((column) => column == null || headers.includes(column)));
+    const guessed = guessMapping(headers, detected);
+    const nextMapping = matchingPreset ? { ...matchingPreset.mapping,
+      counterparty: matchingPreset.mapping.counterparty ?? guessed.counterparty,
+      details: matchingPreset.mapping.details ?? guessed.details,
+      account: matchingPreset.mapping.account ?? guessed.account,
+      bank: matchingPreset.mapping.bank ?? guessed.bank,
+    } : guessed;
     setFilename(file.name);
     setTable(parsed);
     setSource(matchingPreset?.source ?? detected ?? 'monzo_csv');
-    setMapping(matchingPreset?.mapping ?? guessMapping(headers, detected));
+    setMapping(nextMapping);
     setForced(new Set());
+    setSourceAccount('');
+    setIncludeExcluded(false);
     if (matchingPreset) setMessage(`Using your "${matchingPreset.name}" mapping.`);
     else if (!detected) setMessage('This file was not recognised as Monzo or Emma. Check the mapping below.');
   }
@@ -146,9 +180,9 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
         <FileUp size={22} aria-hidden="true" />
         <span>
           <strong>{filename ?? 'Choose a CSV export'}</strong>
-          <span className="hint">Monzo or Emma. Parsed on this device; only the rows you confirm are sent.</span>
+          <span className="hint">Monzo or Emma CSV. For an Excel export, save as CSV (UTF-8) first. Only the rows you confirm are sent.</span>
         </span>
-        <input type="file" accept=".csv,text/csv" data-testid="import-file" onChange={(event) => void choose(event.target.files?.[0])} />
+        <input disabled={run.isPending} type="file" accept=".csv,text/csv" data-testid="import-file" onChange={(event) => void choose(event.target.files?.[0])} />
       </label>
       {message ? (
         <p role="status" className="hint">
@@ -163,14 +197,14 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
               <div className="form-pair">
                 <label>
                   Exported from
-                  <select value={source} data-testid="import-source" onChange={(event) => setSource(event.target.value as Source)}>
+                  <select disabled={run.isPending} value={source} data-testid="import-source" onChange={(event) => { setSource(event.target.value as Source); setForced(new Set()); }}>
                     <option value="monzo_csv">Monzo</option>
                     <option value="emma_csv">Emma</option>
                   </select>
                 </label>
                 <label>
                   Import into
-                  <select value={accountId} data-testid="import-account" onChange={(event) => setAccountId(event.target.value)}>
+                  <select disabled={run.isPending} value={accountId} data-testid="import-account" onChange={(event) => { setAccountId(event.target.value); setForced(new Set()); }}>
                     {accounts.map((row) => (
                       <option key={row.account.id} value={row.account.id}>
                         {row.provider.name} {row.account.name}
@@ -179,15 +213,32 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
                   </select>
                 </label>
               </div>
+              {sourceAccounts.length > 0 ? (
+                <label>
+                  Account from this file
+                  <select disabled={run.isPending} value={selectedSourceAccount} onChange={(event) => { setSourceAccount(event.target.value); setForced(new Set()); }}>
+                    {sourceAccounts.length > 1 ? <option value="">Choose an account to import</option> : null}
+                    {sourceAccounts.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+                  </select>
+                  <span className="hint">Only this account’s rows will go into the destination above. Repeat for each account. This adds spending history; it does not update account balances or card debt.</span>
+                </label>
+              ) : null}
+              {source === 'emma_csv' ? (
+                <label className="check">
+                  <input disabled={run.isPending} type="checkbox" checked={includeExcluded} onChange={(event) => { setIncludeExcluded(event.target.checked); setForced(new Set()); }} />
+                  Include rows Emma categorised as Excluded
+                </label>
+              ) : null}
               <div className="mapping-grid">
                 {FIELDS.map((field) => (
                   <label key={field.key}>
                     {field.label}
                     {field.required ? ' *' : ''}
                     <select
+                      disabled={run.isPending}
                       value={mapping[field.key] ?? ''}
                       data-testid={`map-${field.key}`}
-                      onChange={(event) => setMapping({ ...mapping, [field.key]: event.target.value || null })}
+                      onChange={(event) => { setMapping({ ...mapping, [field.key]: event.target.value || null }); setForced(new Set()); }}
                     >
                       <option value="">Not in this file</option>
                       {table[0]!.map((header) => (
@@ -214,11 +265,15 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
             <section className="panel" aria-labelledby="preview-heading" data-testid="import-preview">
               <h2 id="preview-heading">2. Review</h2>
               <p className="hint">
-                {preview.length} rows read · {importable.length} to import ·{' '}
+                <NumberTicker value={preview.length} /> rows read · <NumberTicker value={importable.length} /> to import ·{' '}
                 {preview.filter((item) => item.check === 'same_reference').length} already imported ·{' '}
                 {preview.filter((item) => item.check === 'possible_duplicate').length} possible duplicates ·{' '}
                 {mapped?.errors.length ?? 0} errors
               </p>
+              {needsSourceAccount ? <p role="status" className="hint">Choose an account from the file to see its preview.</p> : (
+                <p className="hint">{mapped?.skipped.accounts ?? 0} rows from other accounts skipped · {mapped?.skipped.excluded ?? 0} Emma Excluded rows skipped</p>
+              )}
+              {existing.isError || categories.isError || rules.isError ? <p role="alert">Could not check existing transactions or categories. Try again before importing. <Button variant="outline" size="sm" onClick={() => { void existing.refetch(); void categories.refetch(); void rules.refetch(); }}>Retry</Button></p> : null}
               {mapped && mapped.errors.length > 0 ? (
                 <ul className="import-errors" data-testid="import-errors">
                   {mapped.errors.slice(0, 20).map((error) => (
@@ -240,7 +295,7 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
                     </tr>
                   </thead>
                   <tbody>
-                    {preview.slice(0, 200).map((item, index) => (
+                    {preview.slice(0, 200).map((item) => (
                       <tr key={`${item.row.line}`} data-check={item.check}>
                         <td>{item.row.postedOn}</td>
                         <td>
@@ -258,12 +313,13 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
                             <label className="check">
                               <input
                                 type="checkbox"
-                                checked={forced.has(index)}
+                                checked={forced.has(item.row.line)}
+                                disabled={run.isPending}
                                 onChange={(event) =>
                                   setForced((current) => {
                                     const next = new Set(current);
-                                    if (event.target.checked) next.add(index);
-                                    else next.delete(index);
+                                    if (event.target.checked) next.add(item.row.line);
+                                    else next.delete(item.row.line);
                                     return next;
                                   })
                                 }
@@ -281,7 +337,7 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
               <div className="form-actions">
                 <AnimatedButton
                   data-testid="import-confirm"
-                  disabled={run.isPending || importable.length === 0 || !accountId || existing.isPending}
+                  disabled={run.isPending || importable.length === 0 || !accountId || needsSourceAccount || existing.isPending || existing.isError || categories.isPending || categories.isError || rules.isPending || rules.isError}
                   onClick={() => {
                     setMessage(null);
                     run.mutate();
@@ -289,7 +345,7 @@ export function ImportWizard({ accounts, onDone }: { accounts: readonly AccountO
                 >
                   <Upload size={16} /> {run.isPending ? 'Importing…' : `Import ${importable.length} transactions`}
                 </AnimatedButton>
-                <Button variant="ghost" onClick={() => setTable(null)}>
+                <Button variant="ghost" disabled={run.isPending} onClick={() => setTable(null)}>
                   Cancel
                 </Button>
               </div>

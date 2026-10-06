@@ -1,0 +1,12 @@
+ID,Date,Amount,Account,Bank,Currency,Category,Subcategory,Type,Tags,Counterparty,Custom Name,Merchant,Additional details,Notes,Linked transaction ID
+emma-001,2026-10-01,-4.25,Everyday,Example Bank,GBP,EatingOut,,Purchase,,Corner Cafe,,Corner Cafe,"Coffee, pastry",,linked-001
+emma-002,2026-10-02,2500,Everyday,Example Bank,GBP,Income,,Credit,,Example Employer,,,October salary,,
+emma-003,2026-10-03,-12.50,Everyday,Example Bank,GBP,Bills,,DirectDebit,,Example Broadband,,,,,
+emma-004,2026-10-04,-30,Everyday,Example Bank,GBP,Excluded,,Transfer,,Own Account,,,,,linked-001
+emma-005,2026-10-04,-50,Everyday,Example Bank,GBP,Transfer,,Transfer,,Savings Pot,,,,,linked-005
+emma-006,2026-10-05,-1.01,Pay Later,Example Bank,GBP,Shopping,,Purchase,,Example Store,,Example Store,,,
+emma-007,2026-10-05,-9.99,Everyday,Other Bank,GBP,Shopping,,Purchase,,Book Shop,,Book Shop,,,
+emma-008,2026-10-06,-2.34,Everyday,Example Bank,EUR,Groceries,,Purchase,,Example Market,,Example Market,,,
+emma-009,2026-10-06,0.10,Everyday,Example Bank,GBP,Shopping,,Credit,,Shop Refund,Custom refund label,Example Shop,,,
+emma-010,2026-10-06,-3.75,Everyday,Example Bank,GBP,General,,Debit,,,,,"Service ""A"", monthly",,
+emma-001,2026-10-01,-4.25,Everyday,Example Bank,GBP,EatingOut,,Purchase,,Corner Cafe,,Corner Cafe,"Coffee, pastry",,linked-001

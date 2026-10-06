@@ -135,6 +135,10 @@ export const columnMappingSchema = z.object({
   category: z.string().nullable(),
   reference: z.string().nullable(),
   currency: z.string().nullable(),
+  counterparty: z.string().nullable().default(null),
+  details: z.string().nullable().default(null),
+  account: z.string().nullable().default(null),
+  bank: z.string().nullable().default(null),
 });
 export const importPresetSchema = z.object({
   id,
@@ -217,6 +221,7 @@ export function parseCsv(text: string): string[][] {
   }
   row.push(cell);
   if (row.some((value) => value.trim() !== '')) rows.push(row);
+  if (quoted) throw new Error('The CSV has an unfinished quoted field. Export it again as CSV (UTF-8).');
   return rows;
 }
 
@@ -242,6 +247,10 @@ const SYNONYMS: Record<keyof ColumnMapping, string[]> = {
   category: ['category', 'emma category', 'monzo category'],
   reference: ['transaction id', 'id', 'reference id', 'transaction reference'],
   currency: ['currency', 'currency code'],
+  counterparty: ['counterparty', 'payee'],
+  details: ['additional details'],
+  account: ['account', 'account name'],
+  bank: ['bank', 'bank name'],
 };
 
 /** A first guess at the column mapping. Monzo's "Name" is the merchant; its description wins. */
@@ -264,9 +273,13 @@ export function guessMapping(headers: readonly string[], source: 'monzo_csv' | '
   const moneyIn = amount ? null : find('moneyIn');
   const moneyOut = amount ? null : find('moneyOut');
   const merchant = find('merchant', source === 'monzo_csv' ? ['name'] : []);
-  const description = find('description', source === 'monzo_csv' ? ['description'] : []) ?? merchant;
+  const counterparty = find('counterparty');
+  const details = find('details');
+  const description = find('description', source === 'emma_csv' ? ['description', 'custom name'] : ['description']) ?? merchant ?? counterparty ?? details;
   const category = find('category');
-  return { date, amount, moneyIn, moneyOut, description, merchant, category, reference, currency };
+  const account = find('account');
+  const bank = find('bank');
+  return { date, amount, moneyIn, moneyOut, description, merchant, category, reference, currency, counterparty, details, account, bank };
 }
 
 /**
@@ -318,9 +331,9 @@ export function parseMoneyText(input: string): number | null {
   }
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text);
   if (!match) return null;
-  const pence = Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0') || '0');
-  if (!Number.isSafeInteger(pence)) return null;
-  return negative ? -pence : pence;
+  const pence = BigInt(match[1]!) * 100n + BigInt((match[2] ?? '').padEnd(2, '0') || '0');
+  if (pence > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return negative ? -Number(pence) : Number(pence);
 }
 
 export type MappedRow = {
@@ -335,10 +348,34 @@ export type MappedRow = {
 
 export type RowError = { line: number; message: string };
 
-/** Apply a mapping to parsed CSV rows. `line` is the 1-based line in the file. */
-export function mapRows(table: readonly string[][], mapping: ColumnMapping): { rows: MappedRow[]; errors: RowError[] } {
+function sourceAccountKey(cells: readonly string[], account: number, bank: number): string {
+  return JSON.stringify([bank < 0 ? '' : (cells[bank] ?? '').trim(), (cells[account] ?? '').trim()]);
+}
+
+/** Bank and account together distinguish identically named accounts at different banks. */
+export function importAccountOptions(table: readonly string[][], mapping: ColumnMapping): { key: string; label: string }[] {
+  const header = table[0];
+  const account = mapping.account == null ? -1 : (header?.indexOf(mapping.account) ?? -1);
+  const bank = mapping.bank == null ? -1 : (header?.indexOf(mapping.bank) ?? -1);
+  if (account < 0) return [];
+  const options = new Map<string, string>();
+  for (const cells of table.slice(1)) {
+    const key = sourceAccountKey(cells, account, bank);
+    const label = [bank < 0 ? '' : cells[bank]?.trim(), cells[account]?.trim()].filter(Boolean).join(' · ') || 'Unnamed account';
+    options.set(key, label);
+  }
+  return [...options].map(([key, label]) => ({ key, label }));
+}
+
+/** Apply a mapping to parsed CSV rows. `line` is the 1-based CSV record, including the header. */
+export function mapRows(
+  table: readonly string[][],
+  mapping: ColumnMapping,
+  options: { sourceAccount?: string; skipExcluded?: boolean } = {},
+): { rows: MappedRow[]; errors: RowError[]; skipped: { accounts: number; excluded: number } } {
   const [header, ...body] = table;
-  if (!header) return { rows: [], errors: [{ line: 1, message: 'The file is empty.' }] };
+  const skipped = { accounts: 0, excluded: 0 };
+  if (!header) return { rows: [], errors: [{ line: 1, message: 'The file is empty.' }], skipped };
   const column = (name: string | null) => (name == null ? -1 : header.indexOf(name));
   const columns = {
     date: column(mapping.date),
@@ -350,17 +387,33 @@ export function mapRows(table: readonly string[][], mapping: ColumnMapping): { r
     category: column(mapping.category),
     reference: column(mapping.reference),
     currency: column(mapping.currency),
+    counterparty: column(mapping.counterparty),
+    details: column(mapping.details),
+    account: column(mapping.account),
+    bank: column(mapping.bank),
   };
   const errors: RowError[] = [];
   if (columns.date < 0) errors.push({ line: 1, message: 'Choose the date column.' });
   if (columns.amount < 0 && columns.moneyIn < 0 && columns.moneyOut < 0)
     errors.push({ line: 1, message: 'Choose an amount column, or money in and money out.' });
   if (columns.description < 0) errors.push({ line: 1, message: 'Choose the description column.' });
-  if (errors.length > 0) return { rows: [], errors };
+  if (errors.length > 0) return { rows: [], errors, skipped };
   const rows: MappedRow[] = [];
   body.forEach((cells, index) => {
     const line = index + 2;
+    if (cells.length !== header.length) {
+      errors.push({ line, message: 'The row has a different number of columns from the header. Check CSV quoting.' });
+      return;
+    }
     const cell = (at: number) => (at < 0 ? '' : (cells[at] ?? '').trim());
+    if (options.sourceAccount !== undefined && columns.account >= 0 && sourceAccountKey(cells, columns.account, columns.bank) !== options.sourceAccount) {
+      skipped.accounts += 1;
+      return;
+    }
+    if (options.skipExcluded && cell(columns.category).toLowerCase() === 'excluded') {
+      skipped.excluded += 1;
+      return;
+    }
     const currency = cell(columns.currency).toUpperCase();
     if (currency && currency !== 'GBP') {
       errors.push({ line, message: `This row is in ${currency}. Only GBP rows can be imported.` });
@@ -382,10 +435,19 @@ export function mapRows(table: readonly string[][], mapping: ColumnMapping): { r
       errors.push({ line, message: 'The amount is not a number of pounds.' });
       return;
     }
+    if (!Number.isSafeInteger(amountPence) || Math.abs(amountPence) > 2_147_483_647) {
+      errors.push({ line, message: 'The amount is too large to import.' });
+      return;
+    }
     const merchant = cell(columns.merchant) || null;
-    const description = cell(columns.description) || merchant || '';
+    const description = cell(columns.description) || merchant || cell(columns.counterparty) || cell(columns.details);
     if (!description) {
       errors.push({ line, message: 'The description is empty.' });
+      return;
+    }
+    const externalRef = cell(columns.reference) || null;
+    if (externalRef && externalRef.length > 200) {
+      errors.push({ line, message: 'The reference / ID is over 200 characters.' });
       return;
     }
     rows.push({
@@ -395,10 +457,10 @@ export function mapRows(table: readonly string[][], mapping: ColumnMapping): { r
       description: description.slice(0, 500),
       merchant: merchant?.slice(0, 200) ?? null,
       sourceCategory: cell(columns.category) || null,
-      externalRef: cell(columns.reference) || null,
+      externalRef,
     });
   });
-  return { rows, errors };
+  return { rows, errors, skipped };
 }
 
 // Rules and duplicates ---------------------------------------------------------
@@ -426,10 +488,16 @@ export function ruleMatches(rule: { match: string; pattern: string }, value: str
 }
 
 /** A category from the source file, matched by name (case-insensitive). */
-export function categoryFromSource(name: string | null, categories: readonly Pick<Category, 'id' | 'name'>[]): string | null {
+export function categoryFromSource(name: string | null, categories: readonly Pick<Category, 'id' | 'name' | 'kind'>[]): string | null {
   if (!name) return null;
   const key = name.trim().toLowerCase();
-  return categories.find((category) => category.name.toLowerCase() === key)?.id ?? null;
+  const exact = categories.find((category) => category.name.trim().toLowerCase() === key);
+  if (exact) return exact.id;
+  if (key === 'transfer') return categories.find((category) => category.kind === 'transfer' && category.name.trim().toLowerCase() === 'transfers')?.id ?? null;
+  // Emma exports compound names such as EatingOut without spaces.
+  const compact = key.replace(/\s+/g, '');
+  const matches = categories.filter((category) => category.name.toLowerCase().replace(/\s+/g, '') === compact);
+  return matches.length === 1 ? matches[0]!.id : null;
 }
 
 /** De-duplication key for rows without an external reference. */

@@ -16,6 +16,7 @@ These notes match the code. Amounts are integer pence. Dates are London calendar
 | [Account activity](account-activity.md) | Recording payments, statements, transfers or an ISA movement |
 | [Daily 1p challenges](penny-challenge.md) | Setting up a saver that catches up calculated daily deposits when you open the app |
 | [Credit cards](credit-cards.md) | Adding a card, a statement, a repayment or a balance transfer |
+| [Spending imports](spending-imports.md) | Importing an Emma or Monzo CSV, choosing accounts and reviewing skipped rows |
 | [Bills and subscriptions](bills-and-subscriptions.md) | Tracking commitments, renewals, receipts, shared costs and reserves |
 | [Income and tax](income-and-tax.md) | Logging freelance cash, salary, or the tax pot |
 | [Payroll and contracts](payroll.md) | Handling several jobs, monthly payroll, short roles or paid contract work |
