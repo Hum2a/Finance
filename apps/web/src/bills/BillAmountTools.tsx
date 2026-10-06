@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   buildBillInstalments,
   changeBillAmounts,
+  changeSelectedBillInstalments,
+  billAmountChangeSchema,
   formatPence,
   parsePercentToBps,
   type BillAmountChange,
@@ -20,7 +22,7 @@ export function BillAmountTools({
   allowSplit = false,
 }: {
   values: () => (number | null)[];
-  onApply: (values: (number | null)[]) => void;
+  onApply: (values: (number | null)[], adjustment: BillAmountChange) => void;
   allowSplit?: boolean;
 }) {
   const [method, setMethod] = useState<BillAmountChange['method']>('set');
@@ -28,11 +30,14 @@ export function BillAmountTools({
     [error, setError] = useState('');
   let result: (number | null)[] = [],
     problem = '';
+  let adjustment: BillAmountChange | null = null;
   try {
     if (!value.trim()) throw Error('Enter the adjustment value.');
     const parsed = method.endsWith('percent') ? parsePercentToBps(value) : amount(value);
     if (parsed == null) throw Error('Enter a valid adjustment value.');
-    result = changeBillAmounts(values(), { method, value: parsed });
+    const change = billAmountChangeSchema.parse({ method, value: parsed });
+    adjustment = change;
+    result = changeBillAmounts(values(), change);
   } catch (e) {
     problem = e instanceof Error ? e.message : 'Check the amounts.';
   }
@@ -92,7 +97,12 @@ export function BillAmountTools({
             setError(problem);
             return;
           }
-          onApply(result);
+          try {
+            onApply(result, adjustment!);
+          } catch (error) {
+            setError(error instanceof Error ? error.message : 'Check the selected installments.');
+            return;
+          }
           setValue('');
           setError('');
         }}
@@ -104,6 +114,103 @@ export function BillAmountTools({
         editable.
       </p>
     </PayDisclosure>
+  );
+}
+
+export function BillInstalmentAdjuster({
+  entries,
+  minimumDate,
+  onApply,
+}: {
+  entries: () => { dueOn: string; amountPence: number | null }[];
+  minimumDate?: string | undefined;
+  onApply: (entries: { dueOn: string; amountPence: number | null }[]) => void;
+}) {
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const [from, setFrom] = useState(''),
+    [to, setTo] = useState('');
+  let rows: ReturnType<typeof entries> = [],
+    issue = '';
+  try {
+    rows = entries().filter((row) => !minimumDate || row.dueOn >= minimumDate);
+  } catch (error) {
+    issue = error instanceof Error ? error.message : 'Correct the installment list.';
+  }
+  const selected = rows.filter((row) => selection == null || selection.includes(row.dueOn));
+  return (
+    <section data-testid="installment-adjuster">
+      <PayDisclosure label="Choose installments to adjust">
+        <p className="hint">
+          Choose any payments, apply a change, then choose a different group and apply another. Each
+          change starts from the current draft.
+        </p>
+        <div className="income-actions">
+          <AnimatedButton variant="outline" onClick={() => setSelection(null)}>
+            Select all eligible installments
+          </AnimatedButton>
+          <AnimatedButton variant="ghost" onClick={() => setSelection([])}>
+            Clear installment selection
+          </AnimatedButton>
+        </div>
+        <div className="form-pair">
+          <label>
+            Installments from
+            <DateField value={from} onChange={(e) => setFrom(e.target.value)} />
+          </label>
+          <label>
+            Installments through
+            <DateField value={to} onChange={(e) => setTo(e.target.value)} />
+          </label>
+        </div>
+        <AnimatedButton
+          variant="outline"
+          onClick={() =>
+            setSelection(
+              rows
+                .filter((row) => (!from || row.dueOn >= from) && (!to || row.dueOn <= to))
+                .map((row) => row.dueOn),
+            )
+          }
+        >
+          Select this date range
+        </AnimatedButton>
+        {rows.map((row, index) => (
+          <label className="bills-check" key={`${row.dueOn}:${index}`}>
+            <input
+              type="checkbox"
+              aria-label={`Adjust installment ${row.dueOn}`}
+              checked={selected.includes(row)}
+              onChange={(event) =>
+                setSelection(
+                  event.target.checked
+                    ? [...selected.map((r) => r.dueOn), row.dueOn]
+                    : selected.filter((r) => r.dueOn !== row.dueOn).map((r) => r.dueOn),
+                )
+              }
+            />
+            {row.dueOn} · {row.amountPence == null ? 'Unknown' : formatPence(row.amountPence)}
+          </label>
+        ))}
+        {issue && <p role="alert">{issue}</p>}
+      </PayDisclosure>
+      <p className="hint">
+        {selected.length} of {rows.length} eligible installments selected.
+      </p>
+      <BillAmountTools
+        allowSplit
+        values={() => selected.map((row) => row.amountPence)}
+        onApply={(_, adjustment) =>
+          onApply(
+            changeSelectedBillInstalments(
+              entries(),
+              selected.map((row) => row.dueOn),
+              adjustment,
+              minimumDate,
+            ),
+          )
+        }
+      />
+    </section>
   );
 }
 

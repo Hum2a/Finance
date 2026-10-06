@@ -67,6 +67,47 @@ export function changeBillAmounts(
   });
 }
 
+/** Apply another adjustment to the current selected draft, keeping other dates untouched. */
+export function changeSelectedBillInstalments(
+  entries: readonly { dueOn: string; amountPence: number | null }[],
+  selectedDates: readonly string[],
+  input: BillAmountChange,
+  minimumDate?: string
+) {
+  entries.forEach((entry) => {
+    calendarDateSchema.parse(entry.dueOn);
+    money.nullable().parse(entry.amountPence);
+  });
+  if (minimumDate) calendarDateSchema.parse(minimumDate);
+  if (new Set(entries.map((entry) => entry.dueOn)).size !== entries.length)
+    throw Error('Give each installment a different date before adjusting it.');
+  if (
+    !selectedDates.length ||
+    new Set(selectedDates).size !== selectedDates.length
+  )
+    throw Error('Choose at least one installment, once each.');
+  const chosen = entries
+    .filter((entry) => selectedDates.includes(entry.dueOn))
+    .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+  if (
+    chosen.length !== selectedDates.length ||
+    chosen.some((entry) => minimumDate && entry.dueOn < minimumDate)
+  )
+    throw Error('Choose installments on or after the revision date.');
+  const changed = changeBillAmounts(
+    chosen.map((entry) => entry.amountPence),
+    input
+  );
+  const amounts = new Map(
+    chosen.map((entry, index) => [entry.dueOn, changed[index]!])
+  );
+  return entries.map((entry) =>
+    amounts.has(entry.dueOn)
+      ? { ...entry, amountPence: amounts.get(entry.dueOn)! }
+      : { ...entry }
+  );
+}
+
 export const billInstalmentPlanSchema = z
   .object({
     anchorOn: calendarDateSchema,

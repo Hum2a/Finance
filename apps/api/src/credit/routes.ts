@@ -15,9 +15,11 @@ import {
   creditEntrySaveSchema,
   creditStatementInputSchema,
   creditTransferSchema,
+  creditPlanningSaveSchema,
   londonDate,
   ukTaxYear,
   type CreditEntryInput,
+  type CreditRepaymentPlanning,
 } from '@finance/shared';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
@@ -29,11 +31,12 @@ import { accountJson, providerJson } from '../savings/rows';
 import { creditCardJson, creditEntryJson, creditStatementJson } from './rows';
 
 type Store = Pick<FinanceAuthDb, 'select' | 'insert' | 'update' | 'delete'>;
-async function ownedCard(db: Store, userId: string, id: string, mutable = true) {
-  const [row] = await db
+async function ownedCard(db: Store, userId: string, id: string, mutable = true, lock = false) {
+  const query = db
     .select()
     .from(creditCards)
     .where(and(eq(creditCards.userId, userId), eq(creditCards.id, id)));
+  const [row] = await (lock ? query.for('update') : query);
   if (!row) throw new HttpError(404, 'Credit card not found');
   if (mutable && row.archivedAt)
     throw new HttpError(400, 'Restore the card before changing its history.');
@@ -42,6 +45,19 @@ async function ownedCard(db: Store, userId: string, id: string, mutable = true) 
 function validateCardDates(card: { openedOn: string; openingRecordedOn: string }) {
   if (card.openedOn > londonDate() || card.openingRecordedOn > londonDate())
     throw new HttpError(400, 'Opening and balance dates cannot be in the future.');
+}
+function validatePlanningDates(
+  planning: CreditRepaymentPlanning | null | undefined,
+  openedOn: string
+) {
+  if (!planning) return;
+  const dates = planning.installments.flatMap((plan) => plan.dates.map((date) => date.dueOn));
+  if (planning.payoffOn) dates.push(planning.payoffOn);
+  if (
+    dates.some((date) => date < openedOn) ||
+    planning.months.some((row) => row.month < openedOn.slice(0, 7))
+  )
+    throw new HttpError(400, 'Plan payments cannot be before the card opened.');
 }
 async function validateEntry(db: Store, userId: string, input: CreditEntryInput) {
   const card = await ownedCard(db, userId, input.cardId);
@@ -96,13 +112,26 @@ async function saveEntry(
   const [existing] = await db
     .select()
     .from(creditEntries)
-    .where(and(eq(creditEntries.userId, userId), eq(creditEntries.id, id))).for('update');
+    .where(and(eq(creditEntries.userId, userId), eq(creditEntries.id, id)))
+    .for('update');
   if (edit && !existing) throw new HttpError(404, 'Card movement not found');
   if (edit && existing) await ownedCard(db, userId, existing.cardId);
   if (edit && existing) {
-    const links = await db.select().from(billAllocations).where(and(eq(billAllocations.userId, userId), eq(billAllocations.creditEntryId, id)));
-    if (links.length && (input.status !== 'posted' || input.cardId !== existing.cardId || input.kind !== existing.kind || Math.abs(input.amountPence) < links.reduce((sum, link) => sum + link.amountPence, 0)))
-      throw new HttpError(409, 'Unlink this receipt from Bills before changing its payment source, state, kind or allocated amount.');
+    const links = await db
+      .select()
+      .from(billAllocations)
+      .where(and(eq(billAllocations.userId, userId), eq(billAllocations.creditEntryId, id)));
+    if (
+      links.length &&
+      (input.status !== 'posted' ||
+        input.cardId !== existing.cardId ||
+        input.kind !== existing.kind ||
+        Math.abs(input.amountPence) < links.reduce((sum, link) => sum + link.amountPence, 0))
+    )
+      throw new HttpError(
+        409,
+        'Unlink this receipt from Bills before changing its payment source, state, kind or allocated amount.'
+      );
   }
   if (existing?.transferId)
     throw new HttpError(400, 'Edit both sides with the balance transfer form.');
@@ -123,22 +152,20 @@ async function saveEntry(
   let contributionId: string | null = null;
   if (input.fundingAccountId) {
     contributionId = `card-payment:${id}`;
-    await db
-      .insert(contributions)
-      .values({
-        id: contributionId,
-        userId,
-        accountId: input.fundingAccountId,
-        contributedOn: input.debitedOn!,
-        taxYear: ukTaxYear(input.debitedOn!),
-        amountPence: input.amountPence,
-        kind: 'card_payment',
-        affectsBalance: true,
-        isPlanned: false,
-        isIsaSubscription: false,
-        isaTreatment: 'none',
-        note: `Repayment to ${card.issuer} · ${card.name}${input.note ? ` · ${input.note}` : ''}`,
-      });
+    await db.insert(contributions).values({
+      id: contributionId,
+      userId,
+      accountId: input.fundingAccountId,
+      contributedOn: input.debitedOn!,
+      taxYear: ukTaxYear(input.debitedOn!),
+      amountPence: input.amountPence,
+      kind: 'card_payment',
+      affectsBalance: true,
+      isPlanned: false,
+      isIsaSubscription: false,
+      isaTreatment: 'none',
+      note: `Repayment to ${card.issuer} · ${card.name}${input.note ? ` · ${input.note}` : ''}`,
+    });
   }
   const values = { ...input, contributionId };
   const [saved] = existing
@@ -191,6 +218,7 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
       await readJson(c)
     );
     validateCardDates(card);
+    validatePlanningDates(card.repaymentPlanning, card.openedOn);
     const saved = await write(() =>
       db.transaction(async (tx) => {
         const [existing] = await tx
@@ -228,11 +256,15 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
   app.patch('/api/credit/cards/:id', async (c) => {
     const { db, userId } = actor(c);
     const id = c.req.param('id');
-    const card = parseInput(creditCardCreateSchema, await readJson(c));
+    const { repaymentPlanning: _planning, ...card } = parseInput(
+      creditCardCreateSchema,
+      await readJson(c)
+    );
     validateCardDates(card);
     const saved = await write(() =>
       db.transaction(async (tx) => {
-        await ownedCard(tx, userId, id, false);
+        const existing = await ownedCard(tx, userId, id, false, true);
+        validatePlanningDates(existing.repaymentPlanning, card.openedOn);
         const historical = await tx
           .select({ date: creditEntries.postedOn })
           .from(creditEntries)
@@ -261,6 +293,39 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
           entity: 'credit_card',
           entityId: id,
           detail: { operation: 'edit' },
+        });
+        return row!;
+      })
+    );
+    return c.json(creditCardJson(saved));
+  });
+  app.put('/api/credit/cards/:id/planning', async (c) => {
+    const { db, userId } = actor(c),
+      id = c.req.param('id');
+    const input = parseInput(creditPlanningSaveSchema, await readJson(c));
+    const saved = await write(() =>
+      db.transaction(async (tx) => {
+        const [card] = await tx
+          .select()
+          .from(creditCards)
+          .where(and(eq(creditCards.userId, userId), eq(creditCards.id, id)))
+          .for('update');
+        if (!card) throw new HttpError(404, 'Credit card not found');
+        if (card.archivedAt) throw new HttpError(409, 'Restore the card before changing its plan.');
+        if (card.repaymentVersion !== input.version)
+          throw new HttpError(409, 'This payment plan changed. Refresh before saving.');
+        validatePlanningDates(input.planning, card.openedOn);
+        const [row] = await tx
+          .update(creditCards)
+          .set({ repaymentPlanning: input.planning, repaymentVersion: input.version + 1 })
+          .where(and(eq(creditCards.userId, userId), eq(creditCards.id, id)))
+          .returning();
+        await recordAudit(tx, {
+          userId,
+          action: 'bulk_update',
+          entity: 'credit_planning',
+          entityId: id,
+          detail: { count: 1 },
         });
         return row!;
       })

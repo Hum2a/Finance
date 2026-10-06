@@ -6,6 +6,7 @@ import {
   daysInCalendarMonth,
 } from './calendar';
 import { accountSchema, calendarDateSchema, providerSchema } from './savings';
+import { creditRepaymentPlanningSchema } from './credit-planning';
 
 export const creditMoneySchema = z.number().int().min(-2_147_483_647).max(2_147_483_647);
 const apr = z.number().int().min(0).max(99999);
@@ -41,8 +42,21 @@ const cardFields = z.object({
   status: z.enum(['active', 'frozen', 'closed']).default('active'),
   notes: nullableText,
   archivedAt: z.string().datetime().nullable().default(null),
+  repaymentPlanning: creditRepaymentPlanningSchema.nullable().optional(),
 });
 function cardRefine(card: z.infer<typeof cardFields>, ctx: z.RefinementCtx) {
+  const planning = card.repaymentPlanning;
+  if (
+    planning &&
+    (planning.installments.some((plan) => plan.dates.some((date) => date.dueOn < card.openedOn)) ||
+      (planning.payoffOn != null && planning.payoffOn < card.openedOn) ||
+      planning.months.some((row) => row.month < card.openedOn.slice(0, 7)))
+  )
+    ctx.addIssue({
+      code: 'custom',
+      path: ['repaymentPlanning'],
+      message: 'Plan payments cannot be before the card opened.',
+    });
   if (card.openingRecordedOn < card.openedOn)
     ctx.addIssue({
       code: 'custom',
@@ -67,7 +81,12 @@ function cardRefine(card: z.infer<typeof cardFields>, ctx: z.RefinementCtx) {
 }
 export const creditCardCreateSchema = cardFields.superRefine(cardRefine);
 export const creditCardSchema = cardFields
-  .extend({ id: z.string().min(1), userId: z.string().min(1), createdAt: z.string().datetime() })
+  .extend({
+    id: z.string().min(1),
+    userId: z.string().min(1),
+    createdAt: z.string().datetime(),
+    repaymentVersion: z.number().int().positive().default(1),
+  })
   .superRefine(cardRefine);
 export type CreditCardInput = z.infer<typeof creditCardCreateSchema>;
 export type CreditCard = z.infer<typeof creditCardSchema>;
@@ -280,16 +299,16 @@ export function creditStatementProgress(
     remainingPence === 0
       ? 'paid'
       : minimumRemainingPence === 0
-        ? 'minimum_met'
-        : next
-          ? 'superseded'
-          : statement.dueOn < asOf
-            ? 'overdue'
-            : statement.dueOn === asOf
-              ? 'due_today'
-              : calendarDaysBetween(asOf, statement.dueOn) <= 7
-                ? 'due_soon'
-                : 'upcoming';
+      ? 'minimum_met'
+      : next
+      ? 'superseded'
+      : statement.dueOn < asOf
+      ? 'overdue'
+      : statement.dueOn === asOf
+      ? 'due_today'
+      : calendarDaysBetween(asOf, statement.dueOn) <= 7
+      ? 'due_soon'
+      : 'upcoming';
   return {
     paidPence,
     onTimePence,
@@ -361,8 +380,7 @@ export function creditTotals(
     utilisationBps: limitPence ? Number((BigInt(activeDebt) * 10000n) / BigInt(limitPence)) : null,
     minimumDuePence: rows.reduce(
       (sum, row) =>
-        sum +
-        (row.payment?.status === 'superseded' ? 0 : (row.payment?.minimumRemainingPence ?? 0)),
+        sum + (row.payment?.status === 'superseded' ? 0 : row.payment?.minimumRemainingPence ?? 0),
       0
     ),
   };
@@ -492,7 +510,9 @@ export const suggestedDueDate = (statementOn: string, card: Pick<CreditCard, 'pa
 export function suggestedStatementDate(card: Pick<CreditCard, 'statementDay'>, asOf: string) {
   if (!card.statementDay) return asOf;
   const dateInMonth = (month: string) =>
-    `${month.slice(0, 7)}-${String(Math.min(card.statementDay!, daysInCalendarMonth(month))).padStart(2, '0')}`;
+    `${month.slice(0, 7)}-${String(
+      Math.min(card.statementDay!, daysInCalendarMonth(month))
+    ).padStart(2, '0')}`;
   const thisMonth = dateInMonth(asOf);
   return thisMonth <= asOf
     ? thisMonth

@@ -2,6 +2,7 @@ import { z } from 'zod';
 export * from './activity';
 export * from './activity-ledger';
 export * from './credit';
+export * from './credit-planning';
 export * from './reminders';
 export * from './rate-gap';
 export * from './interest-earned';

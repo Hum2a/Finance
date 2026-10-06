@@ -30,6 +30,18 @@ Purchase and transfer promotional APRs and their end dates are separate. They ar
 
 Spending analytics separate purchases less refunds, repayments, actual interest and fees. Add categories to purchases and refunds for category totals. The payoff planner is an approximation using a fixed APR, monthly interest and fixed payments, with no new spending or fees. It does not model promotional expiry, mixed rates or the issuer's repayment allocation. The [FCA repayment-allocation rules](https://handbook.fca.org.uk/handbook/conc6/conc6s7) explain why a simple fixed-rate model cannot replace the issuer's figures.
 
+## Monthly totals and payment plans
+
+Choose **Monthly totals & plans**, or the matching button on a card. Pick a month to see posted spending less refunds, actual repayments, interest/fees, installment payments, your repayment target and the amount left against it. Pending charges remain separate. The card filter also controls the combined totals.
+
+**Edit monthly plan** sets an optional monthly spending limit and regular repayment. Installments are added to the regular amount. A total override replaces the entire target for just the selected month; clearing it restores the normal schedule. If there is no manual target or installment, Finance uses the latest issuer statement's unpaid minimum when its due date is in that month. Unknown future minimums stay unknown.
+
+Use **Split purchase** on recorded activity, or **Split a purchase** in the monthly view, for a Flex-style repayment plan. Enter the agreed total including any known interest/fees, number of months and first date, then build the list. Spare pennies go to the earliest payments and month-end dates keep their original anchor. Edit individual lines or select any group in **Choose installments to adjust**. Apply exact amounts, fixed changes, percentages or a total split repeatedly; each change uses the current draft. Saved plans can be reopened and edited or removed. Purchases are recorded once; creating a plan never creates another charge. Actual repayments are compared to the card's monthly target, without guessing allocation to individual purchases. Check your agreed schedule against [Monzo's installment guidance](https://monzo.com/help/monzo-flex/Choosing-an-instalment-plan).
+
+For a longer 0% period, open **Pay the remaining balance later**. Set a final date and the fixed amount you expect to repay then. **Use recorded 0% end date** chooses the day before the earliest recorded zero-rate offer ends; verify the appropriate offer for your balance. **Use current balance** copies today's known debt for editing. The final target replaces regular/installment targets in that month; regular targets stop afterward, while any later explicit installments stay visible for correction. This is your manual target, not a forecast of future interest or debt. Earlier statement minimums still apply, including during a [Lloyds 0% period](https://www.lloydsbank.com/credit-cards/help-and-guidance/0-percent-credit-cards-explained.html). Finance highlights targets below known unpaid minimums or agreed installments. Provider arrangements must be changed separately.
+
+Targets never post payments or move money. **Record actual repayment** uses the existing repayment form; confirm its actual amount/date and any linked cash debit. Plans save with a version check to prevent overwriting another open editor. Card edits retain them. Full CSV/JSON backups preserve plans, while older card backups restore without a plan.
+
 ## Import, export and backups
 
 Import up to 200 rows into one card with `date` (YYYY-MM-DD) and `amount` (pounds). Optional: `type`, `status`, `merchant`, `category`, `note`, `card_id`. Repayments and refunds can use positive input amounts; the preview converts them to reductions. Correct errors and review possible duplicates before saving. Import saves atomically. Linked cash repayments and balance transfers use their forms.
@@ -38,4 +50,4 @@ Filtered CSV exports preserve exact dates, pounds and pence, categories, notes a
 
 ## Publishing
 
-Apply the savings-activity migration if it is still pending, then `0002_credit_cards.sql`, before publishing the updated app and API. Local verification uses an isolated database and does not migrate production.
+Apply pending migrations in journal order before publishing the updated app and API, including `0026_lean_madelyne_pryor.sql` for repayment planning/version fields. Local verification uses an isolated database and does not migrate production.

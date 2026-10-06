@@ -16,6 +16,7 @@ import {
   creditCardCreateSchema,
   creditEntryInputSchema,
   creditTotals,
+  creditRepaymentPlanningSchema,
   londonDate,
 } from '@finance/shared';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -73,29 +74,25 @@ const movement = (patch: Record<string, unknown> = {}) =>
 beforeAll(async () => {
   await client.exec(migrationSql());
   for (const id of ['owner', 'other']) {
-    await db
-      .insert(user)
-      .values({
-        id,
-        name: id,
-        email: `${id}@example.com`,
-        emailVerified: true,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+    await db.insert(user).values({
+      id,
+      name: id,
+      email: `${id}@example.com`,
+      emailVerified: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
     await db
       .insert(providers)
       .values({ id: `bank-${id}`, userId: id, name: id, colour: '#123456' });
-    await db
-      .insert(accounts)
-      .values({
-        id: id === 'owner' ? 'cash' : 'other-cash',
-        userId: id,
-        providerId: `bank-${id}`,
-        name: 'Cash',
-        type: 'current_account',
-        openedOn: '2020-01-01',
-      });
+    await db.insert(accounts).values({
+      id: id === 'owner' ? 'cash' : 'other-cash',
+      userId: id,
+      providerId: `bank-${id}`,
+      name: 'Cash',
+      type: 'current_account',
+      openedOn: '2020-01-01',
+    });
   }
 });
 beforeEach(async () => {
@@ -104,15 +101,13 @@ beforeEach(async () => {
   await db.delete(creditCards);
   await db.delete(contributions);
   await db.delete(balanceSnapshots);
-  await db
-    .insert(balanceSnapshots)
-    .values({
-      id: 'cash-opening',
-      userId: 'owner',
-      accountId: 'cash',
-      recordedOn: yesterday,
-      balancePence: 200000,
-    });
+  await db.insert(balanceSnapshots).values({
+    id: 'cash-opening',
+    userId: 'owner',
+    accountId: 'cash',
+    recordedOn: yesterday,
+    balancePence: 200000,
+  });
   for (const [id, userId, amount] of [
     ['card', 'owner', 100000],
     ['destination', 'owner', 0],
@@ -126,6 +121,135 @@ afterAll(async () => {
   await client.close();
 });
 describe('credit-card routes', () => {
+  it('saves versioned plans without changing debt, preserves them on card edits and restores them', async () => {
+    const planning = creditRepaymentPlanningSchema.parse({
+      regularMonthlyPence: 2500,
+      payoffOn: '2028-01-01',
+      payoffAmountPence: 85000,
+      installments: [
+        {
+          id: crypto.randomUUID(),
+          name: 'Flex',
+          dates: [{ dueOn: '2026-11-01', amountPence: 10000 }],
+        },
+      ],
+    });
+    const save = () =>
+      app.request('/api/credit/cards/card/planning', body({ version: 1, planning }, 'PUT'));
+    expect((await save()).status).toBe(200);
+    expect((await save()).status).toBe(409);
+    expect(
+      (
+        await app.request(
+          '/api/credit/cards/other-card/planning',
+          body({ version: 1, planning }, 'PUT')
+        )
+      ).status
+    ).toBe(404);
+    expect(
+      (
+        await app.request(
+          '/api/credit/cards/card',
+          body({ ...cardInput, repaymentPlanning: null }, 'PATCH')
+        )
+      ).status
+    ).toBe(200);
+    const [saved] = await db.select().from(creditCards).where(eq(creditCards.id, 'card'));
+    expect(saved).toMatchObject({
+      openingBalancePence: 100000,
+      repaymentPlanning: planning,
+      repaymentVersion: 2,
+    });
+    expect(await db.select().from(creditEntries)).toHaveLength(0);
+    expect(await db.select().from(contributions)).toHaveLength(0);
+    const backup = backupSchema.parse(await (await app.request('/api/backup')).json());
+    await replaceUserData(db as never, 'owner', backup);
+    expect(
+      (await db.select().from(creditCards).where(eq(creditCards.id, 'card')))[0]?.repaymentPlanning
+    ).toEqual(planning);
+    const legacy = backupSchema.parse({
+      ...backup,
+      creditCards: backup.creditCards!.map(
+        ({ repaymentPlanning: _planning, repaymentVersion: _version, ...row }) => row
+      ),
+    });
+    await replaceUserData(db as never, 'owner', legacy);
+    expect(
+      (await db.select().from(creditCards).where(eq(creditCards.id, 'card')))[0]
+    ).toMatchObject({ repaymentPlanning: null, repaymentVersion: 1 });
+  });
+  it('rejects invalid dates and archived plans and rolls back when the audit fails', async () => {
+    const planning = creditRepaymentPlanningSchema.parse({ regularMonthlyPence: 2500 });
+    expect(
+      (
+        await app.request(
+          '/api/credit/cards/card/planning',
+          body(
+            { version: 1, planning: { ...planning, payoffOn: '2019-01-01', payoffAmountPence: 1 } },
+            'PUT'
+          )
+        )
+      ).status
+    ).toBe(400);
+    await db.update(creditCards).set({ archivedAt: new Date() }).where(eq(creditCards.id, 'card'));
+    expect(
+      (await app.request('/api/credit/cards/card/planning', body({ version: 1, planning }, 'PUT')))
+        .status
+    ).toBe(409);
+    await db.update(creditCards).set({ archivedAt: null }).where(eq(creditCards.id, 'card'));
+    await client.exec(
+      "CREATE FUNCTION reject_planning_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.entity = 'credit_planning' THEN RAISE EXCEPTION 'test audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER reject_planning_audit BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION reject_planning_audit();"
+    );
+    try {
+      expect(
+        (
+          await app.request(
+            '/api/credit/cards/card/planning',
+            body({ version: 1, planning }, 'PUT')
+          )
+        ).status
+      ).toBe(500);
+      expect(
+        (await db.select().from(creditCards).where(eq(creditCards.id, 'card')))[0]
+      ).toMatchObject({ repaymentPlanning: null, repaymentVersion: 1 });
+    } finally {
+      await client.exec(
+        'DROP TRIGGER reject_planning_audit ON audit_events; DROP FUNCTION reject_planning_audit();'
+      );
+    }
+  });
+  it('enforces existing forced row security on newly added planning fields', async () => {
+    await client.exec("SET ROLE finance_app; SELECT set_config('app.user_id', 'owner', false);");
+    try {
+      expect(
+        (
+          await app.request(
+            '/api/credit/cards/card/planning',
+            body(
+              {
+                version: 1,
+                planning: creditRepaymentPlanningSchema.parse({ spendingLimitPence: 10000 }),
+              },
+              'PUT'
+            )
+          )
+        ).status
+      ).toBe(200);
+      expect(
+        await db.select().from(creditCards).where(eq(creditCards.id, 'other-card'))
+      ).toHaveLength(0);
+      expect(
+        (
+          await app.request(
+            '/api/credit/cards/other-card/planning',
+            body({ version: 1, planning: null }, 'PUT')
+          )
+        ).status
+      ).toBe(404);
+    } finally {
+      await client.exec('RESET ROLE;');
+    }
+  });
   it('saves linked repayments once, updates both sides and removes them together without changing new funding', async () => {
     const id = crypto.randomUUID();
     const payload = { entries: [{ id, entry: movement() }] };

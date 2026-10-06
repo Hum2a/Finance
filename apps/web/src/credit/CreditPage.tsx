@@ -40,6 +40,7 @@ import {
   type CreditOverview,
   type CreditStatement,
   type CreditTransferInput,
+  type CreditInstallmentPlan,
 } from '@finance/shared';
 import { Button } from '../components/ui/button';
 import { DateField } from '../components/date-field/DateField';
@@ -70,6 +71,7 @@ import {
 } from './Forms';
 import { UnitField } from '../components/ui/UnitField';
 import { poundsField } from '../components/ui/unit-field';
+import { CreditMonthlyView, CreditPlanningForm, CreditInstallmentForm } from './MonthlyPlanning';
 
 type Editor =
   | { type: 'card'; initial: CreditCard | null }
@@ -77,7 +79,16 @@ type Editor =
   | { type: 'statement'; initial: CreditStatement | null }
   | { type: 'transfer'; initial: CreditTransferInput | null }
   | { type: 'import' };
+type PlanningEditor =
+  | { type: 'planning'; card: CreditCard; month: string }
+  | {
+      type: 'installments';
+      card: CreditCard;
+      plan: CreditInstallmentPlan | null;
+      purchase?: CreditEntry | undefined;
+    };
 const VIEWS = [
+  { value: 'monthly', label: 'Monthly totals & plans' },
   { value: 'activity', label: 'Card activity' },
   { value: 'statements', label: 'Statements & payments' },
   { value: 'insights', label: 'Spending & payoff' },
@@ -98,6 +109,7 @@ export function CreditPage() {
   const [params, setParams] = useSearchParams();
   const selectedId = params.get('card') ?? '';
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [planningEditor, setPlanningEditor] = useState<PlanningEditor | null>(null);
   const [tab, setTab] = useState('activity');
   const [showArchived, setArchived] = useState(false);
   const [search, setSearch] = useState('');
@@ -116,7 +128,7 @@ export function CreditPage() {
   const data = query.data;
   const selected = data?.cards.find((card) => card.id === selectedId);
   const asOf = data?.asOf ?? '';
-  const scope = selected ? [selected] : (data?.cards ?? []);
+  const scope = selected ? [selected] : data?.cards ?? [];
   const ids = scope.map((card) => card.id);
   const from = fromInput ?? `${asOf.slice(0, 7)}-01`;
   const to = toInput ?? asOf;
@@ -130,7 +142,9 @@ export function CreditPage() {
         (kind === 'all' ||
           (kind === 'transfers' ? !!entry.transferId : entry.kind === kind && !entry.transferId)) &&
         (status === 'all' || entry.status === status) &&
-        `${entry.merchant ?? ''} ${entry.category ?? ''} ${entry.note ?? ''} ${CREDIT_ENTRY_LABELS[entry.kind]} ${data?.cards.find((card) => card.id === entry.cardId)?.name ?? ''}`
+        `${entry.merchant ?? ''} ${entry.category ?? ''} ${entry.note ?? ''} ${
+          CREDIT_ENTRY_LABELS[entry.kind]
+        } ${data?.cards.find((card) => card.id === entry.cardId)?.name ?? ''}`
           .toLowerCase()
           .includes(search.trim().toLowerCase())
     )
@@ -213,7 +227,9 @@ export function CreditPage() {
   }
   function exportCsv() {
     const amount = (pence: number) =>
-      `${pence < 0 ? '-' : ''}${Math.floor(Math.abs(pence) / 100)}.${String(Math.abs(pence) % 100).padStart(2, '0')}`;
+      `${pence < 0 ? '-' : ''}${Math.floor(Math.abs(pence) / 100)}.${String(
+        Math.abs(pence) % 100
+      ).padStart(2, '0')}`;
     const rows = [
       'date,amount,amount_pence,type,status,merchant,category,note,card_id,statement_id,funding_account_id,transfer_id',
       ...filtered.map((entry) =>
@@ -450,7 +466,11 @@ export function CreditPage() {
                   )}
                   {due && payment ? (
                     <div
-                      className={`credit-due ${payment.status === 'overdue' || payment.status === 'due_today' ? 'attention' : ''}`}
+                      className={`credit-due ${
+                        payment.status === 'overdue' || payment.status === 'due_today'
+                          ? 'attention'
+                          : ''
+                      }`}
                     >
                       <div>
                         <span>{PAYMENT_LABELS[payment.status]}</span>
@@ -499,6 +519,15 @@ export function CreditPage() {
                   )}
                   <Promo card={card} asOf={asOf} />
                   <div className="credit-tile-actions">
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setParams({ card: card.id });
+                        setTab('monthly');
+                      }}
+                    >
+                      Monthly totals & plans
+                    </Button>
                     <Button variant="ghost" onClick={() => setParams({ card: card.id })}>
                       View history <ArrowUpRight size={14} />
                     </Button>
@@ -579,14 +608,24 @@ export function CreditPage() {
               </div>
             </div>
             <AnimatedTabs value={tab} onChange={setTab} items={VIEWS}>
+              <TabPanel value="monthly">
+                <CreditMonthlyView
+                  data={{ ...data, cards: scope }}
+                  onSaved={onSaved}
+                  onSettings={(card, month) => setPlanningEditor({ type: 'planning', card, month })}
+                  onInstallments={(card, plan) =>
+                    setPlanningEditor({ type: 'installments', card, plan })
+                  }
+                  onRepay={(cardId, amountPence) =>
+                    newEntry({ cardId, kind: 'payment', amountPence })
+                  }
+                />
+              </TabPanel>
               <TabPanel value="activity">
                 <div className="activity-filterbar credit-date-filters">
                   <label>
                     From
-                    <DateField
-                      value={from}
-                      onChange={(event) => setFrom(event.target.value)}
-                    />
+                    <DateField value={from} onChange={(event) => setFrom(event.target.value)} />
                   </label>
                   <label>
                     To
@@ -700,7 +739,9 @@ export function CreditPage() {
                       const card = data.cards.find((row) => row.id === entry.cardId)!;
                       return (
                         <article
-                          className={`payment-row ${entry.status !== 'posted' ? 'payment-planned' : ''}`}
+                          className={`payment-row ${
+                            entry.status !== 'posted' ? 'payment-planned' : ''
+                          }`}
                           key={entry.id}
                           data-testid={`credit-movement-${entry.id}`}
                         >
@@ -739,6 +780,22 @@ export function CreditPage() {
                             {formatPence(entry.amountPence)}
                           </strong>
                           <div className="payment-row-actions">
+                            {entry.kind === 'purchase' && entry.status === 'posted' && (
+                              <Button
+                                variant="outline"
+                                disabled={!!card.archivedAt}
+                                onClick={() =>
+                                  setPlanningEditor({
+                                    type: 'installments',
+                                    card,
+                                    plan: null,
+                                    purchase: entry,
+                                  })
+                                }
+                              >
+                                Split purchase
+                              </Button>
+                            )}
                             {entry.status !== 'posted' && (
                               <Button
                                 variant="ghost"
@@ -769,7 +826,13 @@ export function CreditPage() {
                                   title: entry.transferId
                                     ? 'Remove paired balance transfer?'
                                     : 'Remove card movement?',
-                                  description: `${entry.transferId ? 'Both card movements and any transfer fee are removed together.' : entry.contributionId ? 'The card repayment and its linked cash debit are removed together.' : 'This movement is removed from card balances and analytics.'} Closing statements stay authoritative.`,
+                                  description: `${
+                                    entry.transferId
+                                      ? 'Both card movements and any transfer fee are removed together.'
+                                      : entry.contributionId
+                                      ? 'The card repayment and its linked cash debit are removed together.'
+                                      : 'This movement is removed from card balances and analytics.'
+                                  } Closing statements stay authoritative.`,
                                   action: () =>
                                     entry.transferId
                                       ? removeCreditTransfer(entry.transferId)
@@ -865,8 +928,10 @@ export function CreditPage() {
                             {difference == null
                               ? 'Statement establishes a closing balance.'
                               : difference === 0
-                                ? 'Reconciled: recorded movements match this closing balance.'
-                                : `${formatPence(difference)} unexplained difference from the previous closing balance and posted movements.`}
+                              ? 'Reconciled: recorded movements match this closing balance.'
+                              : `${formatPence(
+                                  difference
+                                )} unexplained difference from the previous closing balance and posted movements.`}
                           </p>
                           {progress.late && (
                             <p className="entry-warning">
@@ -1015,6 +1080,25 @@ export function CreditPage() {
           onSaved={onSaved}
         />
       )}
+      {planningEditor?.type === 'planning' && (
+        <CreditPlanningForm
+          card={planningEditor.card}
+          month={planningEditor.month}
+          data={data}
+          onClose={() => setPlanningEditor(null)}
+          onSaved={onSaved}
+        />
+      )}
+      {planningEditor?.type === 'installments' && (
+        <CreditInstallmentForm
+          card={planningEditor.card}
+          initial={planningEditor.plan}
+          purchase={planningEditor.purchase}
+          data={data}
+          onClose={() => setPlanningEditor(null)}
+          onSaved={onSaved}
+        />
+      )}
       {editor?.type === 'entry' && (
         <CreditEntryForm
           data={data}
@@ -1134,7 +1218,9 @@ function Promo({ card, asOf }: { card: CreditCard; asOf: string }) {
           : [
               <p
                 key={promo.label}
-                className={`credit-promo ${calendarDaysBetween(asOf, promo.end) <= 30 ? 'ending' : ''}`}
+                className={`credit-promo ${
+                  calendarDaysBetween(asOf, promo.end) <= 30 ? 'ending' : ''
+                }`}
               >
                 {promo.label}: {formatBps(promo.rate)} promo APR ·{' '}
                 {promo.end < asOf ? 'ended' : 'ends'} {displayDate(promo.end)}

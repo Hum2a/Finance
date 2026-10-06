@@ -27,6 +27,7 @@ import {
   billsWorkspaceSchema,
   creditCardCreateSchema,
   creditEntryInputSchema,
+  changeSelectedBillInstalments,
   londonDate,
 } from '@finance/shared';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -146,6 +147,63 @@ afterAll(async () => {
   await pg.close();
 });
 describe('bills ownership, payment evidence and backups', () => {
+  it('saves repeated selected installment changes as revisions while retaining paid history', async () => {
+    const dates = [
+      today,
+      ...[1, 2, 3, 4].map((months) => addCalendarMonths(today, months)),
+    ];
+    const { bill, row } = await add({
+      frequency: 'dates',
+      dates: dates.map((dueOn) => ({ dueOn, amountPence: 1000 })),
+    });
+    expect((await pay(row.id)).status).toBe(201);
+    const before = await workspace(),
+      config = before.revisions.find(
+        (revision) => revision.billId === bill.id
+      )!.config;
+    const first = changeSelectedBillInstalments(
+      config.dates,
+      [dates[1]!, dates[3]!],
+      { method: 'decrease_percent', value: 1000 },
+      addCalendarDays(today, 1)
+    );
+    const save = (version: number, offset: number, entries: typeof first) =>
+      send(
+        `/api/bills/${bill.id}`,
+        {
+          name: bill.name,
+          type: bill.type,
+          version,
+          effectiveFrom: addCalendarDays(today, offset),
+          config: { ...config, dates: entries },
+        },
+        'PATCH'
+      );
+    expect((await save(1, 1, first)).status).toBe(200);
+    const afterFirst = await workspace(),
+      savedDates = afterFirst.revisions
+        .filter((revision) => revision.billId === bill.id)
+        .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom))
+        .at(-1)!.config.dates;
+    const second = changeSelectedBillInstalments(
+      savedDates,
+      [dates[2]!, dates[3]!],
+      { method: 'increase_amount', value: 50 },
+      addCalendarDays(today, 2)
+    );
+    expect((await save(2, 2, second)).status).toBe(200);
+    const after = await workspace();
+    expect(
+      billOccurrences(after, today, addCalendarMonths(today, 4), today)
+        .filter((occurrence) => occurrence.billId === bill.id)
+        .map((occurrence) => occurrence.amountPence)
+    ).toEqual([1000, 900, 1050, 950, 1000]);
+    expect(after.allocations).toEqual(before.allocations);
+    expect(after.overrides).toEqual(before.overrides);
+    expect(
+      after.revisions.filter((revision) => revision.billId === bill.id)
+    ).toHaveLength(3);
+  });
   it('records cancellation follow-ups and reviews immediately without losing receipts or price terms', async () => {
     const { bill, row } = await add({
       priceStages: [

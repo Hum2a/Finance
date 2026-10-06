@@ -1,0 +1,63 @@
+.credit-monthly-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 0.9rem;
+  margin: 1rem 0;
+}
+.credit-monthly-metric,
+.credit-monthly-card,
+.credit-installment,
+.credit-plan-preview {
+  background: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem;
+  min-width: 0;
+}
+.credit-monthly-metric {
+  display: grid;
+  gap: 0.5rem;
+  height: 100%;
+}
+.credit-monthly-metric strong {
+  font-size: 1.45rem;
+}
+.credit-monthly-card {
+  margin-top: 1rem;
+  overflow-wrap: anywhere;
+}
+.credit-monthly-figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.credit-monthly-figures dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.credit-monthly-figures dd {
+  margin: 0.25rem 0 0;
+  font-weight: 700;
+}
+.credit-planning-form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.credit-planning-form .hint {
+  display: block;
+}
+.credit-installment {
+  margin: 0.8rem 0;
+}
+.credit-monthly .panel-head,
+.credit-monthly-card .activity-actions {
+  flex-wrap: wrap;
+}
+.credit-payoff-date {
+  font-weight: 600;
+}

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { changeBillAmounts, buildBillInstalments, billReminders } from './bill-tools';
+import {
+  changeBillAmounts,
+  changeSelectedBillInstalments,
+  buildBillInstalments,
+  billReminders,
+} from './bill-tools';
 import {
   billConfigSchema,
   billDates,
@@ -35,12 +40,63 @@ const workspace = (patch: Record<string, unknown> = {}): BillsWorkspace => ({
   evidenceTruncated: false,
 });
 describe('bill amount tools', () => {
+  it('repeatedly adjusts different selected installments from their current values', () => {
+    const original = ['2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01'].map((dueOn) => ({
+      dueOn,
+      amountPence: 10000,
+    }));
+    const first = changeSelectedBillInstalments(original, ['2026-11-01', '2027-01-01'], {
+      method: 'decrease_percent',
+      value: 1000,
+    });
+    const second = changeSelectedBillInstalments(first, ['2026-12-01', '2027-01-01'], {
+      method: 'increase_amount',
+      value: 500,
+    });
+    expect(second.map((row) => row.amountPence)).toEqual([9000, 10500, 9500, 10000]);
+    expect(original.map((row) => row.amountPence)).toEqual([10000, 10000, 10000, 10000]);
+  });
+  it('splits selected dates chronologically and keeps unselected unknowns untouched', () => {
+    const rows = [
+      { dueOn: '2027-01-01', amountPence: 100 },
+      { dueOn: '2026-11-01', amountPence: 100 },
+      { dueOn: '2026-12-01', amountPence: null },
+    ];
+    expect(
+      changeSelectedBillInstalments(rows, ['2027-01-01', '2026-11-01'], {
+        method: 'split_total',
+        value: 101,
+      }).map((row) => row.amountPence),
+    ).toEqual([50, 51, null]);
+    expect(() => changeSelectedBillInstalments(rows, [], { method: 'set', value: 1 })).toThrow();
+    expect(() =>
+      changeSelectedBillInstalments(
+        rows,
+        ['2026-11-01'],
+        { method: 'set', value: 1 },
+        '2026-12-01',
+      ),
+    ).toThrow();
+    expect(() =>
+      changeSelectedBillInstalments(rows, ['2028-01-01'], {
+        method: 'set',
+        value: 1,
+      }),
+    ).toThrow();
+    expect(() =>
+      changeSelectedBillInstalments([rows[0]!, rows[0]!], ['2027-01-01'], {
+        method: 'set',
+        value: 1,
+      }),
+    ).toThrow();
+  });
   it('supports fixed and percentage changes with half-up rounding and unknown preservation', () => {
-    expect(changeBillAmounts([101, 0, null], { method: 'increase_percent', value: 5000 })).toEqual([
-      152,
-      0,
-      null,
-    ]);
+    expect(
+      changeBillAmounts([101, 0, null], {
+        method: 'increase_percent',
+        value: 5000,
+      }),
+    ).toEqual([152, 0, null]);
     expect(changeBillAmounts([101], { method: 'decrease_percent', value: 5000 })).toEqual([51]);
     expect(changeBillAmounts([1000, null], { method: 'increase_amount', value: 250 })).toEqual([
       1250,
@@ -62,7 +118,10 @@ describe('bill amount tools', () => {
     expect(() => changeBillAmounts([100], { method: 'decrease_amount', value: 101 })).toThrow();
     expect(() => changeBillAmounts([100], { method: 'decrease_percent', value: 10001 })).toThrow();
     expect(() =>
-      changeBillAmounts([2_147_483_647], { method: 'increase_percent', value: 1 }),
+      changeBillAmounts([2_147_483_647], {
+        method: 'increase_percent',
+        value: 1,
+      }),
     ).toThrow();
     expect(() => changeBillAmounts([100], { method: 'increase_amount', value: 1.1 })).toThrow();
     expect(() => changeBillAmounts([], { method: 'set', value: 10 })).toThrow();
@@ -188,19 +247,28 @@ describe('controllable deadlines and end dates', () => {
       ...d.revisions[0]!,
       id: 'future',
       effectiveFrom: '2026-11-01',
-      config: billConfigSchema.parse({ anchorOn: '2026-01-01', cancelBy: '2026-12-01' }),
+      config: billConfigSchema.parse({
+        anchorOn: '2026-01-01',
+        cancelBy: '2026-12-01',
+      }),
     });
     expect(billReminders(d, d.asOf)[0]!.date).toBe('2026-10-07');
     d.bills[0]!.archivedAt = '2026-10-05T00:00:00Z';
     expect(billReminders(d, d.asOf)).toHaveLength(0);
   });
   it('exports stable escaped deadline events with separate configured alarms', () => {
-    const d = workspace({ cancelBy: '2026-10-10', reminders: { cancellationLeadDays: 2 } });
+    const d = workspace({
+      cancelBy: '2026-10-10',
+      reminders: { cancellationLeadDays: 2 },
+    });
     const ics = billsCalendar(
       [],
       new Map(),
       '20261005T000000Z',
-      billReminders(d, d.asOf, { includeFuture: true }).map((r) => ({ ...r, name: r.bill.name })),
+      billReminders(d, d.asOf, { includeFuture: true }).map((r) => ({
+        ...r,
+        name: r.bill.name,
+      })),
     );
     expect(ics).toContain('UID:b:cancel:2026-10-10@finance.humza.website');
     expect(ics).toContain('SUMMARY:Cancel-by: Stream\\, & watch');
@@ -208,7 +276,11 @@ describe('controllable deadlines and end dates', () => {
     expect(ics).toContain('DTSTART;VALUE=DATE:20261010');
   });
   it('includes the final collection date and preserves materialized history past it', () => {
-    const d = workspace({ anchorOn: '2028-01-31', endOn: '2028-02-29', amountPence: 100 });
+    const d = workspace({
+      anchorOn: '2028-01-31',
+      endOn: '2028-02-29',
+      amountPence: 100,
+    });
     expect(
       billDates(d.revisions[0]!.config, '2028-01-01', '2028-04-01').map((r) => r.dueOn),
     ).toEqual(['2028-01-31', '2028-02-29']);

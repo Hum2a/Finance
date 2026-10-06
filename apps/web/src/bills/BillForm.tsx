@@ -17,7 +17,11 @@ import { DateField } from '../components/date-field/DateField';
 import { AnimatedButton } from '../components/animate-ui/button';
 import { PayDisclosure } from '../income/PayDisclosure';
 import { billWrite } from './api';
-import { BillAmountTools, BillInstalmentBuilder } from './BillAmountTools';
+import {
+  BillAmountTools,
+  BillInstalmentBuilder,
+  BillInstalmentAdjuster,
+} from './BillAmountTools';
 import { BillReminderFields } from './BillReminders';
 import { BillPricePlan } from './BillPricePlan';
 import { sourceValue, parseSource, pounds, amount } from './bill-form-values';
@@ -317,23 +321,10 @@ export function BillForm({
                   Amounts are pounds. Leave the amount blank if unknown.
                 </span>
               </label>
-              <BillAmountTools
-                allowSplit
-                values={() =>
-                  instalments()
-                    .filter((d) => !bill || d.dueOn >= effective)
-                    .map((d) => d.amountPence)
-                }
-                onApply={(values) => {
-                  let i = 0;
-                  writeDates(
-                    instalments().map((d) =>
-                      !bill || d.dueOn >= effective
-                        ? { ...d, amountPence: values[i++]! }
-                        : d
-                    )
-                  );
-                }}
+              <BillInstalmentAdjuster
+                entries={instalments}
+                minimumDate={bill && !base.template ? effective : undefined}
+                onApply={writeDates}
               />
               <p className="hint">
                 Adjustments apply to instalments from the revision date onward.

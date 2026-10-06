@@ -5,6 +5,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -12,6 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { user } from './auth';
 import { accounts, contributions } from './savings';
+import type { CreditRepaymentPlanning } from '@finance/shared';
 const owner = () =>
   text('user_id')
     .notNull()
@@ -45,6 +47,8 @@ export const creditCards = pgTable(
     notes: text('notes'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
     archivedAt: timestamp('archived_at', { withTimezone: true, mode: 'date' }),
+    repaymentPlanning: jsonb('repayment_planning').$type<CreditRepaymentPlanning>(),
+    repaymentVersion: integer('repayment_version').notNull().default(1),
   },
   (table) => [
     index('credit_cards_user_idx').on(table.userId),
@@ -53,6 +57,11 @@ export const creditCards = pgTable(
     check('credit_cards_last_four_ck', sql`last_four is null or last_four ~ '^[0-9]{4}$'`),
     check('credit_cards_status_ck', sql`status in ('active','frozen','closed')`),
     check('credit_cards_dates_ck', sql`opening_recorded_on >= opened_on`),
+    check('credit_cards_repayment_version_ck', sql`repayment_version > 0`),
+    check(
+      'credit_cards_repayment_planning_ck',
+      sql`repayment_planning is null or jsonb_typeof(repayment_planning) = 'object'`
+    ),
   ]
 );
 export const creditStatements = pgTable(

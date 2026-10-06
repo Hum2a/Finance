@@ -12,6 +12,10 @@ Choose **Selected instalment dates**, then **Build an instalment plan** for 1–
 
 ## Views and reminders
 
+For dated plans, **Choose installments to adjust** offers individual checkboxes, select-all/clear and an inclusive date range. Apply one change, select another group, then apply another: overlapping selections use their current revised amounts. Reopen a saved bill through **Edit future** to make further adjustments. Only dates on/after the revision's effective date are selectable; earlier saved receipts/history remain intact.
+
+**Record payment** starts with that collection's due date, including historical and future collections. Change it when the actual payment happened on another day. A future default cannot be posted as an actual receipt. Selecting existing evidence uses its recorded date; returning to manual entry restores the collection date. Refunds and reimbursements start with today's London date because their receipt dates may differ from the original collection.
+
 **Introductory prices & future changes** offers a quick trial → introductory offer → standard price setup, or up to 24 editable stages. Each stage applies on/after its London start date; the trial is zero through its inclusive end. Blank stage amounts remain unknown. Invalid drafts block saving. Quick setup keeps the collection cadence; check the preview against provider terms. Dated installments retain explicit amounts and use existing amount tools.
 
 Finite plans show **Installment progress** in All commitments and Details & history: paid/total, partial payments, known remaining pence plus unknown amounts, next unsettled date and final date. Skipped/waived collections are separate from paid. Receipts and occurrence corrections are authoritative. Calculations limited to selected commitments also limit their saved history; other bills cannot inflate their counts or totals. Very long histories are marked incomplete after the bounded 5,000-collection calculation.

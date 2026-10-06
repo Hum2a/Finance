@@ -4,11 +4,21 @@ import {
   type CreditEntryInput,
   type CreditStatementInput,
   type CreditTransferInput,
+  type CreditRepaymentPlanning,
 } from '@finance/shared';
 import { request } from '../sheet/api';
 import { refreshFinancialData } from '../activity/api';
 export const loadCredit = () =>
   request('/api/credit').then((body) => creditOverviewSchema.parse(body));
+export const saveCreditPlanning = (
+  id: string,
+  version: number,
+  planning: CreditRepaymentPlanning | null
+) =>
+  request(`/api/credit/cards/${id}/planning`, {
+    method: 'PUT',
+    body: JSON.stringify({ version, planning }),
+  });
 export const saveCard = (id: string, card: CreditCardInput, edit: boolean) =>
   request(edit ? `/api/credit/cards/${id}` : '/api/credit/cards', {
     method: edit ? 'PATCH' : 'POST',

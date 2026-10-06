@@ -48,7 +48,7 @@ export function BillPayment({
     : row.remainingPence ?? row.amountPence;
   const [kind, setKind] = useState<'payment' | 'refund' | 'reimbursement'>('payment');
   const [value, setValue] = useState(pounds(availablePence)),
-    [date, setDate] = useState(initial?.postedOn ?? data.asOf);
+    [date, setDate] = useState(initial?.postedOn ?? row.dueOn);
   const [source, setSource] = useState(
       initial ? `${initial.kind}:${initial.sourceId}` : sourceValue(row.config.source),
     ),
@@ -72,7 +72,7 @@ export function BillPayment({
         .filter((a) => (e.kind === 'account' ? a.transactionId === e.id : a.creditEntryId === e.id))
         .reduce((s, a) => s + a.amountPence, 0);
       setValue(pounds(Math.max(0, Math.abs(e.amountPence) - used)));
-    }
+    } else setDate(kind === 'payment' ? row.dueOn : data.asOf);
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -119,6 +119,7 @@ export function BillPayment({
               onChange={(e) => {
                 setKind(e.target.value as typeof kind);
                 setEvidence('');
+                setDate(e.target.value === 'payment' ? row.dueOn : data.asOf);
               }}
             >
               <option value="payment">Bill payment</option>
@@ -157,6 +158,7 @@ export function BillPayment({
               onChange={(e) => {
                 setSource(e.target.value);
                 setEvidence('');
+                setDate(kind === 'payment' ? row.dueOn : data.asOf);
               }}
             >
               <option value="">Choose payment source</option>
@@ -193,6 +195,14 @@ export function BillPayment({
               max={data.asOf}
               onChange={(e) => setDate(e.target.value)}
             />
+            <span className="hint">
+              {kind === 'payment'
+                ? 'Defaults to the collection date.'
+                : 'Defaults to today for this receipt.'}{' '}
+              Change it if payment arrived on another day.
+              {date > data.asOf &&
+                ' This date is in the future: record a receipt only after payment actually happens.'}
+            </span>
           </label>
           {kind === 'payment' && (
             <label className="bills-check">
