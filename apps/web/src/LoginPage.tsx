@@ -1,10 +1,22 @@
 import { LOGIN_MESSAGE, RATE_LIMIT_MESSAGE } from '@finance/shared';
-import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Leaf, LockKeyhole, ArrowRight, KeyRound, RefreshCw } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { signInDestination } from './auth/navigation';
+import { pennyChallengeSessionSchema } from '@finance/shared';
+import {
+  Leaf,
+  LockKeyhole,
+  ArrowRight,
+  KeyRound,
+  RefreshCw,
+} from 'lucide-react';
 import { motion, MotionConfig } from 'motion/react';
 import { AnimatedButton } from './components/animate-ui/button';
-import { CodeSlots, type CodeSlotsStatus } from './components/react-bits/code-slots';
+import {
+  CodeSlots,
+  type CodeSlotsStatus,
+} from './components/react-bits/code-slots';
 import { Button } from './components/ui/button';
 import { signInWithPasskey, supportsPasskeys } from './auth/passkeys';
 import { useReducedMotion } from './hooks/use-reduced-motion';
@@ -14,6 +26,20 @@ type Step = 'email' | 'code';
 export function LoginPage() {
   const reduced = useReducedMotion();
   const navigate = useNavigate();
+  const location = useLocation(),
+    queries = useQueryClient();
+  const destination = signInDestination(
+    new URLSearchParams(location.search).get('returnTo')
+  );
+  const signedOut = !!(
+    location.state &&
+    typeof location.state === 'object' &&
+    'signedOut' in location.state &&
+    location.state.signedOut === true
+  );
+  const [checking, setChecking] = useState(!signedOut),
+    [checkError, setCheckError] = useState(false),
+    [checkAttempt, setCheckAttempt] = useState(0);
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -22,6 +48,34 @@ export function LoginPage() {
   const [pending, setPending] = useState(false);
   const [resending, setResending] = useState(false);
   const [passkeysAvailable] = useState(supportsPasskeys);
+
+  useEffect(() => {
+    if (signedOut) return;
+    let cancelled = false;
+    setChecking(true);
+    setCheckError(false);
+    void fetch('/api/me', { credentials: 'include' })
+      .then(async (response) => {
+        if (response.ok) {
+          pennyChallengeSessionSchema.parse(await response.json());
+          if (!cancelled) navigate(destination, { replace: true });
+        } else if (!cancelled && response.status !== 401) setCheckError(true);
+      })
+      .catch(() => {
+        if (!cancelled) setCheckError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [signedOut, destination, navigate, checkAttempt]);
+
+  function finishSignIn() {
+    queries.clear();
+    navigate(destination, { replace: true });
+  }
 
   async function sendLoginEmail(): Promise<boolean> {
     const response = await fetch('/api/auth/login/request', {
@@ -78,15 +132,15 @@ export function LoginPage() {
     setMessage(null);
     try {
       await signInWithPasskey();
-      navigate('/', { replace: true });
+      finishSignIn();
     } catch (error) {
       // A cancelled prompt is not an error worth alarming about.
       setMessage(
         error instanceof Error && error.name === 'NotAllowedError'
           ? 'Passkey sign-in was cancelled.'
           : error instanceof Error
-            ? error.message
-            : 'Passkey sign-in did not work. Use an email code instead.',
+          ? error.message
+          : 'Passkey sign-in did not work. Use an email code instead.'
       );
     } finally {
       setPending(false);
@@ -114,7 +168,7 @@ export function LoginPage() {
         setCodeStatus('error');
         return;
       }
-      navigate('/', { replace: true });
+      finishSignIn();
     } catch {
       setMessage('Something went wrong. Try again.');
     } finally {
@@ -147,11 +201,17 @@ export function LoginPage() {
               <br />A clearer picture of what comes next.
             </p>
           </div>
-          <span className="login-story-footer">Made for your everyday peace of mind.</span>
+          <span className="login-story-footer">
+            Made for your everyday peace of mind.
+          </span>
           <div className="login-orbit orbit-one" aria-hidden="true" />
           <div className="login-orbit orbit-two" aria-hidden="true" />
         </section>
-        <motion.section className="login" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+        <motion.section
+          className="login"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+        >
           <span className="login-lock">
             <LockKeyhole size={24} />
           </span>
@@ -164,6 +224,21 @@ export function LoginPage() {
               ? 'A fresh perspective on your savings is a sign-in away.'
               : 'Enter your code to pick up where you left off.'}
           </p>
+          {checking && <p role="status">Checking your saved sign-in…</p>}
+          {checkError && (
+            <div>
+              <p role="alert">
+                Could not check your saved sign-in. Try again, or use a sign-in
+                method below.
+              </p>
+              <AnimatedButton
+                variant="outline"
+                onClick={() => setCheckAttempt((n) => n + 1)}
+              >
+                Try saved sign-in again
+              </AnimatedButton>
+            </div>
+          )}
           {step === 'email' ? (
             <form onSubmit={requestCode}>
               <label htmlFor="email">Email</label>
@@ -176,19 +251,31 @@ export function LoginPage() {
                 onChange={(event) => setEmail(event.target.value)}
                 required
               />
-              <AnimatedButton type="submit" data-testid="login-submit" disabled={pending}>
+              <AnimatedButton
+                type="submit"
+                data-testid="login-submit"
+                disabled={pending || checking}
+              >
                 {pending ? 'Sending…' : 'Email me a code'}
                 <ArrowRight size={16} />
               </AnimatedButton>
               {passkeysAvailable ? (
-                <Button type="button" variant="outline" data-testid="login-passkey" disabled={pending} onClick={() => void passkeySignIn()}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="login-passkey"
+                  disabled={pending || checking}
+                  onClick={() => void passkeySignIn()}
+                >
                   <KeyRound size={16} /> Sign in with passkey
                 </Button>
               ) : null}
             </form>
           ) : (
             <form onSubmit={submitCode}>
-              <p data-testid="login-check-email">Check your email for a link.</p>
+              <p data-testid="login-check-email">
+                Check your email for a link.
+              </p>
               <label htmlFor="code">Code</label>
               <CodeSlots
                 id="code"
@@ -201,10 +288,16 @@ export function LoginPage() {
                 gap={6}
                 onChange={(next) => {
                   setCode(next);
-                  setCodeStatus((current) => (current === 'error' ? 'idle' : current));
+                  setCodeStatus((current) =>
+                    current === 'error' ? 'idle' : current
+                  );
                 }}
               />
-              <AnimatedButton type="submit" data-testid="login-code-submit" disabled={pending}>
+              <AnimatedButton
+                type="submit"
+                data-testid="login-code-submit"
+                disabled={pending}
+              >
                 {pending && !resending ? 'Signing in…' : 'Sign in'}
                 <ArrowRight size={16} />
               </AnimatedButton>
@@ -217,7 +310,10 @@ export function LoginPage() {
                   disabled={pending}
                   onClick={() => void resendCode()}
                 >
-                  <RefreshCw size={14} className={resending && !reduced ? 'refreshing' : undefined} />
+                  <RefreshCw
+                    size={14}
+                    className={resending && !reduced ? 'refreshing' : undefined}
+                  />
                   {resending ? 'Sending…' : 'Resend email'}
                 </Button>
               </p>
@@ -230,7 +326,8 @@ export function LoginPage() {
           ) : null}
           <p className="login-security">
             <LockKeyhole size={13} />
-            Passwordless sign-in. Just for you.
+            Stay signed in on this browser for up to 90 days. Add a passkey in
+            Settings for quick sign-in when needed.
           </p>
         </motion.section>
       </main>

@@ -180,8 +180,8 @@
 }
 .bills-page button,
 .bills-form button {
-  transition: background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out,
-    box-shadow 160ms ease-out;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out,
+    color 160ms ease-out, box-shadow 160ms ease-out;
 }
 .bill-agenda-day {
   display: grid;
@@ -241,13 +241,13 @@
 .bills-accent-amber {
   --bill-accent: #8d5c0f;
 }
-[data-theme='dark'] .bills-accent-blue {
+[data-theme="dark"] .bills-accent-blue {
   --bill-accent: #92c9ff;
 }
-[data-theme='dark'] .bills-accent-violet {
+[data-theme="dark"] .bills-accent-violet {
   --bill-accent: #c5aeef;
 }
-[data-theme='dark'] .bills-accent-amber {
+[data-theme="dark"] .bills-accent-amber {
   --bill-accent: #edc184;
 }
 .bills-page .panel h2 {
@@ -556,7 +556,7 @@
   font-weight: 700;
   margin-bottom: 0.7rem;
 }
-.bills-customise button[aria-pressed='true'] {
+.bills-customise button[aria-pressed="true"] {
   border-color: var(--primary);
   background: var(--accent);
 }
@@ -747,6 +747,46 @@
   color: var(--muted);
   grid-column: 1/-1;
   font-size: 0.9rem;
+}
+.bill-planning-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 1rem;
+  margin: 1.4rem 0;
+}
+.bill-planning-card,
+.bill-qol-preview,
+.bill-progress,
+.bill-savings-choice {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--soft);
+}
+.bill-qol-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 0.8rem;
+  margin: 0.7rem 0;
+}
+.bill-qol-fields > p {
+  grid-column: 1 / -1;
+}
+.bill-qol-preview p,
+.bill-progress p {
+  overflow-wrap: anywhere;
+}
+.bill-progress {
+  margin-top: 0.8rem;
+}
+.bill-progress progress {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--bill-accent);
+}
+.bill-commitments .pay-disclosure {
+  max-width: 100%;
 }
 .bill-costliest small {
   display: block;

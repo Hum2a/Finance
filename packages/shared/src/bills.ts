@@ -9,27 +9,77 @@ import {
 
 const id = z.string().min(1).max(200);
 const money = z.number().int().min(0).max(2_147_483_647);
-export const billSourceSchema = z.object({ kind: z.enum(['account', 'card']), id }).strict();
-export const billReminderSettingsSchema = z.object({
-  cancellationEnabled: z.boolean().default(true),
-  cancellationOn: calendarDateSchema.nullable().default(null),
-  cancellationLeadDays: z.number().int().min(0).max(730).nullable().default(null),
-  trialEnabled: z.boolean().default(true),
-  renewalEnabled: z.boolean().default(true),
-}).strict();
+export const billSourceSchema = z
+  .object({ kind: z.enum(['account', 'card']), id })
+  .strict();
+export const billReminderSettingsSchema = z
+  .object({
+    cancellationEnabled: z.boolean().default(true),
+    cancellationOn: calendarDateSchema.nullable().default(null),
+    cancellationLeadDays: z
+      .number()
+      .int()
+      .min(0)
+      .max(730)
+      .nullable()
+      .default(null),
+    trialEnabled: z.boolean().default(true),
+    renewalEnabled: z.boolean().default(true),
+  })
+  .strict();
 export type BillReminderSettings = z.infer<typeof billReminderSettingsSchema>;
+export const billCareSchema = z
+  .object({
+    requestedOn: calendarDateSchema.nullable().default(null),
+    followUpOn: calendarDateSchema.nullable().default(null),
+    confirmedOn: calendarDateSchema.nullable().default(null),
+    reference: z.string().trim().max(160).nullable().default(null),
+    reviewEveryMonths: z.number().int().min(0).max(24).default(0),
+    reviewOn: calendarDateSchema.nullable().default(null),
+    reviewedOn: calendarDateSchema.nullable().default(null),
+    priceReminder: z.boolean().default(true),
+    exitFeePence: money.nullable().default(null),
+    comparison: z
+      .object({ monthlyPence: money, annualPence: money })
+      .strict()
+      .nullable()
+      .default(null),
+  })
+  .strict();
+export type BillCare = z.infer<typeof billCareSchema>;
 export const billConfigSchema = z
   .object({
     anchorOn: calendarDateSchema,
-    frequency: z.enum(['once', 'days', 'weeks', 'months', 'years', 'dates']).default('months'),
+    frequency: z
+      .enum(['once', 'days', 'weeks', 'months', 'years', 'dates'])
+      .default('months'),
     interval: z.number().int().min(1).max(120).default(1),
     monthEnd: z.boolean().default(false),
+    collectionDay: z.number().int().min(1).max(31).nullable().default(null),
     dates: z
-      .array(z.object({ dueOn: calendarDateSchema, amountPence: money.nullable() }).strict())
+      .array(
+        z
+          .object({ dueOn: calendarDateSchema, amountPence: money.nullable() })
+          .strict()
+      )
       .max(120)
       .default([]),
     endOn: calendarDateSchema.nullable().default(null),
     amountPence: money.nullable().default(null),
+    priceStages: z
+      .array(
+        z
+          .object({
+            startsOn: calendarDateSchema,
+            amountPence: money.nullable(),
+            label: z.string().trim().max(80).default(''),
+          })
+          .strict()
+      )
+      .max(24)
+      .default([]),
+    template: z.boolean().default(false),
+    care: billCareSchema.default({}),
     variable: z.boolean().default(false),
     minPence: money.nullable().default(null),
     maxPence: money.nullable().default(null),
@@ -75,19 +125,64 @@ export const billConfigSchema = z
   })
   .strict()
   .superRefine((c, ctx) => {
+    if (
+      new Set(c.priceStages.map((s) => s.startsOn)).size !==
+      c.priceStages.length
+    )
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Give each price change a different start date.',
+      });
+    if (c.frequency === 'dates' && c.priceStages.length)
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Edit dated instalment prices directly instead of adding price stages.',
+      });
+    if (
+      c.care.followUpOn &&
+      c.care.requestedOn &&
+      c.care.followUpOn < c.care.requestedOn
+    )
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Follow-up must be on or after the cancellation request.',
+      });
+    if (
+      c.care.confirmedOn &&
+      c.care.requestedOn &&
+      c.care.confirmedOn < c.care.requestedOn
+    )
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Confirmation must be on or after the cancellation request.',
+      });
     if (c.endOn && c.endOn < c.anchorOn)
-      ctx.addIssue({ code: 'custom', message: 'End date must follow the first date.' });
+      ctx.addIssue({
+        code: 'custom',
+        message: 'End date must follow the first date.',
+      });
     if (
       c.frequency === 'dates' &&
-      (!c.dates.length || new Set(c.dates.map((d) => d.dueOn)).size !== c.dates.length)
+      (!c.dates.length ||
+        new Set(c.dates.map((d) => d.dueOn)).size !== c.dates.length)
     )
-      ctx.addIssue({ code: 'custom', message: 'Enter unique instalment dates.' });
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Enter unique instalment dates.',
+      });
     if (c.minPence != null && c.maxPence != null && c.minPence > c.maxPence)
-      ctx.addIssue({ code: 'custom', message: 'Maximum must be at least minimum.' });
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Maximum must be at least minimum.',
+      });
     if (c.pauseUntil && (!c.pauseFrom || c.pauseUntil < c.pauseFrom))
       ctx.addIssue({ code: 'custom', message: 'Enter a valid pause range.' });
     if (c.cancellation === 'confirmed' && !c.cancellationOn)
-      ctx.addIssue({ code: 'custom', message: 'Enter the confirmed cancellation effective date.' });
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Enter the confirmed cancellation effective date.',
+      });
   });
 export type BillConfig = z.infer<typeof billConfigSchema>;
 export const billInputSchema = z
@@ -121,7 +216,9 @@ export const billOverrideSchema = z.object({
   originalOn: calendarDateSchema,
   dueOn: calendarDateSchema,
   amountPence: money.nullable(),
-  disposition: z.enum(['normal', 'skipped', 'waived', 'failed', 'unpaid']).default('normal'),
+  disposition: z
+    .enum(['normal', 'skipped', 'waived', 'failed', 'unpaid'])
+    .default('normal'),
   settled: z.boolean().default(false),
   note: z.string().max(1000).nullable().default(null),
 });
@@ -135,7 +232,10 @@ export const billAllocationSchema = z
     amountPence: money.positive(),
     kind: z.enum(['payment', 'refund', 'reimbursement']),
   })
-  .refine((a) => !!a.transactionId !== !!a.creditEntryId, 'Choose one payment source.');
+  .refine(
+    (a) => !!a.transactionId !== !!a.creditEntryId,
+    'Choose one payment source.'
+  );
 export const billAttentionSchema = z.object({
   id,
   userId: id,
@@ -201,15 +301,41 @@ export function billDates(c: BillConfig, from: string, to: string) {
   calendarDateSchema.parse(to);
   if (from > to || calendarDaysBetween(from, to) > 740)
     throw Error('Choose a range of up to two years.');
-  const result: { ordinal: number; dueOn: string; amountPence: number | null }[] = [];
-  const collect = (ordinal: number, dueOn: string, amountPence: number | null) => {
+  const result: {
+    ordinal: number;
+    dueOn: string;
+    amountPence: number | null;
+  }[] = [];
+  const collect = (
+    ordinal: number,
+    dueOn: string,
+    amountPence: number | null
+  ) => {
     if (dueOn < from || dueOn > to || (c.endOn && dueOn > c.endOn)) return;
-    if (c.pauseFrom && dueOn >= c.pauseFrom && (!c.pauseUntil || dueOn <= c.pauseUntil)) return;
-    if (c.cancellation === 'confirmed' && c.cancellationOn && dueOn >= c.cancellationOn) return;
+    if (
+      c.pauseFrom &&
+      dueOn >= c.pauseFrom &&
+      (!c.pauseUntil || dueOn <= c.pauseUntil)
+    )
+      return;
+    if (
+      c.cancellation === 'confirmed' &&
+      c.cancellationOn &&
+      dueOn >= c.cancellationOn
+    )
+      return;
+    const stage = [...c.priceStages]
+      .filter((s) => s.startsOn <= dueOn)
+      .sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0];
     result.push({
       ordinal,
       dueOn,
-      amountPence: c.trialEndsOn && dueOn <= c.trialEndsOn ? 0 : amountPence,
+      amountPence:
+        c.trialEndsOn && dueOn <= c.trialEndsOn
+          ? 0
+          : stage
+          ? stage.amountPence
+          : amountPence,
     });
   };
   if (c.frequency === 'dates') {
@@ -223,7 +349,11 @@ export function billDates(c: BillConfig, from: string, to: string) {
     return result;
   }
   const stepDays =
-    c.frequency === 'days' ? c.interval : c.frequency === 'weeks' ? c.interval * 7 : null;
+    c.frequency === 'days'
+      ? c.interval
+      : c.frequency === 'weeks'
+      ? c.interval * 7
+      : null;
   const stepMonths = c.frequency === 'years' ? c.interval * 12 : c.interval;
   const monthsBetween =
     (Number(from.slice(0, 4)) - Number(c.anchorOn.slice(0, 4))) * 12 +
@@ -233,13 +363,18 @@ export function billDates(c: BillConfig, from: string, to: string) {
     0,
     stepDays
       ? Math.floor(calendarDaysBetween(c.anchorOn, from) / stepDays) - 1
-      : Math.floor(monthsBetween / stepMonths) - 1,
+      : Math.floor(monthsBetween / stepMonths) - 1
   );
   for (let ordinal = start; ordinal < start + 745; ordinal++) {
     let dueOn = stepDays
       ? addCalendarDays(c.anchorOn, ordinal * stepDays)
       : addCalendarMonths(c.anchorOn, ordinal * stepMonths);
-    if (!stepDays && c.monthEnd) dueOn = `${dueOn.slice(0, 7)}-${daysInCalendarMonth(dueOn)}`;
+    if (!stepDays && c.monthEnd)
+      dueOn = `${dueOn.slice(0, 7)}-${daysInCalendarMonth(dueOn)}`;
+    else if (!stepDays && c.collectionDay)
+      dueOn = `${dueOn.slice(0, 7)}-${String(
+        Math.min(c.collectionDay, daysInCalendarMonth(dueOn))
+      ).padStart(2, '0')}`;
     if (dueOn > to) break;
     collect(ordinal, dueOn, c.amountPence);
   }
@@ -247,16 +382,24 @@ export function billDates(c: BillConfig, from: string, to: string) {
 }
 
 export function billOccurrences(
-  data: Pick<BillsWorkspace, 'bills' | 'revisions' | 'overrides' | 'allocations'>,
+  data: Pick<
+    BillsWorkspace,
+    'bills' | 'revisions' | 'overrides' | 'allocations'
+  >,
   from: string,
   to: string,
-  today: string,
+  today: string
 ): BillOccurrence[] {
   const results = new Map<string, BillOccurrence>();
+  const includedBills = new Set(data.bills.map((bill) => bill.id));
   for (const bill of data.bills) {
     const revisions = data.revisions
       .filter((r) => r.billId === bill.id)
-      .sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.id.localeCompare(b.id));
+      .sort(
+        (a, b) =>
+          a.effectiveFrom.localeCompare(b.effectiveFrom) ||
+          a.id.localeCompare(b.id)
+      );
     for (let i = 0; i < revisions.length; i++) {
       const revision = revisions[i]!,
         next = revisions[i + 1];
@@ -265,8 +408,9 @@ export function billOccurrences(
           ? addCalendarDays(next.effectiveFrom, -1)
           : to
         : to;
-      const begin = revision.effectiveFrom > from ? revision.effectiveFrom : from;
-      if (begin > end || bill.archivedAt) continue;
+      const begin =
+        revision.effectiveFrom > from ? revision.effectiveFrom : from;
+      if (begin > end || bill.archivedAt || revision.config.template) continue;
       for (const date of billDates(revision.config, begin, end)) {
         const occurrenceId = `${revision.id}:${date.ordinal}`;
         results.set(occurrenceId, {
@@ -287,6 +431,8 @@ export function billOccurrences(
   }
   // Materialized history survives pause, archive, schedule edits and date corrections.
   for (const row of data.overrides) {
+    // A selection must scope saved history as well as generated collections.
+    if (!includedBills.has(row.billId)) continue;
     const revision = data.revisions.find((r) => r.id === row.revisionId);
     if (!revision || row.dueOn < from || row.dueOn > to) {
       results.delete(row.id);
@@ -303,7 +449,9 @@ export function billOccurrences(
     });
   }
   for (const occurrence of results.values()) {
-    const allocations = data.allocations.filter((a) => a.occurrenceId === occurrence.id);
+    const allocations = data.allocations.filter(
+      (a) => a.occurrenceId === occurrence.id
+    );
     occurrence.paidPence = allocations
       .filter((a) => a.kind === 'payment')
       .reduce((s, a) => s + a.amountPence, 0);
@@ -318,7 +466,8 @@ export function billOccurrences(
     const paid =
       occurrence.paidPence > 0 &&
       (override?.settled ||
-        (occurrence.amountPence != null && occurrence.paidPence >= occurrence.amountPence));
+        (occurrence.amountPence != null &&
+          occurrence.paidPence >= occurrence.amountPence));
     const disposition = override?.disposition;
     occurrence.remainingPence =
       free || paid || disposition === 'skipped' || disposition === 'waived'
@@ -341,7 +490,7 @@ export function billOccurrences(
       : 'upcoming';
   }
   return [...results.values()].sort(
-    (a, b) => a.dueOn.localeCompare(b.dueOn) || a.id.localeCompare(b.id),
+    (a, b) => a.dueOn.localeCompare(b.dueOn) || a.id.localeCompare(b.id)
   );
 }
 
@@ -351,7 +500,7 @@ export function billSummary(rows: readonly BillOccurrence[]) {
       .filter((r) => !['skipped', 'waived'].includes(r.status))
       .reduce((s, r) => s + (r.amountPence ?? 0), 0),
     expectedUnknownCount: rows.filter(
-      (r) => r.amountPence == null && !['skipped', 'waived'].includes(r.status),
+      (r) => r.amountPence == null && !['skipped', 'waived'].includes(r.status)
     ).length,
     paidPence: rows.reduce((s, r) => s + r.paidPence, 0),
     remainingPence: rows.reduce((s, r) => s + (r.remainingPence ?? 0), 0),
@@ -362,9 +511,14 @@ export function billReserve(row: BillOccurrence, today: string) {
   const personalPence =
     row.amountPence == null
       ? null
-      : Number((BigInt(row.amountPence) * BigInt(row.config.shareBps) + 5000n) / 10000n);
+      : Number(
+          (BigInt(row.amountPence) * BigInt(row.config.shareBps) + 5000n) /
+            10000n
+        );
   const neededPence =
-    personalPence == null ? null : Math.max(0, personalPence - row.config.reservePence);
+    personalPence == null
+      ? null
+      : Math.max(0, personalPence - row.config.reservePence);
   // Monthly saving opportunities start today and stop before the charge.
   const months =
     row.dueOn <= today
@@ -374,8 +528,8 @@ export function billReserve(row: BillOccurrence, today: string) {
           billDates(
             billConfigSchema.parse({ anchorOn: today }),
             today,
-            addCalendarDays(row.dueOn, -1),
-          ).length,
+            addCalendarDays(row.dueOn, -1)
+          ).length
         );
   return {
     personalPence,
@@ -396,7 +550,7 @@ export function billMatches(
   row: BillOccurrence,
   bill: Bill,
   evidence: readonly BillEvidence[],
-  allocations: readonly BillAllocation[],
+  allocations: readonly BillAllocation[]
 ) {
   const aliases = [bill.name, ...row.config.aliases].map(merchantKey);
   return evidence
@@ -405,9 +559,11 @@ export function billMatches(
         e.eligible &&
         e.amountPence > 0 &&
         (!row.config.source ||
-          (row.config.source.kind === e.kind && row.config.source.id === e.sourceId)) &&
+          (row.config.source.kind === e.kind &&
+            row.config.source.id === e.sourceId)) &&
         aliases.includes(merchantKey(e.merchant)) &&
-        Math.abs(calendarDaysBetween(row.dueOn, e.postedOn)) <= row.config.windowDays,
+        Math.abs(calendarDaysBetween(row.dueOn, e.postedOn)) <=
+          row.config.windowDays
     )
     .map((e) => ({
       evidence: e,
@@ -415,14 +571,17 @@ export function billMatches(
         e.amountPence -
         allocations
           .filter((a) =>
-            e.kind === 'account' ? a.transactionId === e.id : a.creditEntryId === e.id,
+            e.kind === 'account'
+              ? a.transactionId === e.id
+              : a.creditEntryId === e.id
           )
           .reduce((s, a) => s + a.amountPence, 0),
       exactAmount: row.amountPence === e.amountPence,
     }))
     .filter(
       (r) =>
-        r.availablePence > 0 && (row.config.variable || row.amountPence == null || r.exactAmount),
+        r.availablePence > 0 &&
+        (row.config.variable || row.amountPence == null || r.exactAmount)
     )
     .sort((a, b) => Number(b.exactAmount) - Number(a.exactAmount));
 }
@@ -436,7 +595,9 @@ export function recurringBillCandidates(evidence: readonly BillEvidence[]) {
   return [...groups].flatMap(([key, list]) => {
     const rows = list.sort((a, b) => a.postedOn.localeCompare(b.postedOn));
     if (rows.length < 2) return [];
-    const gaps = rows.slice(1).map((r, i) => calendarDaysBetween(rows[i]!.postedOn, r.postedOn));
+    const gaps = rows
+      .slice(1)
+      .map((r, i) => calendarDaysBetween(rows[i]!.postedOn, r.postedOn));
     if (gaps.some((g) => g === 0)) return []; // Several same-merchant products need explicit review.
     const sorted = [...gaps].sort((a, b) => a - b),
       gap = sorted[Math.floor(sorted.length / 2)]!;
@@ -452,7 +613,12 @@ export function recurringBillCandidates(evidence: readonly BillEvidence[]) {
       : gap >= 355 && gap <= 375
       ? { frequency: 'years' as const, interval: 1 }
       : null;
-    if (!preset || gaps.some((g) => Math.abs(g - gap) > (preset.frequency === 'years' ? 14 : 5)))
+    if (
+      !preset ||
+      gaps.some(
+        (g) => Math.abs(g - gap) > (preset.frequency === 'years' ? 14 : 5)
+      )
+    )
       return [];
     const last = rows.at(-1)!;
     return [
@@ -460,8 +626,9 @@ export function recurringBillCandidates(evidence: readonly BillEvidence[]) {
         key: [...key]
           .reduce(
             (hash, char) =>
-              ((hash ^ BigInt(char.codePointAt(0)!)) * 0x100000001b3n) & 0xffffffffffffffffn,
-            0xcbf29ce484222325n,
+              ((hash ^ BigInt(char.codePointAt(0)!)) * 0x100000001b3n) &
+              0xffffffffffffffffn,
+            0xcbf29ce484222325n
           )
           .toString(16)
           .padStart(16, '0'),
@@ -482,7 +649,13 @@ export function billsCalendar(
   rows: readonly BillOccurrence[],
   names: ReadonlyMap<string, string>,
   stamp: string,
-  reminders: readonly { id: string; date: string; label: string; name: string; leadDays: number }[] = [],
+  reminders: readonly {
+    id: string;
+    date: string;
+    label: string;
+    name: string;
+    leadDays: number;
+  }[] = []
 ) {
   const escape = (s: string) =>
     s
@@ -496,7 +669,9 @@ export function billsCalendar(
     'PRODID:-//Finance//Bills//EN',
     'CALSCALE:GREGORIAN',
   ];
-  for (const r of rows.filter((r) => !['skipped', 'waived', 'paid'].includes(r.status))) {
+  for (const r of rows.filter(
+    (r) => !['skipped', 'waived', 'paid'].includes(r.status)
+  )) {
     lines.push(
       'BEGIN:VEVENT',
       `UID:${escape(r.id)}@finance.humza.website`,
@@ -510,7 +685,7 @@ export function billsCalendar(
       'ACTION:DISPLAY',
       'DESCRIPTION:Bill due',
       'END:VALARM',
-      'END:VEVENT',
+      'END:VEVENT'
     );
   }
   for (const r of reminders) {
@@ -527,7 +702,7 @@ export function billsCalendar(
       'ACTION:DISPLAY',
       `DESCRIPTION:${escape(r.label)}`,
       'END:VALARM',
-      'END:VEVENT',
+      'END:VEVENT'
     );
   }
   const fold = (line: string) => {
@@ -536,7 +711,8 @@ export function billsCalendar(
       bytes = 0;
     for (const char of line) {
       const point = char.codePointAt(0)!;
-      const size = point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+      const size =
+        point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
       if (bytes + size > 75) {
         parts.push(part);
         part = ' ';

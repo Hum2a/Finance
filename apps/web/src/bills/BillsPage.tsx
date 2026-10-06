@@ -20,6 +20,9 @@ import {
   billOccurrences,
   billsCalendar,
   billReminders,
+  isBillTemplate,
+  billFromTemplate,
+  cancelledBillCharges,
   billSummary,
   calendarDateSchema,
   billViewPreferencesSchema,
@@ -51,11 +54,31 @@ import { loadIncome } from '../income/api';
 import { BillForm, sourceValue, type BillOptions } from './BillForm';
 import { BillPayment, BillOccurrenceEditor } from './BillPayment';
 import { billWrite, loadBills } from './api';
-import { BillBulk, ReceiptBatch, ReceiptMerges, ReserveContext } from './BillConvenience';
+import {
+  BillBulk,
+  ReceiptBatch,
+  ReceiptMerges,
+  ReserveContext,
+} from './BillConvenience';
 import { BillOccurrenceCard, billDateLabel } from './BillOccurrenceCard';
 import { BillsViewControls } from './BillsViewControls';
 import { BillsInsights } from './BillsInsights';
 import { BillReminderEditor, BillReminderSnooze } from './BillReminders';
+import {
+  BillManagement,
+  BillQuickActions,
+  BillProgress,
+  BillComparison,
+  BillSaveTemplate,
+  BillUseTemplate,
+  blankBillTemplate,
+} from './BillLifeTools';
+import {
+  BillsPlanning,
+  BillCollectionDays,
+  BillSavings,
+} from './BillsPlanning';
+import { PayDisclosure } from '../income/PayDisclosure';
 import '../income/income.css';
 import './bills.css';
 
@@ -65,6 +88,8 @@ const TABS = [
   { value: 'all', label: 'All commitments' },
   { value: 'review', label: 'Review' },
   { value: 'analytics', label: 'Analytics' },
+  { value: 'planning', label: 'Planning' },
+  { value: 'templates', label: 'Templates' },
 ] as const;
 const statusLabel = (s: string) =>
   ({
@@ -83,10 +108,20 @@ const statusLabel = (s: string) =>
   }[s] ?? s.replaceAll('_', ' '));
 const monthlyEquivalent = (p: number) => Number((BigInt(p) + 6n) / 12n);
 type Editor =
-  | { kind: 'form'; bill?: Bill; initial?: { name: string; config: BillConfig } }
+  | {
+      kind: 'form';
+      bill?: Bill;
+      initial?: { name: string; config: BillConfig; type?: Bill['type'] };
+    }
   | { kind: 'pay' | 'occurrence'; row: BillOccurrence; evidenceId?: string }
   | { kind: 'link'; evidenceId: string }
   | { kind: 'reminders'; bill: Bill }
+  | {
+      kind: 'manage' | 'compare' | 'save-template' | 'use-template';
+      bill: Bill;
+    }
+  | { kind: 'quick'; bill: Bill; startAction?: 'pause' }
+  | { kind: 'collection-days' | 'savings' }
   | { kind: 'history'; bill: Bill };
 
 export function BillsPage() {
@@ -103,9 +138,15 @@ export function BillsPage() {
       queryKey: ['bills', historyFrom],
       queryFn: () => loadBills(historyFrom),
     }),
-    accounts = useQuery({ queryKey: ['overview'], queryFn: () => loadOverview() });
+    accounts = useQuery({
+      queryKey: ['overview'],
+      queryFn: () => loadOverview(),
+    });
   const credit = useQuery({ queryKey: ['credit'], queryFn: loadCredit }),
-    categories = useQuery({ queryKey: ['categories'], queryFn: loadCategories });
+    categories = useQuery({
+      queryKey: ['categories'],
+      queryFn: loadCategories,
+    });
   const goals = useQuery({ queryKey: ['goals'], queryFn: loadGoals }),
     income = useQuery({ queryKey: ['income'], queryFn: () => loadIncome() });
   const [tab, setTab] = useState<(typeof TABS)[number]['value']>(() => {
@@ -118,7 +159,9 @@ export function BillsPage() {
   });
   const prefs = useMemo(() => {
     try {
-      const saved: unknown = JSON.parse(localStorage.getItem('finance.bills.filters') ?? '{}');
+      const saved: unknown = JSON.parse(
+        localStorage.getItem('finance.bills.filters') ?? '{}'
+      );
       return saved && typeof saved === 'object' && !Array.isArray(saved)
         ? Object.fromEntries(
             Object.entries(saved).filter(
@@ -146,7 +189,9 @@ export function BillsPage() {
         ? params.get('since')!.slice(0, 7)
         : londonDate().slice(0, 7)
     ),
-    [search, setSearch] = useState(typeof prefs.search === 'string' ? prefs.search : ''),
+    [search, setSearch] = useState(
+      typeof prefs.search === 'string' ? prefs.search : ''
+    ),
     [source, setSource] = useState(prefs.source ?? 'all'),
     [category, setCategory] = useState(prefs.category ?? 'all'),
     [filter, setFilter] = useState(prefs.filter ?? 'all'),
@@ -167,7 +212,10 @@ export function BillsPage() {
       ...(accounts.data?.accounts ?? [])
         .map((r) => r.account)
         .filter(
-          (a) => !a.archivedAt && !a.isIsa && ['current_account', 'easy_access'].includes(a.type)
+          (a) =>
+            !a.archivedAt &&
+            !a.isIsa &&
+            ['current_account', 'easy_access'].includes(a.type)
         )
         .map((a) => ({ value: `account:${a.id}`, name: a.name })),
       ...(credit.data?.cards ?? [])
@@ -180,7 +228,10 @@ export function BillsPage() {
   const from = `${month}-01`,
     to = addCalendarDays(addCalendarMonths(from, 1), -1);
   const nextRows = useMemo(
-    () => (data ? billOccurrences(data, today, addCalendarMonths(today, 24), today) : []),
+    () =>
+      data
+        ? billOccurrences(data, today, addCalendarMonths(today, 24), today)
+        : [],
     [data, today]
   );
   const rows = useMemo(
@@ -197,7 +248,8 @@ export function BillsPage() {
   );
   function matchesConfig(config: BillConfig, amount: number | null) {
     return (
-      (view.importance === 'all' || config.essential === (view.importance === 'essential')) &&
+      (view.importance === 'all' ||
+        config.essential === (view.importance === 'essential')) &&
       (view.frequency === 'all' || config.frequency === view.frequency) &&
       (view.method === 'all' || config.method === view.method) &&
       matchesBillAmount(amount, view.amount)
@@ -208,13 +260,17 @@ export function BillsPage() {
     return (
       (billType === 'all' || bill?.type === billType) &&
       (!bill?.archivedAt || archived) &&
-      (source === 'all' || (sourceValue(r.config.source) || 'unassigned') === source) &&
-      (category === 'all' || (r.config.categoryId ?? 'unassigned') === category) &&
+      (source === 'all' ||
+        (sourceValue(r.config.source) || 'unassigned') === source) &&
+      (category === 'all' ||
+        (r.config.categoryId ?? 'unassigned') === category) &&
       (filter === 'all' ||
         (filter === 'essential' && r.config.essential) ||
         (filter === 'optional' && !r.config.essential) ||
         filter === r.status) &&
-      `${bill?.name} ${r.config.tags.join(' ')}`.toLowerCase().includes(search.toLowerCase()) &&
+      `${bill?.name} ${r.config.tags.join(' ')}`
+        .toLowerCase()
+        .includes(search.toLowerCase()) &&
       matchesConfig(r.config, r.amountPence)
     );
   }
@@ -227,7 +283,12 @@ export function BillsPage() {
   const forecastRows = useMemo(
     () =>
       data
-        ? billOccurrences(data, from, addCalendarDays(addCalendarMonths(from, 6), -1), today)
+        ? billOccurrences(
+            data,
+            from,
+            addCalendarDays(addCalendarMonths(from, 6), -1),
+            today
+          )
         : [],
     [data, from, today]
   );
@@ -254,8 +315,9 @@ export function BillsPage() {
     );
   }
   const advancedCount =
-    [view.amount, view.importance, view.frequency, view.method].filter((v) => v !== 'all').length +
-    Number(view.showSnoozed);
+    [view.amount, view.importance, view.frequency, view.method].filter(
+      (v) => v !== 'all'
+    ).length + Number(view.showSnoozed);
   const filterCount =
     advancedCount +
     [source, category, billType, filter].filter((v) => v !== 'all').length +
@@ -277,7 +339,11 @@ export function BillsPage() {
   }
   const historyRows = data
     ? data.overrides
-        .flatMap((o) => billOccurrences(data, o.dueOn, o.dueOn, today).filter((r) => r.id === o.id))
+        .flatMap((o) =>
+          billOccurrences(data, o.dueOn, o.dueOn, today).filter(
+            (r) => r.id === o.id
+          )
+        )
         .sort((a, b) => b.dueOn.localeCompare(a.dueOn))
     : [];
   const revision = (bill: Bill) =>
@@ -325,7 +391,11 @@ export function BillsPage() {
           return client.invalidateQueries({ queryKey: ['bills'] });
       })
       .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : 'Automatic receipt review could not finish.')
+        setError(
+          e instanceof Error
+            ? e.message
+            : 'Automatic receipt review could not finish.'
+        )
       );
   }, [data, query.dataUpdatedAt, client]);
   useEffect(() => {
@@ -405,28 +475,37 @@ export function BillsPage() {
     }
   }, [data, params, editor, setParams]);
   const hiddenAttention = (key: string) =>
-    data?.attention.some((a) => a.id === key && (a.dismissed || (a.until && a.until >= today)));
+    data?.attention.some(
+      (a) => a.id === key && (a.dismissed || (a.until && a.until >= today))
+    );
   const [showHiddenReminders, setShowHiddenReminders] = useState(false);
   const reminders = data
     ? billReminders(data, today, { includeHidden: showHiddenReminders }).filter(
         ({ bill, config }) =>
-          `${bill.name} ${config.tags.join(' ')}`.toLowerCase().includes(search.toLowerCase()) &&
+          `${bill.name} ${config.tags.join(' ')}`
+            .toLowerCase()
+            .includes(search.toLowerCase()) &&
           (billType === 'all' || bill.type === billType) &&
-          (source === 'all' || (sourceValue(config.source) || 'unassigned') === source) &&
-          (category === 'all' || (config.categoryId ?? 'unassigned') === category) &&
+          (source === 'all' ||
+            (sourceValue(config.source) || 'unassigned') === source) &&
+          (category === 'all' ||
+            (config.categoryId ?? 'unassigned') === category) &&
           (filter !== 'essential' || config.essential) &&
           (filter !== 'optional' || !config.essential) &&
           matchesConfig(config, config.amountPence)
       )
     : [];
   const candidates = data
-    ? recurringBillCandidates(data.evidence.filter((e) => e.postedOn >= historyFrom)).filter(
+    ? recurringBillCandidates(
+        data.evidence.filter((e) => e.postedOn >= historyFrom)
+      ).filter(
         (c) =>
           c.name.toLowerCase().includes(search.toLowerCase()) &&
           (source === 'all' || sourceValue(c.source) === source) &&
           !hiddenAttention(`candidate:${c.key}`) &&
           !data.bills.some(
             (b) =>
+              !isBillTemplate(data, b.id) &&
               b.name.toLowerCase() === c.name.toLowerCase() &&
               sourceValue(revision(b).config.source) === sourceValue(c.source)
           )
@@ -442,11 +521,14 @@ export function BillsPage() {
         today={today}
         sourceName={
           row.config.source
-            ? options.sources.find((s) => s.value === sourceValue(row.config.source))?.name ??
-              'Previous / unavailable payment source'
+            ? options.sources.find(
+                (s) => s.value === sourceValue(row.config.source)
+              )?.name ?? 'Previous / unavailable payment source'
             : 'Payment source not assigned'
         }
-        categoryName={options.categories.find((c) => c.id === row.config.categoryId)?.name}
+        categoryName={
+          options.categories.find((c) => c.id === row.config.categoryId)?.name
+        }
         busy={busy}
         onPay={() => setEditor({ kind: 'pay', row })}
         onEdit={() => setEditor({ kind: 'occurrence', row })}
@@ -454,7 +536,11 @@ export function BillsPage() {
         onSnooze={() =>
           void run(
             '/attention',
-            { id: 'due:' + row.id, until: addCalendarDays(today, 7), dismissed: false },
+            {
+              id: 'due:' + row.id,
+              until: addCalendarDays(today, 7),
+              dismissed: false,
+            },
             'PUT'
           )
         }
@@ -472,11 +558,15 @@ export function BillsPage() {
     return (
       <div className="panel">
         <p role="alert">Could not load bills.</p>
-        <AnimatedButton onClick={() => void query.refetch()}>Retry</AnimatedButton>
+        <AnimatedButton onClick={() => void query.refetch()}>
+          Retry
+        </AnimatedButton>
       </div>
     );
   const calendarRows = selectedMonthRows.filter(matchesFilters);
-  const beforePayday = billSummary(rows.filter((r) => r.dueOn >= today && r.dueOn <= payday));
+  const beforePayday = billSummary(
+    rows.filter((r) => r.dueOn >= today && r.dueOn <= payday)
+  );
   return (
     <motion.div
       className={`sheet bills-page bills-layout-${view.layout} bills-accent-${view.accent}`}
@@ -500,7 +590,10 @@ export function BillsPage() {
             <Plus size={16} />
             Add bill
           </AnimatedButton>
-          <AnimatedButton variant="outline" onClick={() => void query.refetch()}>
+          <AnimatedButton
+            variant="outline"
+            onClick={() => void query.refetch()}
+          >
             <RefreshCw size={15} />
             Refresh
           </AnimatedButton>
@@ -518,7 +611,11 @@ export function BillsPage() {
                     new Map(data.bills.map((b) => [b.id, b.name])),
                     stamp,
                     billReminders(data, today, { includeFuture: true })
-                      .filter((r) => r.date >= today && r.date <= addCalendarMonths(today, 12))
+                      .filter(
+                        (r) =>
+                          r.date >= today &&
+                          r.date <= addCalendarMonths(today, 12)
+                      )
                       .map((r) => ({ ...r, name: r.bill.name }))
                   ),
                 ],
@@ -549,14 +646,16 @@ export function BillsPage() {
       )}
       {(accounts.isError || credit.isError || income.isError) && (
         <p role="alert" className="income-warning">
-          Some account, card or income context could not load. Bill totals are available; linked
-          obligations and payment-source choices are incomplete.
+          Some account, card or income context could not load. Bill totals are
+          available; linked obligations and payment-source choices are
+          incomplete.
         </p>
       )}
       {data.evidenceTruncated && (
         <p role="alert" className="income-warning">
-          Receipt review is limited to the most recent 10,000 records per source. Discovery is
-          incomplete; use a narrower history range before relying on patterns.
+          Receipt review is limited to the most recent 10,000 records per
+          source. Discovery is incomplete; use a narrower history range before
+          relying on patterns.
         </p>
       )}
       <div className="bills-filters">
@@ -633,7 +732,11 @@ export function BillsPage() {
         </label>
         <label>
           Show
-          <select aria-label="Show" value={filter} onChange={(e) => setFilter(e.target.value)}>
+          <select
+            aria-label="Show"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          >
             {[
               'all',
               'essential',
@@ -663,7 +766,12 @@ export function BillsPage() {
             aria-label="Sort bills"
             value={view.sort}
             onChange={(e) =>
-              setView({ ...view, sort: billViewPreferencesSchema.shape.sort.parse(e.target.value) })
+              setView({
+                ...view,
+                sort: billViewPreferencesSchema.shape.sort.parse(
+                  e.target.value
+                ),
+              })
             }
           >
             <option value="date">Soonest first</option>
@@ -682,7 +790,9 @@ export function BillsPage() {
             onChange={(e) =>
               setView({
                 ...view,
-                horizon: billViewPreferencesSchema.shape.horizon.parse(e.target.value),
+                horizon: billViewPreferencesSchema.shape.horizon.parse(
+                  e.target.value
+                ),
               })
             }
           >
@@ -725,7 +835,9 @@ export function BillsPage() {
                 onChange={(e) =>
                   setView({
                     ...view,
-                    amount: billViewPreferencesSchema.shape.amount.parse(e.target.value),
+                    amount: billViewPreferencesSchema.shape.amount.parse(
+                      e.target.value
+                    ),
                   })
                 }
               >
@@ -744,7 +856,10 @@ export function BillsPage() {
                 onChange={(e) =>
                   setView({
                     ...view,
-                    importance: billViewPreferencesSchema.shape.importance.parse(e.target.value),
+                    importance:
+                      billViewPreferencesSchema.shape.importance.parse(
+                        e.target.value
+                      ),
                   })
                 }
               >
@@ -761,7 +876,9 @@ export function BillsPage() {
                 onChange={(e) =>
                   setView({
                     ...view,
-                    frequency: billViewPreferencesSchema.shape.frequency.parse(e.target.value),
+                    frequency: billViewPreferencesSchema.shape.frequency.parse(
+                      e.target.value
+                    ),
                   })
                 }
               >
@@ -782,7 +899,9 @@ export function BillsPage() {
                 onChange={(e) =>
                   setView({
                     ...view,
-                    method: billViewPreferencesSchema.shape.method.parse(e.target.value),
+                    method: billViewPreferencesSchema.shape.method.parse(
+                      e.target.value
+                    ),
                   })
                 }
               >
@@ -798,7 +917,9 @@ export function BillsPage() {
               <input
                 type="checkbox"
                 checked={view.showSnoozed}
-                onChange={(e) => setView({ ...view, showSnoozed: e.target.checked })}
+                onChange={(e) =>
+                  setView({ ...view, showSnoozed: e.target.checked })
+                }
               />
               Include snoozed collections
             </label>
@@ -836,16 +957,26 @@ export function BillsPage() {
         </div>
       </div>
       <p className="hint bill-plan-note">
-        Bills describe expected collections. Receipts count once in Spending or Credit cards.
-        Unknown, pending and expected payments never become paid automatically. Calendar downloads
-        are snapshots.
+        Bills describe expected collections. Receipts count once in Spending or
+        Credit cards. Unknown, pending and expected payments never become paid
+        automatically. Calendar downloads are snapshots.
       </p>
-      {(!!reminders.length || data.attention.some((a) => !a.id.startsWith('due:') && !a.id.startsWith('candidate:') && (a.dismissed || a.until))) && (
+      {(!!reminders.length ||
+        data.attention.some(
+          (a) =>
+            !a.id.startsWith('due:') &&
+            !a.id.startsWith('candidate:') &&
+            !a.id.startsWith('charge:') &&
+            (a.dismissed || a.until)
+        )) && (
         <section className="panel">
           <h2>Deadlines to review</h2>
           <label className="bills-check">
-            <input type="checkbox" checked={showHiddenReminders}
-              onChange={(e) => setShowHiddenReminders(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={showHiddenReminders}
+              onChange={(e) => setShowHiddenReminders(e.target.checked)}
+            />
             Show snoozed and dismissed reminders
           </label>
           <ul className="bills-list">
@@ -856,28 +987,110 @@ export function BillsPage() {
                   <p>
                     {r.label} · {r.date}
                     {r.hidden
-                      ? r.attention?.dismissed ? ' · Dismissed' : ` · Snoozed through ${r.attention?.until}`
-                      : r.date < today ? ' · Overdue' : ''}
+                      ? r.attention?.dismissed
+                        ? ' · Dismissed'
+                        : ` · Snoozed through ${r.attention?.until}`
+                      : r.date < today
+                      ? ' · Overdue'
+                      : ''}
                   </p>
                 </div>
                 <AnimatedButton
                   variant="outline"
-                  onClick={() => setEditor({ kind: 'history', bill: r.bill })}
+                  onClick={() =>
+                    setEditor({
+                      kind: ['review', 'followup', 'cancel'].includes(r.kind)
+                        ? 'manage'
+                        : 'history',
+                      bill: r.bill,
+                    })
+                  }
                 >
                   Review
                 </AnimatedButton>
-                <AnimatedButton variant="outline"
-                  onClick={() => setEditor({ kind: 'reminders', bill: r.bill })}>
+                {r.kind === 'review' && (
+                  <>
+                    <AnimatedButton
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(
+                          `/${r.bill.id}/manage`,
+                          {
+                            version: r.bill.version,
+                            care: {
+                              ...r.config.care,
+                              reviewedOn: today,
+                              reviewOn: addCalendarMonths(
+                                today,
+                                r.config.care.reviewEveryMonths
+                              ),
+                            },
+                            cancellation: r.config.cancellation,
+                            cancellationOn: r.config.cancellationOn,
+                          },
+                          'PUT'
+                        )
+                      }
+                    >
+                      Keep it
+                    </AnimatedButton>
+                    <AnimatedButton
+                      variant="ghost"
+                      onClick={() =>
+                        setEditor({
+                          kind: 'quick',
+                          bill: r.bill,
+                          startAction: 'pause',
+                        })
+                      }
+                    >
+                      Pause
+                    </AnimatedButton>
+                    <AnimatedButton
+                      variant="ghost"
+                      onClick={() =>
+                        setEditor({ kind: 'manage', bill: r.bill })
+                      }
+                    >
+                      Start cancellation
+                    </AnimatedButton>
+                  </>
+                )}
+                <AnimatedButton
+                  variant="outline"
+                  onClick={() => setEditor({ kind: 'reminders', bill: r.bill })}
+                >
                   Configure reminders
                 </AnimatedButton>
                 {r.config.url && (
-                  <a href={r.config.url} target="_blank" rel="noreferrer">Manage with provider</a>
+                  <a href={r.config.url} target="_blank" rel="noreferrer">
+                    Manage with provider
+                  </a>
                 )}
-                <BillReminderSnooze today={today} disabled={busy}
-                  onSave={(date) => void run('/attention', { id: r.id, until: date, dismissed: false }, 'PUT')} />
+                <BillReminderSnooze
+                  today={today}
+                  disabled={busy}
+                  onSave={(date) =>
+                    void run(
+                      '/attention',
+                      { id: r.id, until: date, dismissed: false },
+                      'PUT'
+                    )
+                  }
+                />
                 {r.hidden && (
-                  <AnimatedButton variant="outline" disabled={busy}
-                    onClick={() => void run('/attention', { id: r.id, until: null, dismissed: false }, 'PUT')}>
+                  <AnimatedButton
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(
+                        '/attention',
+                        { id: r.id, until: null, dismissed: false },
+                        'PUT'
+                      )
+                    }
+                  >
                     Restore reminder
                   </AnimatedButton>
                 )}
@@ -887,7 +1100,11 @@ export function BillsPage() {
                   onClick={() =>
                     void run(
                       '/attention',
-                      { id: r.id, until: addCalendarDays(today, 7), dismissed: false },
+                      {
+                        id: r.id,
+                        until: addCalendarDays(today, 7),
+                        dismissed: false,
+                      },
                       'PUT'
                     )
                   }
@@ -898,7 +1115,11 @@ export function BillsPage() {
                   variant="ghost"
                   disabled={busy}
                   onClick={() =>
-                    void run('/attention', { id: r.id, until: null, dismissed: true }, 'PUT')
+                    void run(
+                      '/attention',
+                      { id: r.id, until: null, dismissed: true },
+                      'PUT'
+                    )
                   }
                 >
                   Dismiss
@@ -921,20 +1142,24 @@ export function BillsPage() {
                 <h2>Upcoming & needing confirmation</h2>
                 <p className="hint">
                   {upcomingRows.length} matching collection(s) · next{' '}
-                  {view.horizon === '365' ? '12 months' : `${view.horizon} days`}
-                  {upcomingRows.some((r) => r.dueOn < today) ? ' and earlier items to review' : ''}
+                  {view.horizon === '365'
+                    ? '12 months'
+                    : `${view.horizon} days`}
+                  {upcomingRows.some((r) => r.dueOn < today)
+                    ? ' and earlier items to review'
+                    : ''}
                 </p>
               </div>
               <span className="bill-section-count">{upcomingRows.length}</span>
             </div>
-            {!data.bills.length ? (
+            {!data.bills.some((b) => !isBillTemplate(data, b.id)) ? (
               <StarBorder>
                 <div className="bill-preview">
                   <ReceiptText />
                   <strong>A clear picture of every bill</strong>
                   <p>
-                    Add rent, utilities, subscriptions or an annual renewal. Start manually or turn
-                    a Spending transaction into a bill.
+                    Add rent, utilities, subscriptions or an annual renewal.
+                    Start manually or turn a Spending transaction into a bill.
                   </p>
                   <AnimatedButton onClick={() => setEditor({ kind: 'form' })}>
                     Add your first bill
@@ -948,13 +1173,18 @@ export function BillsPage() {
                 </AnimatePresence>
               </ul>
             )}
-            {!upcomingRows.length && !!data.bills.length && (
-              <p className="hint">
-                No collections match this view. Change the window or clear filters to see more.
-              </p>
-            )}
+            {!upcomingRows.length &&
+              data.bills.some((b) => !isBillTemplate(data, b.id)) && (
+                <p className="hint">
+                  No collections match this view. Change the window or clear
+                  filters to see more.
+                </p>
+              )}
             {upcomingRows.length > rowLimit && (
-              <AnimatedButton variant="outline" onClick={() => setRowLimit((count) => count + 100)}>
+              <AnimatedButton
+                variant="outline"
+                onClick={() => setRowLimit((count) => count + 100)}
+              >
                 Show more outstanding history
               </AnimatedButton>
             )}
@@ -964,7 +1194,11 @@ export function BillsPage() {
             <div className="bills-filters">
               <label>
                 Expected payday
-                <DateField value={payday} min={today} onChange={(e) => setPayday(e.target.value)} />
+                <DateField
+                  value={payday}
+                  min={today}
+                  onChange={(e) => setPayday(e.target.value)}
+                />
               </label>
               <label>
                 Use a payroll suggestion
@@ -994,22 +1228,25 @@ export function BillsPage() {
               </label>
             </div>
             <p>
-              <strong>{formatPence(beforePayday.remainingPence)}</strong> known expected commitments
+              <strong>{formatPence(beforePayday.remainingPence)}</strong> known
+              expected commitments
               {beforePayday.unknownCount
                 ? ` plus ${beforePayday.unknownCount} unknown amounts`
                 : ''}
               .
             </p>
             <p className="hint">
-              This is a commitments estimate, not safe-to-spend cash. Other spending, stale
-              balances, variable bills and expected income can change the picture. Card charges are
-              card commitments, not cash debits.
+              This is a commitments estimate, not safe-to-spend cash. Other
+              spending, stale balances, variable bills and expected income can
+              change the picture. Card charges are card commitments, not cash
+              debits.
             </p>
           </section>
           <section className="panel">
             <h2>Other tracked obligations</h2>
             <p className="hint">
-              Managed in their original workspace, never copied into bill spending.
+              Managed in their original workspace, never copied into bill
+              spending.
             </p>
             {credit.data?.statements
               .filter((s) => {
@@ -1024,8 +1261,8 @@ export function BillsPage() {
               .map((s) => (
                 <p key={s.id}>
                   <Link to="/cards">
-                    {credit.data!.cards.find((c) => c.id === s.cardId)?.name} · statement due{' '}
-                    {s.dueOn} ·{' '}
+                    {credit.data!.cards.find((c) => c.id === s.cardId)?.name} ·
+                    statement due {s.dueOn} ·{' '}
                     {formatPence(
                       creditStatementProgress(
                         s,
@@ -1039,11 +1276,16 @@ export function BillsPage() {
                 </p>
               ))}
             {income.data?.summary.deadlines
-              .filter((d) => d.outstandingPence > 0 && d.dueOn <= addCalendarMonths(today, 12))
+              .filter(
+                (d) =>
+                  d.outstandingPence > 0 &&
+                  d.dueOn <= addCalendarMonths(today, 12)
+              )
               .map((d) => (
                 <p key={d.key}>
                   <Link to="/income">
-                    {d.title} · {d.dueOn} · {formatPence(d.outstandingPence)} outstanding
+                    {d.title} · {d.dueOn} · {formatPence(d.outstandingPence)}{' '}
+                    outstanding
                     {d.estimated ? ' (estimated)' : ''}
                   </Link>
                 </p>
@@ -1051,19 +1293,21 @@ export function BillsPage() {
             {accounts.data?.accounts
               .filter(
                 ({ account: a }) =>
-                  accountCategory(a.type) === 'liability' && a.monthlyPaymentPence != null
+                  accountCategory(a.type) === 'liability' &&
+                  a.monthlyPaymentPence != null
               )
               .map(({ account: a }) => (
                 <p key={a.id}>
                   <Link to="/">
-                    {a.name} · {formatPence(a.monthlyPaymentPence!)} monthly payment context;
-                    collection date unknown
+                    {a.name} · {formatPence(a.monthlyPaymentPence!)} monthly
+                    payment context; collection date unknown
                   </Link>
                 </p>
               ))}
             <p className="hint">
-              Tax figures carry the Income workspace’s assumptions. Loan principal/interest and card
-              repayments are never duplicated as bill purchases.
+              Tax figures carry the Income workspace’s assumptions. Loan
+              principal/interest and card repayments are never duplicated as
+              bill purchases.
             </p>
           </section>
         </TabPanel>
@@ -1079,7 +1323,9 @@ export function BillsPage() {
                     <time dateTime={date}>{billDateLabel(date)}</time>
                   </h3>
                   <ul className="bills-list bill-collections">
-                    {sortRows(calendarRows.filter((r) => r.dueOn === date)).map(renderRow)}
+                    {sortRows(calendarRows.filter((r) => r.dueOn === date)).map(
+                      renderRow
+                    )}
                   </ul>
                 </div>
               ))
@@ -1112,15 +1358,18 @@ export function BillsPage() {
               {data.bills
                 .filter(
                   (b) =>
+                    !isBillTemplate(data, b.id) &&
                     (archived || !b.archivedAt) &&
                     `${b.name} ${revision(b).config.tags.join(' ')}`
                       .toLowerCase()
                       .includes(search.toLowerCase()) &&
                     (billType === 'all' || b.type === billType) &&
                     (source === 'all' ||
-                      (sourceValue(revision(b).config.source) || 'unassigned') === source) &&
+                      (sourceValue(revision(b).config.source) ||
+                        'unassigned') === source) &&
                     (category === 'all' ||
-                      (revision(b).config.categoryId ?? 'unassigned') === category) &&
+                      (revision(b).config.categoryId ?? 'unassigned') ===
+                        category) &&
                     matchesConfig(
                       revision(b).config,
                       nextRows.find((r) => r.billId === b.id)
@@ -1128,15 +1377,20 @@ export function BillsPage() {
                         : revision(b).config.amountPence
                     ) &&
                     (filter === 'all' ||
-                      (filter === 'essential' && revision(b).config.essential) ||
-                      (filter === 'optional' && !revision(b).config.essential) ||
-                      rows.some((r) => r.billId === b.id && r.status === filter))
+                      (filter === 'essential' &&
+                        revision(b).config.essential) ||
+                      (filter === 'optional' &&
+                        !revision(b).config.essential) ||
+                      rows.some(
+                        (r) => r.billId === b.id && r.status === filter
+                      ))
                 )
                 .sort((a, b) => {
                   const first = (bill: Bill) => {
                     const next = nextRows.find(
                       (r) =>
-                        r.billId === bill.id && !['paid', 'waived', 'skipped'].includes(r.status)
+                        r.billId === bill.id &&
+                        !['paid', 'waived', 'skipped'].includes(r.status)
                     );
                     return {
                       id: bill.id,
@@ -1152,14 +1406,21 @@ export function BillsPage() {
                   const r = revision(bill),
                     previous = data.revisions
                       .filter(
-                        (old) => old.billId === bill.id && old.effectiveFrom < r.effectiveFrom
+                        (old) =>
+                          old.billId === bill.id &&
+                          old.effectiveFrom < r.effectiveFrom
                       )
-                      .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0],
-                    future = rows.filter((o) => o.billId === bill.id && o.dueOn >= today),
+                      .sort((a, b) =>
+                        b.effectiveFrom.localeCompare(a.effectiveFrom)
+                      )[0],
+                    future = rows.filter(
+                      (o) => o.billId === bill.id && o.dueOn >= today
+                    ),
                     total = billSummary(future),
                     next = nextRows.find(
                       (o) =>
-                        o.billId === bill.id && !['paid', 'waived', 'skipped'].includes(o.status)
+                        o.billId === bill.id &&
+                        !['paid', 'waived', 'skipped'].includes(o.status)
                     );
                   return (
                     <li className="bill-row bill-commitment" key={bill.id}>
@@ -1193,7 +1454,8 @@ export function BillsPage() {
                         </p>
                         {previous?.config.amountPence != null &&
                           r.config.amountPence != null &&
-                          r.config.amountPence !== previous.config.amountPence && (
+                          r.config.amountPence !==
+                            previous.config.amountPence && (
                             <p className="hint">
                               Price changed {r.effectiveFrom}:{' '}
                               {formatPence(previous.config.amountPence)} →{' '}
@@ -1207,11 +1469,26 @@ export function BillsPage() {
                         </p>
                         <p className="hint">
                           Next 12 months: {formatPence(total.expectedPence)}
-                          {total.expectedUnknownCount ? ' plus unknown amounts' : ''} ·{' '}
-                          {formatPence(monthlyEquivalent(total.expectedPence))}/month equivalent
+                          {total.expectedUnknownCount
+                            ? ' plus unknown amounts'
+                            : ''}{' '}
+                          ·{' '}
+                          {formatPence(monthlyEquivalent(total.expectedPence))}
+                          /month equivalent
                         </p>
-                        {r.config.endOn && <p className="hint">Last collection date: {r.config.endOn}</p>}
-                        {next && <ReserveContext row={next} options={options} />}
+                        {r.config.endOn && (
+                          <p className="hint">
+                            Last collection date: {r.config.endOn}
+                          </p>
+                        )}
+                        <BillProgress
+                          data={data}
+                          billId={bill.id}
+                          today={today}
+                        />
+                        {next && (
+                          <ReserveContext row={next} options={options} />
+                        )}
                       </div>
                       <div className="income-actions">
                         <AnimatedButton
@@ -1226,7 +1503,49 @@ export function BillsPage() {
                         >
                           Edit future
                         </AnimatedButton>
-                        <AnimatedButton variant="ghost" onClick={() => setEditor({ kind: 'reminders', bill })}>Reminders</AnimatedButton>
+                        <AnimatedButton
+                          variant="ghost"
+                          onClick={() => setEditor({ kind: 'reminders', bill })}
+                        >
+                          Reminders
+                        </AnimatedButton>
+                        {!bill.archivedAt && (
+                          <AnimatedButton
+                            variant="outline"
+                            onClick={() => setEditor({ kind: 'manage', bill })}
+                          >
+                            Manage & review
+                          </AnimatedButton>
+                        )}
+                        {!bill.archivedAt &&
+                          r.config.cancellation !== 'confirmed' && (
+                            <AnimatedButton
+                              variant="outline"
+                              onClick={() => setEditor({ kind: 'quick', bill })}
+                            >
+                              Quick actions
+                            </AnimatedButton>
+                          )}
+                        <PayDisclosure label="More options">
+                          {!bill.archivedAt && (
+                            <AnimatedButton
+                              variant="ghost"
+                              onClick={() =>
+                                setEditor({ kind: 'compare', bill })
+                              }
+                            >
+                              Compare plans
+                            </AnimatedButton>
+                          )}
+                          <AnimatedButton
+                            variant="ghost"
+                            onClick={() =>
+                              setEditor({ kind: 'save-template', bill })
+                            }
+                          >
+                            Save as template
+                          </AnimatedButton>
+                        </PayDisclosure>
                         <AnimatedButton
                           variant="ghost"
                           onClick={() =>
@@ -1234,7 +1553,8 @@ export function BillsPage() {
                               kind: 'form',
                               initial: {
                                 name: `${bill.name} copy`,
-                                config: { ...r.config, anchorOn: today },
+                                config: billFromTemplate(r.config, today),
+                                type: bill.type,
                               },
                             })
                           }
@@ -1245,7 +1565,9 @@ export function BillsPage() {
                           variant="ghost"
                           disabled={busy}
                           onClick={() =>
-                            void run(`/${bill.id}/archive`, { archived: !bill.archivedAt })
+                            void run(`/${bill.id}/archive`, {
+                              archived: !bill.archivedAt,
+                            })
                           }
                         >
                           {bill.archivedAt ? 'Restore' : 'Archive'}
@@ -1258,12 +1580,60 @@ export function BillsPage() {
           </section>
         </TabPanel>
         <TabPanel value="review">
+          {!!cancelledBillCharges(data).length && (
+            <section className="panel">
+              <h2>Charges after cancellation</h2>
+              <p className="hint">
+                Recorded charges that may need a refund or a provider follow-up.
+                Matching names can be ambiguous; check final invoices before
+                disputing.
+              </p>
+              <ul className="bills-list">
+                {cancelledBillCharges(data).map(({ id, bill, evidence }) => (
+                  <li key={id} className="bill-row">
+                    <div>
+                      <strong>{bill.name}</strong>
+                      <p>
+                        {evidence.postedOn} ·{' '}
+                        {formatPence(evidence.amountPence)} ·{' '}
+                        {evidence.merchant}
+                      </p>
+                    </div>
+                    <AnimatedButton
+                      variant="outline"
+                      onClick={() => setEditor({ kind: 'manage', bill })}
+                    >
+                      Follow up with provider
+                    </AnimatedButton>
+                    <Link
+                      to={evidence.kind === 'card' ? '/cards' : '/spending'}
+                    >
+                      Open recorded charges
+                    </Link>
+                    <AnimatedButton
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(
+                          '/attention',
+                          { id, until: null, dismissed: true },
+                          'PUT'
+                        )
+                      }
+                    >
+                      Dismiss charge
+                    </AnimatedButton>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <ReceiptBatch data={data} rows={visibleRows} onSaved={refresh} />
           <section className="panel">
             <h2>Possible recurring payments</h2>
             <p className="hint">
-              Patterns are suggestions. Confirm the schedule and amount before adding; no payments
-              are created.
+              Patterns are suggestions. Confirm the schedule and amount before
+              adding; no payments are created.
             </p>
             <ul className="bills-list">
               {candidates.map((c) => (
@@ -1271,11 +1641,13 @@ export function BillsPage() {
                   <div>
                     <strong>{c.name}</strong>
                     <p>
-                      {c.confidence} · {c.count} receipts · {formatPence(c.amountPence)}
+                      {c.confidence} · {c.count} receipts ·{' '}
+                      {formatPence(c.amountPence)}
                       {c.variable ? ' varies' : ''}
                     </p>
                     <p className="hint">
-                      Observed dates: {c.evidence.map((e) => e.postedOn).join(', ')}
+                      Observed dates:{' '}
+                      {c.evidence.map((e) => e.postedOn).join(', ')}
                     </p>
                   </div>
                   <AnimatedButton
@@ -1305,7 +1677,11 @@ export function BillsPage() {
                     onClick={() =>
                       void run(
                         '/attention',
-                        { id: `candidate:${c.key}`, until: null, dismissed: true },
+                        {
+                          id: `candidate:${c.key}`,
+                          until: null,
+                          dismissed: true,
+                        },
                         'PUT'
                       )
                     }
@@ -1317,8 +1693,8 @@ export function BillsPage() {
             </ul>
             {!candidates.length && (
               <p className="hint">
-                No new clear recurring patterns. Import more history in Spending or add a bill
-                manually.
+                No new clear recurring patterns. Import more history in Spending
+                or add a bill manually.
               </p>
             )}
             <AnimatedButton
@@ -1329,7 +1705,11 @@ export function BillsPage() {
                   data.attention
                     .filter((a) => a.id.startsWith('candidate:'))
                     .map((a) =>
-                      run('/attention', { id: a.id, until: null, dismissed: false }, 'PUT')
+                      run(
+                        '/attention',
+                        { id: a.id, until: null, dismissed: false },
+                        'PUT'
+                      )
                     )
                 )
               }
@@ -1341,7 +1721,9 @@ export function BillsPage() {
             <h2>Amounts to check</h2>
             <ul className="bills-list">
               {visibleRows
-                .filter((r) => !['paid', 'waived', 'skipped'].includes(r.status))
+                .filter(
+                  (r) => !['paid', 'waived', 'skipped'].includes(r.status)
+                )
                 .flatMap((r) => {
                   const bill = data.bills.find((b) => b.id === r.billId)!;
                   const nearby = billMatches(
@@ -1360,18 +1742,25 @@ export function BillsPage() {
                           </strong>
                           <p>
                             Expected{' '}
-                            {r.amountPence == null ? 'amount unknown' : formatPence(r.amountPence)};
-                            receipt {m.evidence.postedOn} is {formatPence(m.evidence.amountPence)}.
+                            {r.amountPence == null
+                              ? 'amount unknown'
+                              : formatPence(r.amountPence)}
+                            ; receipt {m.evidence.postedOn} is{' '}
+                            {formatPence(m.evidence.amountPence)}.
                           </p>
                           <p className="hint">
-                            Merchant, source and date match. Review an invoice change, split charge
-                            or duplicate before settling.
+                            Merchant, source and date match. Review an invoice
+                            change, split charge or duplicate before settling.
                           </p>
                         </div>
                         <AnimatedButton
                           variant="outline"
                           onClick={() =>
-                            setEditor({ kind: 'pay', row: r, evidenceId: m.evidence.id })
+                            setEditor({
+                              kind: 'pay',
+                              row: r,
+                              evidenceId: m.evidence.id,
+                            })
                           }
                         >
                           Review different amount
@@ -1383,8 +1772,8 @@ export function BillsPage() {
             </ul>
             {visibleRows.some((r) => r.amountPence == null) && (
               <p className="hint">
-                Some bills have no invoice amount. Edit an individual occurrence when the invoice
-                arrives; the other months remain unknown.
+                Some bills have no invoice amount. Edit an individual occurrence
+                when the invoice arrives; the other months remain unknown.
               </p>
             )}
           </section>
@@ -1406,8 +1795,8 @@ export function BillsPage() {
                 .map(renderRow)}
             </ul>
             <p className="hint">
-              The receipt picker explains matches and available allocations. Multiple candidates
-              always need your choice.
+              The receipt picker explains matches and available allocations.
+              Multiple candidates always need your choice.
             </p>
           </section>
           <ReceiptMerges data={data} onSaved={refresh} />
@@ -1429,6 +1818,104 @@ export function BillsPage() {
             }}
             onBill={(bill) => setEditor({ kind: 'history', bill })}
           />
+        </TabPanel>
+        <TabPanel value="planning">
+          <BillsPlanning
+            data={data}
+            search={search}
+            onDates={() => setEditor({ kind: 'collection-days' })}
+            onSavings={() => setEditor({ kind: 'savings' })}
+            onCompare={(bill) => setEditor({ kind: 'compare', bill })}
+          />
+        </TabPanel>
+        <TabPanel value="templates">
+          <section className="panel">
+            <div className="bill-heading">
+              <h2>Reusable bill templates</h2>
+              <AnimatedButton
+                onClick={() =>
+                  setEditor({
+                    kind: 'form',
+                    initial: { name: '', config: blankBillTemplate(today) },
+                  })
+                }
+              >
+                Create template
+              </AnimatedButton>
+            </div>
+            <p className="hint">
+              Save a familiar setup once. Templates stay out of totals and
+              reminders until you use one to create a bill.
+            </p>
+            <ul className="bills-list">
+              {data.bills
+                .filter(
+                  (b) =>
+                    isBillTemplate(data, b.id) && (archived || !b.archivedAt)
+                )
+                .map((bill) => (
+                  <li key={bill.id} className="bill-row">
+                    <div>
+                      <strong>
+                        {bill.name}
+                        {bill.archivedAt ? ' · archived' : ''}
+                      </strong>
+                      <p className="hint">
+                        {revision(bill).config.frequency} ·{' '}
+                        {revision(bill).config.priceStages.length} price
+                        change(s)
+                      </p>
+                    </div>
+                    {!bill.archivedAt && (
+                      <>
+                        <AnimatedButton
+                          onClick={() =>
+                            setEditor({ kind: 'use-template', bill })
+                          }
+                        >
+                          Use template
+                        </AnimatedButton>
+                        <AnimatedButton
+                          variant="outline"
+                          onClick={() => setEditor({ kind: 'form', bill })}
+                        >
+                          Edit template
+                        </AnimatedButton>
+                      </>
+                    )}
+                    <AnimatedButton
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() =>
+                        void run(`/${bill.id}/archive`, {
+                          archived: !bill.archivedAt,
+                        })
+                      }
+                    >
+                      {bill.archivedAt
+                        ? 'Restore template'
+                        : 'Archive template'}
+                    </AnimatedButton>
+                  </li>
+                ))}
+            </ul>
+            {!data.bills.some(
+              (b) => isBillTemplate(data, b.id) && !b.archivedAt
+            ) && (
+              <p className="hint">
+                Create a template here, or choose “Save as template” under a
+                commitment's More options.
+              </p>
+            )}
+            <label className="bills-check">
+              <input
+                type="checkbox"
+                checked={archived}
+                onChange={(e) => setArchived(e.target.checked)}
+              />
+              Include archived templates
+            </label>
+          </section>
         </TabPanel>
       </AnimatedTabs>
       {bulk && (
@@ -1458,34 +1945,111 @@ export function BillsPage() {
                 aria-label="Collection"
                 defaultValue=""
                 onChange={(e) => {
-                  const row = [...rows, ...selectedMonthRows, ...historyRows].find(
-                    (r) => r.id === e.target.value
-                  );
-                  if (row) setEditor({ kind: 'pay', row, evidenceId: editor.evidenceId });
+                  const row = [
+                    ...rows,
+                    ...selectedMonthRows,
+                    ...historyRows,
+                  ].find((r) => r.id === e.target.value);
+                  if (row)
+                    setEditor({
+                      kind: 'pay',
+                      row,
+                      evidenceId: editor.evidenceId,
+                    });
                 }}
               >
                 <option value="">Choose a bill occurrence</option>
                 {[
                   ...new Map(
-                    [...rows, ...selectedMonthRows, ...historyRows].map((r) => [r.id, r])
+                    [...rows, ...selectedMonthRows, ...historyRows].map((r) => [
+                      r.id,
+                      r,
+                    ])
                   ).values(),
                 ]
-                  .filter((r) => !['paid', 'waived', 'skipped'].includes(r.status))
+                  .filter(
+                    (r) => !['paid', 'waived', 'skipped'].includes(r.status)
+                  )
                   .map((r) => (
                     <option key={r.id} value={r.id}>
-                      {data.bills.find((b) => b.id === r.billId)!.name} · {r.dueOn} ·{' '}
-                      {r.remainingPence == null ? 'Unknown' : formatPence(r.remainingPence)}
+                      {data.bills.find((b) => b.id === r.billId)!.name} ·{' '}
+                      {r.dueOn} ·{' '}
+                      {r.remainingPence == null
+                        ? 'Unknown'
+                        : formatPence(r.remainingPence)}
                     </option>
                   ))}
               </select>
             </label>
             <p className="hint">
-              For another historic collection, close this picker and choose its calendar month.
+              For another historic collection, close this picker and choose its
+              calendar month.
             </p>
           </div>
         </Dialog>
       )}
-      {editor?.kind === 'reminders' && <BillReminderEditor bill={editor.bill} config={revision(editor.bill).config} onClose={() => setEditor(null)} onSaved={refresh} />}
+      {editor?.kind === 'reminders' && (
+        <BillReminderEditor
+          bill={editor.bill}
+          config={revision(editor.bill).config}
+          onClose={() => setEditor(null)}
+          onSaved={refresh}
+        />
+      )}
+      {editor?.kind === 'manage' && (
+        <BillManagement
+          bill={editor.bill}
+          config={revision(editor.bill).config}
+          today={today}
+          onClose={close}
+          onSaved={refresh}
+        />
+      )}
+      {editor?.kind === 'quick' && (
+        <BillQuickActions
+          bill={editor.bill}
+          data={data}
+          today={today}
+          {...(editor.startAction ? { startAction: editor.startAction } : {})}
+          onClose={close}
+          onSaved={refresh}
+        />
+      )}
+      {editor?.kind === 'compare' && (
+        <BillComparison
+          bill={editor.bill}
+          config={revision(editor.bill).config}
+          onClose={close}
+          onSaved={refresh}
+        />
+      )}
+      {editor?.kind === 'save-template' && (
+        <BillSaveTemplate
+          bill={editor.bill}
+          onClose={close}
+          onSaved={refresh}
+        />
+      )}
+      {editor?.kind === 'use-template' && (
+        <BillUseTemplate
+          bill={editor.bill}
+          config={revision(editor.bill).config}
+          today={today}
+          onClose={close}
+          onUse={(initial) => setEditor({ kind: 'form', initial })}
+        />
+      )}
+      {editor?.kind === 'collection-days' && (
+        <BillCollectionDays
+          data={data}
+          today={today}
+          onClose={close}
+          onSaved={refresh}
+        />
+      )}
+      {editor?.kind === 'savings' && (
+        <BillSavings data={data} today={today} onClose={close} />
+      )}
       {editor?.kind === 'form' && (
         <BillForm
           minimumEffective={
@@ -1493,12 +2057,19 @@ export function BillsPage() {
               ? data.overrides
                   .filter((o) => o.billId === editor.bill!.id)
                   .reduce(
-                    (date, o) => (o.originalOn >= date ? addCalendarDays(o.originalOn, 1) : date),
+                    (date, o) =>
+                      o.originalOn >= date
+                        ? addCalendarDays(o.originalOn, 1)
+                        : date,
                     addCalendarDays(revision(editor.bill).effectiveFrom, 1)
                   )
               : today
           }
-          bill={editor.bill ? data.bills.find((b) => b.id === editor.bill!.id) : undefined}
+          bill={
+            editor.bill
+              ? data.bills.find((b) => b.id === editor.bill!.id)
+              : undefined
+          }
           revision={editor.bill ? revision(editor.bill) : undefined}
           initial={editor.initial}
           today={today}
@@ -1521,7 +2092,9 @@ export function BillsPage() {
       {editor?.kind === 'occurrence' && (
         <BillOccurrenceEditor
           row={editor.row}
-          savedNote={data.overrides.find((o) => o.id === editor.row.id)?.note ?? null}
+          savedNote={
+            data.overrides.find((o) => o.id === editor.row.id)?.note ?? null
+          }
           onClose={close}
           onSaved={refresh}
         />
@@ -1537,12 +2110,19 @@ export function BillsPage() {
         >
           <div className="bills-page">
             <p>{revision(editor.bill).config.notes}</p>
+            <BillProgress data={data} billId={editor.bill.id} today={today} />
             {revision(editor.bill).config.url && (
-              <a href={revision(editor.bill).config.url!} target="_blank" rel="noreferrer">
+              <a
+                href={revision(editor.bill).config.url!}
+                target="_blank"
+                rel="noreferrer"
+              >
                 Manage with provider
               </a>
             )}
-            <AnimatedButton onClick={() => setEditor({ kind: 'form', bill: editor.bill })}>
+            <AnimatedButton
+              onClick={() => setEditor({ kind: 'form', bill: editor.bill })}
+            >
               Edit future terms
             </AnimatedButton>
             <h3>Price & schedule history</h3>
@@ -1571,8 +2151,9 @@ export function BillsPage() {
                       {r.dueOn} · {statusLabel(r.status)}
                     </strong>
                     <p>
-                      Paid {formatPence(r.paidPence)} · refunds {formatPence(r.refundsPence)} ·
-                      reimbursements {formatPence(r.reimbursementsPence)}
+                      Paid {formatPence(r.paidPence)} · refunds{' '}
+                      {formatPence(r.refundsPence)} · reimbursements{' '}
+                      {formatPence(r.reimbursementsPence)}
                     </p>
                     <p className="hint">
                       Your expected share:{' '}
@@ -1580,7 +2161,10 @@ export function BillsPage() {
                         ? 'Unknown'
                         : formatPence(
                             Number(
-                              (BigInt(r.amountPence) * BigInt(r.config.shareBps) + 5000n) / 10000n
+                              (BigInt(r.amountPence) *
+                                BigInt(r.config.shareBps) +
+                                5000n) /
+                                10000n
                             )
                           )}
                     </p>
@@ -1593,7 +2177,9 @@ export function BillsPage() {
                       </AnimatedButton>
                       <AnimatedButton
                         variant="ghost"
-                        onClick={() => setEditor({ kind: 'occurrence', row: r })}
+                        onClick={() =>
+                          setEditor({ kind: 'occurrence', row: r })
+                        }
                       >
                         Correct occurrence
                       </AnimatedButton>
@@ -1604,18 +2190,26 @@ export function BillsPage() {
                             key={a.id}
                             variant="ghost"
                             disabled={busy}
-                            onClick={() => void run(`/allocations/${a.id}`, undefined, 'DELETE')}
+                            onClick={() =>
+                              void run(
+                                `/allocations/${a.id}`,
+                                undefined,
+                                'DELETE'
+                              )
+                            }
                           >
                             Unlink {a.kind} {formatPence(a.amountPence)}
                             {' · '}
                             {data.evidence.find(
-                              (e) => e.id === (a.transactionId ?? a.creditEntryId)
+                              (e) =>
+                                e.id === (a.transactionId ?? a.creditEntryId)
                             )?.postedOn ?? 'Receipt date unavailable'}
                           </AnimatedButton>
                         ))}
                     </div>
                     <p className="hint">
-                      Unlinking keeps the Spending/card receipt and recalculates bill settlement.
+                      Unlinking keeps the Spending/card receipt and recalculates
+                      bill settlement.
                     </p>
                   </li>
                 ))}

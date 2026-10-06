@@ -8,7 +8,11 @@ import { LOGIN_MESSAGE, RATE_LIMIT_MESSAGE } from '@finance/shared';
 import { normalizeEmail } from './allowlist';
 import { clientIp, consumeOtpRequest, type RateLimitStore } from './rate-limit';
 import { currentLoginDraft, noteLoginLink, noteLoginOtp } from './draft';
-import { authTrustedOrigins, consumePasskeyAttempt, relyingParty } from './passkey';
+import {
+  authTrustedOrigins,
+  consumePasskeyAttempt,
+  relyingParty,
+} from './passkey';
 
 const NINETY_DAYS_SECONDS = 60 * 60 * 24 * 90;
 const TEN_MINUTES_SECONDS = 10 * 60;
@@ -24,11 +28,18 @@ export type CreateAuthOptions = {
 };
 
 type SessionUser = { id: string; email: string; name: string };
+type SessionInput = { headers: Headers; query?: { disableRefresh?: boolean } };
 
 export type FinanceAuth = {
   handler: (request: Request) => Promise<Response>;
   api: {
-    getSession: (input: { headers: Headers }) => Promise<{ user: SessionUser } | null>;
+    getSession: {
+      (input: SessionInput): Promise<{ user: SessionUser } | null>;
+      (input: SessionInput & { returnHeaders: true }): Promise<{
+        response: { user: SessionUser } | null;
+        headers: Headers;
+      }>;
+    };
     sendVerificationOTP: (input: {
       body: { email: string; type: 'sign-in' };
       headers: Headers;
@@ -61,7 +72,7 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
     },
     session: {
       expiresIn: NINETY_DAYS_SECONDS,
-      updateAge: 1,
+      updateAge: 60 * 60 * 24,
     },
     advanced: {
       // Better Auth skips the origin check in tests unless this is set explicitly.
@@ -94,7 +105,8 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
       account: {
         create: {
           before: async (account) => {
-            if (account.userId) await setRlsUser(options.db as FinanceAuthDb, account.userId);
+            if (account.userId)
+              await setRlsUser(options.db as FinanceAuthDb, account.userId);
             return { data: account };
           },
         },
@@ -102,7 +114,8 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
       session: {
         create: {
           before: async (session) => {
-            if (session.userId) await setRlsUser(options.db as FinanceAuthDb, session.userId);
+            if (session.userId)
+              await setRlsUser(options.db as FinanceAuthDb, session.userId);
             return { data: session };
           },
         },
@@ -110,33 +123,49 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-          const path = ctx.path ?? '';
-          const body = ctx.body as { email?: unknown } | undefined;
-          const email = typeof body?.email === 'string' ? body.email : '';
-          const headers = ctx.headers instanceof Headers ? ctx.headers : new Headers();
+        const path = ctx.path ?? '';
+        const body = ctx.body as { email?: unknown } | undefined;
+        const email = typeof body?.email === 'string' ? body.email : '';
+        const headers =
+          ctx.headers instanceof Headers ? ctx.headers : new Headers();
 
-          if (isOtpSendPath(path) && !currentLoginDraft()) {
-            if (email) {
-              const limit = await consumeOtpRequest(options.rateLimit, clientIp(headers), email);
-              if (limit === 'limited') {
-                throw new APIError('TOO_MANY_REQUESTS', { message: RATE_LIMIT_MESSAGE });
-              }
+        if (isOtpSendPath(path) && !currentLoginDraft()) {
+          if (email) {
+            const limit = await consumeOtpRequest(
+              options.rateLimit,
+              clientIp(headers),
+              email
+            );
+            if (limit === 'limited') {
+              throw new APIError('TOO_MANY_REQUESTS', {
+                message: RATE_LIMIT_MESSAGE,
+              });
             }
-            throw new APIError('BAD_REQUEST', { message: LOGIN_MESSAGE });
           }
+          throw new APIError('BAD_REQUEST', { message: LOGIN_MESSAGE });
+        }
 
-          // Passkey sign-in shares the OTP limiter, keyed by IP.
-          if (path.includes('/passkey/verify-authentication')) {
-            const limit = await consumePasskeyAttempt(options.rateLimit, clientIp(headers));
-            if (limit === 'limited') throw new APIError('TOO_MANY_REQUESTS', { message: RATE_LIMIT_MESSAGE });
-          }
-
-        }),
+        // Passkey sign-in shares the OTP limiter, keyed by IP.
+        if (path.includes('/passkey/verify-authentication')) {
+          const limit = await consumePasskeyAttempt(
+            options.rateLimit,
+            clientIp(headers)
+          );
+          if (limit === 'limited')
+            throw new APIError('TOO_MANY_REQUESTS', {
+              message: RATE_LIMIT_MESSAGE,
+            });
+        }
+      }),
     },
     plugins: [
       // Registration needs a fresh session. User creation stays on the code and
       // magic-link path, so a passkey never creates a user.
-      passkey({ rpID: party.rpID, rpName: party.rpName, origin: party.origins }),
+      passkey({
+        rpID: party.rpID,
+        rpName: party.rpName,
+        origin: party.origins,
+      }),
       emailOTP({
         otpLength: 6,
         expiresIn: TEN_MINUTES_SECONDS,
@@ -161,6 +190,7 @@ export function createAuth(options: CreateAuthOptions): FinanceAuth {
 
 function isOtpSendPath(path: string): boolean {
   return (
-    path.includes('/email-otp/send-verification-otp') || path.includes('/sign-in/magic-link')
+    path.includes('/email-otp/send-verification-otp') ||
+    path.includes('/sign-in/magic-link')
   );
 }

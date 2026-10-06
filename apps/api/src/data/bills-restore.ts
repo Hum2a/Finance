@@ -25,7 +25,8 @@ export function assertBillsBackup(backup: Backup) {
   if (!present.length) return;
   const unique = <T extends { id: string }>(rows: T[]) => {
     const ids = new Set(rows.map((r) => r.id));
-    if (ids.size !== rows.length) throw new HttpError(400, 'Duplicate bills record id.');
+    if (ids.size !== rows.length)
+      throw new HttpError(400, 'Duplicate bills record id.');
     return ids;
   };
   const ids = unique(backup.bills!),
@@ -38,32 +39,58 @@ export function assertBillsBackup(backup: Backup) {
   const categories = new Set(backup.categories?.map((c) => c.id)),
     goals = new Set(backup.goals?.map((g) => g.id));
   const days = new Set<string>();
-  if (backup.bills!.some((b) => !backup.billRevisions!.some((r) => r.billId === b.id)))
+  if (
+    backup.bills!.some(
+      (b) => !backup.billRevisions!.some((r) => r.billId === b.id)
+    )
+  )
     throw new HttpError(400, 'Every bill needs a schedule revision.');
+  for (const b of backup.bills!) {
+    const flags = new Set(
+      backup
+        .billRevisions!.filter((r) => r.billId === b.id)
+        .map((r) => r.config.template)
+    );
+    if (flags.size !== 1)
+      throw new HttpError(
+        400,
+        'A commitment cannot switch between a template and a payment schedule.'
+      );
+  }
   for (const r of backup.billRevisions!) {
-    if (!ids.has(r.billId)) throw new HttpError(400, 'Bill revision parent is missing.');
+    if (!ids.has(r.billId))
+      throw new HttpError(400, 'Bill revision parent is missing.');
     const day = `${r.billId}:${r.effectiveFrom}`;
-    if (days.has(day)) throw new HttpError(400, 'Duplicate bill revision date.');
+    if (days.has(day))
+      throw new HttpError(400, 'Duplicate bill revision date.');
     days.add(day);
     const c = billConfigSchema.parse(r.config);
     if (
-      (c.source && !(c.source.kind === 'account' ? accounts : cards).has(c.source.id)) ||
+      (c.source &&
+        !(c.source.kind === 'account' ? accounts : cards).has(c.source.id)) ||
       (c.categoryId && !categories.has(c.categoryId)) ||
       (c.reserveAccountId && !accounts.has(c.reserveAccountId)) ||
       (c.goalId && !goals.has(c.goalId))
     )
-      throw new HttpError(400, 'A bill references a missing payment source, category or goal.');
+      throw new HttpError(
+        400,
+        'A bill references a missing payment source, category or goal.'
+      );
   }
   for (const o of backup.billOccurrences!)
     if (
       !ids.has(o.billId) ||
       !revs.has(o.revisionId) ||
-      !backup.billRevisions!.some((r) => r.id === o.revisionId && r.billId === o.billId) ||
+      !backup.billRevisions!.some(
+        (r) => r.id === o.revisionId && r.billId === o.billId
+      ) ||
       o.id !== `${o.revisionId}:${o.ordinal}`
     )
       throw new HttpError(400, 'Bill occurrence parent or key is invalid.');
   for (const o of backup.billOccurrences!) {
     const revision = backup.billRevisions!.find((r) => r.id === o.revisionId)!;
+    if (revision.config.template)
+      throw new HttpError(400, 'Templates cannot contain payment occurrences.');
     const config = billConfigSchema.parse({
       ...revision.config,
       pauseFrom: null,
@@ -73,16 +100,21 @@ export function assertBillsBackup(backup: Backup) {
       endOn: null,
     });
     if (
-      !billDates(config, o.originalOn, o.originalOn).some((d) => d.ordinal === o.ordinal) ||
+      !billDates(config, o.originalOn, o.originalOn).some(
+        (d) => d.ordinal === o.ordinal
+      ) ||
       o.originalOn < revision.effectiveFrom ||
       backup.billRevisions!.some(
         (r) =>
           r.billId === o.billId &&
           r.effectiveFrom > revision.effectiveFrom &&
-          r.effectiveFrom <= o.originalOn,
+          r.effectiveFrom <= o.originalOn
       )
     )
-      throw new HttpError(400, 'Bill occurrence does not belong to its original schedule.');
+      throw new HttpError(
+        400,
+        'Bill occurrence does not belong to its original schedule.'
+      );
   }
   const allocated = new Map<string, number>();
   for (const a of backup.billAllocations!) {
@@ -91,29 +123,42 @@ export function assertBillsBackup(backup: Backup) {
     const cash = a.transactionId
         ? backup.transactions?.find((t) => t.id === a.transactionId)
         : null,
-      card = a.creditEntryId ? backup.creditEntries?.find((e) => e.id === a.creditEntryId) : null;
+      card = a.creditEntryId
+        ? backup.creditEntries?.find((e) => e.id === a.creditEntryId)
+        : null;
     if (
       (!cash && !card) ||
       (cash &&
         (cash.contributionId ||
-          (a.kind === 'payment' ? cash.amountPence >= 0 : cash.amountPence <= 0))) ||
+          (a.kind === 'payment'
+            ? cash.amountPence >= 0
+            : cash.amountPence <= 0))) ||
       (card &&
         (card.status !== 'posted' ||
           (a.kind === 'payment'
             ? !['purchase', 'fee'].includes(card.kind)
             : card.kind !== 'refund')))
     )
-      throw new HttpError(400, 'Bill payment evidence is missing or ineligible.');
+      throw new HttpError(
+        400,
+        'Bill payment evidence is missing or ineligible.'
+      );
     if (
       cash?.categoryId &&
       backup.categories?.some(
         (c) =>
           c.id === cash.categoryId &&
-          (c.kind === 'transfer' || (a.kind === 'payment' && c.kind === 'income')),
+          (c.kind === 'transfer' ||
+            (a.kind === 'payment' && c.kind === 'income'))
       )
     )
-      throw new HttpError(400, 'Bill payment evidence cannot be a transfer or income.');
-    const key = `${cash ? 'cash' : 'card'}:${a.transactionId ?? a.creditEntryId}`,
+      throw new HttpError(
+        400,
+        'Bill payment evidence cannot be a transfer or income.'
+      );
+    const key = `${cash ? 'cash' : 'card'}:${
+        a.transactionId ?? a.creditEntryId
+      }`,
       total = (allocated.get(key) ?? 0) + a.amountPence;
     allocated.set(key, total);
     if (total > Math.abs((cash ?? card)!.amountPence))
@@ -123,7 +168,9 @@ export function assertBillsBackup(backup: Backup) {
 export async function saveBills(db: Store, userId: string) {
   const saved = await billsBackup(db, userId);
   await db.delete(billAllocations).where(eq(billAllocations.userId, userId));
-  await db.delete(billOccurrencesTable).where(eq(billOccurrencesTable.userId, userId));
+  await db
+    .delete(billOccurrencesTable)
+    .where(eq(billOccurrencesTable.userId, userId));
   await db.delete(billRevisions).where(eq(billRevisions.userId, userId));
   await db.delete(bills).where(eq(bills.userId, userId));
   await db.delete(billAttention).where(eq(billAttention.userId, userId));
@@ -138,7 +185,7 @@ export async function restoreBills(
     categories: Backup['categories'];
     transactions: Backup['transactions'];
     goals: Backup['goals'];
-  },
+  }
 ) {
   const data =
     backup.bills !== undefined
@@ -151,12 +198,15 @@ export async function restoreBills(
           goals: backup.goals ?? retained.goals,
         };
   assertBillsBackup(data);
-  const owned = <T extends object>(rows: readonly T[]) => rows.map((r) => ({ ...r, userId }));
+  const owned = <T extends object>(rows: readonly T[]) =>
+    rows.map((r) => ({ ...r, userId }));
   if (data.bills?.length) await db.insert(bills).values(owned(data.bills));
-  if (data.billRevisions?.length) await db.insert(billRevisions).values(owned(data.billRevisions));
+  if (data.billRevisions?.length)
+    await db.insert(billRevisions).values(owned(data.billRevisions));
   if (data.billOccurrences?.length)
     await db.insert(billOccurrencesTable).values(owned(data.billOccurrences));
   if (data.billAllocations?.length)
     await db.insert(billAllocations).values(owned(data.billAllocations));
-  if (data.billAttention?.length) await db.insert(billAttention).values(owned(data.billAttention));
+  if (data.billAttention?.length)
+    await db.insert(billAttention).values(owned(data.billAttention));
 }

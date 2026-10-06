@@ -24,6 +24,35 @@ const data = (): BillsWorkspace => ({
   attention: [],
 });
 describe('bill schedules and settlement', () => {
+  it('scopes saved history to the selected commitments while retaining included archived history', () => {
+    const d = data();
+    d.bills.push({ ...d.bills[0]!, id: 'other', archivedAt: '2026-09-01T00:00:00Z' });
+    d.revisions.push({ ...d.revisions[0]!, id: 'other-rev', billId: 'other' });
+    d.overrides.push({
+      id: 'other-rev:9',
+      userId: 'owner',
+      billId: 'other',
+      revisionId: 'other-rev',
+      ordinal: 9,
+      originalOn: '2026-10-31',
+      dueOn: '2026-10-31',
+      amountPence: 9000,
+      disposition: 'normal',
+      settled: false,
+      note: null,
+    });
+    const all = billOccurrences(d, '2026-10-01', '2026-10-31', d.asOf);
+    expect(all).toHaveLength(2);
+    expect(billSummary(all).expectedPence).toBe(10000);
+    const selected = billOccurrences(
+      { ...d, bills: d.bills.filter((b) => b.id === 'bill') },
+      '2026-10-01',
+      '2026-10-31',
+      d.asOf,
+    );
+    expect(selected).toHaveLength(1);
+    expect(billSummary(selected).expectedPence).toBe(1000);
+  });
   it('keeps unknown invoice totals explicit even after full settlement', () => {
     const d = data();
     d.revisions[0]!.config = { ...config, amountPence: null };

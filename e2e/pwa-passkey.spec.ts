@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { signIn } from './support/sign-in';
 
 // WebAuthn cannot use an IP address as the relying party, so passkeys run on localhost.
-const local = 'http://localhost:5173';
+const local = `http://localhost:${process.env.FINANCE_E2E_WEB_PORT ?? 5173}`;
 
 test('the web app manifest and offline page are served', async ({ request }) => {
   const manifest = await request.get('/manifest.webmanifest');

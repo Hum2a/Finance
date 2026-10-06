@@ -10,6 +10,7 @@ import {
   type SavingsAccountCreate,
   type SavingsAccountUpdate,
 } from '@finance/shared';
+import { loginPath } from '../auth/navigation';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -31,7 +32,7 @@ export async function request(path: string, init?: RequestInit): Promise<unknown
     },
   });
   if (response.status === 401) {
-    window.location.assign('/login');
+    window.location.assign(loginPath(`${window.location.pathname}${window.location.search}${window.location.hash}`));
     throw new ApiError(401, 'Unauthorized');
   }
   const body: unknown = await response.json().catch(() => null);

@@ -65,7 +65,7 @@ npm workspaces and Turborepo. Node 22.
 
 `POST /api/auth/login/request` with `{ "email" }` sends one message from `Finance <noreply@humza.website>`: a 6-digit code and a magic link. Any valid address receives that message. The reply is the same whether the account is new or already exists. The first successful code or magic link creates the person. A passkey never creates an account. There is no sign-up screen.
 
-Sessions last 90 days, refresh on use, and sit in an httpOnly, SameSite=Lax cookie. The cookie is `Secure` when `WEB_ORIGIN` is https.
+Sessions last 90 days and renew on use at most daily, with both browser-cookie and database expiry renewed together. They sit in an httpOnly, SameSite=Lax cookie, `Secure` when `WEB_ORIGIN` is https. Reopening the site restores a valid session; temporary session-check failures offer a retry. Sign-in returns to the requested app page. See [sign-in and session behaviour](docs/sign-in.md).
 
 A code request is limited to 5 per 15 minutes per IP and per email, counted in the `RATE_LIMIT` KV namespace. Codes expire after 10 minutes and allow 5 attempts. Passkey verification uses the same limit.
 

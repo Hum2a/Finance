@@ -72,7 +72,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       });
       if (!result.ok) throw new Error('Could not sign out. Try again.');
       queryClient.clear();
-      navigate('/login', { replace: true });
+      navigate('/login', { replace: true, state: { signedOut: true } });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not sign out.');
     } finally {

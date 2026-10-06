@@ -19,6 +19,7 @@ import { PayDisclosure } from '../income/PayDisclosure';
 import { billWrite } from './api';
 import { BillAmountTools, BillInstalmentBuilder } from './BillAmountTools';
 import { BillReminderFields } from './BillReminders';
+import { BillPricePlan } from './BillPricePlan';
 import { sourceValue, parseSource, pounds, amount } from './bill-form-values';
 export { sourceValue, parseSource, pounds, amount } from './bill-form-values';
 
@@ -39,16 +40,21 @@ export function BillForm({
 }: {
   bill?: Bill | undefined;
   revision?: BillRevision | undefined;
-  initial?: { name: string; config: BillConfig } | undefined;
+  initial?:
+    | { name: string; config: BillConfig; type?: Bill['type'] }
+    | undefined;
   minimumEffective?: string;
   today: string;
   options: BillOptions;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const base = revision?.config ?? initial?.config ?? billConfigSchema.parse({ anchorOn: today });
+  const base =
+    revision?.config ??
+    initial?.config ??
+    billConfigSchema.parse({ anchorOn: today });
   const [name, setName] = useState(bill?.name ?? initial?.name ?? ''),
-    [type, setType] = useState(bill?.type ?? 'bill');
+    [type, setType] = useState(bill?.type ?? initial?.type ?? 'bill');
   const [config, setConfig] = useState(base),
     [price, setPrice] = useState(pounds(base.amountPence));
   const [minimum, setMinimum] = useState(pounds(base.minPence)),
@@ -56,14 +62,19 @@ export function BillForm({
   const [share, setShare] = useState(pounds(base.shareBps)),
     [reserve, setReserve] = useState(pounds(base.reservePence));
   const [dates, setDates] = useState(
-    base.dates.map((d) => `${d.dueOn},${pounds(d.amountPence)}`).join('\n'),
+    base.dates.map((d) => `${d.dueOn},${pounds(d.amountPence)}`).join('\n')
   );
   const earliest =
-    minimumEffective ?? (revision ? addCalendarDays(revision.effectiveFrom, 1) : today);
-  const [effective, setEffective] = useState(today > earliest ? today : earliest);
+    minimumEffective ??
+    (revision ? addCalendarDays(revision.effectiveFrom, 1) : today);
+  const [effective, setEffective] = useState(
+    today > earliest ? today : earliest
+  );
   const [pending, setPending] = useState(false),
     [error, setError] = useState('');
-  const change = (patch: Partial<BillConfig>) => setConfig((c) => ({ ...c, ...patch }));
+  const [pricePlanValid, setPricePlanValid] = useState(true);
+  const change = (patch: Partial<BillConfig>) =>
+    setConfig((c) => ({ ...c, ...patch }));
   let preview: ReturnType<typeof billDates> = [];
   const instalments = () =>
     dates
@@ -71,19 +82,33 @@ export function BillForm({
       .filter((s) => s.trim())
       .map((line) => {
         const columns = line.split(',');
-        if (columns.length > 2) throw Error('Each instalment uses date,amount on its own line.');
-        return { dueOn: columns[0]!.trim(), amountPence: amount(columns[1] ?? '') };
+        if (columns.length > 2)
+          throw Error('Each instalment uses date,amount on its own line.');
+        return {
+          dueOn: columns[0]!.trim(),
+          amountPence: amount(columns[1] ?? ''),
+        };
       })
       .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
-  const writeDates = (entries: { dueOn: string; amountPence: number | null }[]) =>
-    setDates(entries.map((d) => `${d.dueOn},${pounds(d.amountPence)}`).join('\n'));
+  const writeDates = (
+    entries: { dueOn: string; amountPence: number | null }[]
+  ) =>
+    setDates(
+      entries.map((d) => `${d.dueOn},${pounds(d.amountPence)}`).join('\n')
+    );
   try {
     const entries = config.frequency === 'dates' ? instalments() : [];
-    const anchor = !bill && entries.length ? entries[0]!.dueOn : config.anchorOn;
+    const anchor =
+      !bill && entries.length ? entries[0]!.dueOn : config.anchorOn;
     preview = billDates(
-      { ...config, anchorOn: anchor, dates: entries, amountPence: amount(price) },
-      bill ? effective : anchor,
-      addCalendarMonths(bill ? effective : anchor, 12),
+      {
+        ...config,
+        anchorOn: anchor,
+        dates: entries,
+        amountPence: amount(price),
+      },
+      bill && !base.template ? effective : anchor,
+      addCalendarMonths(bill && !base.template ? effective : anchor, 12)
     ).slice(0, 3);
   } catch {
     /* Keep the draft while dates are incomplete. */
@@ -93,13 +118,18 @@ export function BillForm({
     setPending(true);
     setError('');
     try {
+      if (!pricePlanValid)
+        throw Error(
+          'Correct the price changes before saving. Your draft is retained.'
+        );
       const entries = config.frequency === 'dates' ? instalments() : [];
       const body = billInputSchema.parse({
         name,
         type,
         config: {
           ...config,
-          anchorOn: !bill && entries.length ? entries[0]!.dueOn : config.anchorOn,
+          anchorOn:
+            !bill && entries.length ? entries[0]!.dueOn : config.anchorOn,
           amountPence: amount(price),
           minPence: amount(minimum),
           maxPence: amount(maximum),
@@ -109,14 +139,24 @@ export function BillForm({
         },
       });
       await billWrite(
-        bill ? `/${bill.id}` : '',
-        bill ? { ...body, version: bill.version, effectiveFrom: effective } : body,
-        bill ? 'PATCH' : 'POST',
+        bill ? `/${bill.id}${base.template ? '/template' : ''}` : '',
+        bill
+          ? {
+              ...body,
+              version: bill.version,
+              ...(!base.template ? { effectiveFrom: effective } : {}),
+            }
+          : body,
+        bill ? (base.template ? 'PUT' : 'PATCH') : 'POST'
       );
       await onSaved();
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save. Your draft is retained.');
+      setError(
+        e instanceof Error
+          ? e.message
+          : 'Could not save. Your draft is retained.'
+      );
     } finally {
       setPending(false);
     }
@@ -130,7 +170,7 @@ export function BillForm({
       | 'cancelBy'
       | 'pauseFrom'
       | 'pauseUntil'
-      | 'cancellationOn',
+      | 'cancellationOn'
   ) => (
     <label>
       {label}
@@ -143,7 +183,15 @@ export function BillForm({
   return (
     <Dialog
       open
-      title={bill ? 'Edit future bills' : 'Add bill or subscription'}
+      title={
+        base.template
+          ? bill
+            ? 'Edit bill template'
+            : 'Create bill template'
+          : bill
+          ? 'Edit future bills'
+          : 'Add bill or subscription'
+      }
       description="Start with the essentials. Extra details are optional."
       onClose={onClose}
       testId="bill-form"
@@ -204,7 +252,13 @@ export function BillForm({
             <select
               aria-label="Frequency"
               value={config.frequency}
-              onChange={(e) => change({ frequency: e.target.value as BillConfig['frequency'] })}
+              onChange={(e) => {
+                if (e.target.value === 'dates') setPricePlanValid(true);
+                change({
+                  frequency: e.target.value as BillConfig['frequency'],
+                  ...(e.target.value === 'dates' ? { priceStages: [] } : {}),
+                });
+              }}
             >
               <option value="months">Monthly / quarterly</option>
               <option value="weeks">Weekly / fortnightly / four-weekly</option>
@@ -231,13 +285,16 @@ export function BillForm({
             <DateField
               required
               value={config.anchorOn}
-              onChange={(e) => change({ anchorOn: e.target.value })}
+              onChange={(e) =>
+                change({ anchorOn: e.target.value, collectionDay: null })
+              }
             />
           </label>
           {date('Last collection date (optional)', 'endOn')}
           <p className="hint">
-            A collection scheduled on this date is included. Later collections stop. Leave blank
-            for ongoing payments. Saved receipts and occurrence history remain.
+            A collection scheduled on this date is included. Later collections
+            stop. Leave blank for ongoing payments. Saved receipts and
+            occurrence history remain.
           </p>
           {config.frequency === 'dates' && (
             <>
@@ -256,7 +313,9 @@ export function BillForm({
                   onChange={(e) => setDates(e.target.value)}
                   placeholder={'2026-11-01,100.00\n2026-12-01,95.00'}
                 />
-                <span className="hint">Amounts are pounds. Leave the amount blank if unknown.</span>
+                <span className="hint">
+                  Amounts are pounds. Leave the amount blank if unknown.
+                </span>
               </label>
               <BillAmountTools
                 allowSplit
@@ -269,18 +328,20 @@ export function BillForm({
                   let i = 0;
                   writeDates(
                     instalments().map((d) =>
-                      !bill || d.dueOn >= effective ? { ...d, amountPence: values[i++]! } : d,
-                    ),
+                      !bill || d.dueOn >= effective
+                        ? { ...d, amountPence: values[i++]! }
+                        : d
+                    )
                   );
                 }}
               />
               <p className="hint">
-                Adjustments apply to instalments from the revision date onward. Edit any line
-                manually for a different final payment.
+                Adjustments apply to instalments from the revision date onward.
+                Edit any line manually for a different final payment.
               </p>
             </>
           )}
-          {bill && (
+          {bill && !base.template && (
             <label>
               Apply changes from
               <DateField
@@ -290,17 +351,31 @@ export function BillForm({
                 onChange={(e) => setEffective(e.target.value)}
               />
               <span className="hint">
-                A new revision preserves older payments. Choose a date after saved future
-                occurrences.
+                A new revision preserves older payments. Choose a date after
+                saved future occurrences.
               </span>
             </label>
+          )}
+          {config.frequency !== 'dates' && (
+            <BillPricePlan
+              config={config}
+              onValidityChange={setPricePlanValid}
+              onChange={(patch) => {
+                change(patch);
+                if (patch.amountPence !== undefined)
+                  setPrice(pounds(patch.amountPence));
+              }}
+            />
           )}
           {!!preview.length && (
             <div className="bill-preview">
               <strong>Next dates {bill ? 'under this revision' : ''}</strong>
               {preview.map((r) => (
                 <span key={r.ordinal}>
-                  {r.dueOn} · {r.amountPence == null ? 'Unknown' : formatPence(r.amountPence)}
+                  {r.dueOn} ·{' '}
+                  {r.amountPence == null
+                    ? 'Unknown'
+                    : formatPence(r.amountPence)}
                   {config.variable ? ' estimated' : ''}
                 </span>
               ))}
@@ -341,13 +416,16 @@ export function BillForm({
               <input
                 type="checkbox"
                 checked={config.monthEnd}
-                onChange={(e) => change({ monthEnd: e.target.checked })}
+                onChange={(e) =>
+                  change({ monthEnd: e.target.checked, collectionDay: null })
+                }
               />
               Always last day of the month
             </label>
             <p className="hint">
-              Otherwise the original day is retained: 31 January → 28 February → 31 March. Leap-day
-              yearly bills clamp to February's last day. Weekends are not shifted.
+              Otherwise the original day is retained: 31 January → 28 February →
+              31 March. Leap-day yearly bills clamp to February's last day.
+              Weekends are not shifted.
             </p>
             <label>
               Merchant aliases (comma separated)
@@ -382,9 +460,9 @@ export function BillForm({
               Automatically link a single exact posted receipt on refresh
             </label>
             <p className="hint">
-              Requires an assigned payment source, fixed amount, matching merchant and one
-              unallocated receipt for exactly one occurrence. Ambiguity stays in Review. This never
-              creates a payment.
+              Requires an assigned payment source, fixed amount, matching
+              merchant and one unallocated receipt for exactly one occurrence.
+              Ambiguity stays in Review. This never creates a payment.
             </p>
             <label>
               Expected minimum
@@ -399,9 +477,17 @@ export function BillForm({
               <select
                 aria-label="Payment method"
                 value={config.method}
-                onChange={(e) => change({ method: e.target.value as BillConfig['method'] })}
+                onChange={(e) =>
+                  change({ method: e.target.value as BillConfig['method'] })
+                }
               >
-                {['unknown', 'direct_debit', 'card', 'standing_order', 'manual'].map((s) => (
+                {[
+                  'unknown',
+                  'direct_debit',
+                  'card',
+                  'standing_order',
+                  'manual',
+                ].map((s) => (
                   <option key={s} value={s}>
                     {s.replaceAll('_', ' ')}
                   </option>
@@ -450,7 +536,9 @@ export function BillForm({
               <select
                 aria-label="Renewal arrangement"
                 value={config.renewal}
-                onChange={(e) => change({ renewal: e.target.value as BillConfig['renewal'] })}
+                onChange={(e) =>
+                  change({ renewal: e.target.value as BillConfig['renewal'] })
+                }
               >
                 <option value="unknown">Unknown</option>
                 <option value="automatic">Automatic</option>
@@ -465,7 +553,9 @@ export function BillForm({
                 aria-label="Cancellation progress"
                 value={config.cancellation}
                 onChange={(e) =>
-                  change({ cancellation: e.target.value as BillConfig['cancellation'] })
+                  change({
+                    cancellation: e.target.value as BillConfig['cancellation'],
+                  })
                 }
               >
                 <option value="none">No cancellation</option>
@@ -475,8 +565,9 @@ export function BillForm({
             </label>
             {date('Cancellation effective date', 'cancellationOn')}
             <p className="hint">
-              These fields track your arrangement. They do not contact the provider. Paused dates
-              are excluded; resuming does not invent back-payments.
+              These fields track your arrangement. They do not contact the
+              provider. Paused dates are excluded; resuming does not invent
+              back-payments.
             </p>
           </PayDisclosure>
           <PayDisclosure label="Cancellation & deadline reminders">
@@ -491,7 +582,8 @@ export function BillForm({
               <UnitField unit="%" value={share} onChange={setShare} />
             </label>
             <p className="hint">
-              Spending still records the full payment. Record actual reimbursements separately.
+              Spending still records the full payment. Record actual
+              reimbursements separately.
             </p>
             <label>
               Already earmarked for this bill
@@ -502,7 +594,9 @@ export function BillForm({
               <select
                 aria-label="Reserve account (context only)"
                 value={config.reserveAccountId ?? ''}
-                onChange={(e) => change({ reserveAccountId: e.target.value || null })}
+                onChange={(e) =>
+                  change({ reserveAccountId: e.target.value || null })
+                }
               >
                 <option value="">None</option>
                 {options.sources
@@ -553,19 +647,25 @@ export function BillForm({
               <input
                 value={config.originalCurrency ?? ''}
                 maxLength={3}
-                onChange={(e) => change({ originalCurrency: e.target.value.toUpperCase() || null })}
+                onChange={(e) =>
+                  change({
+                    originalCurrency: e.target.value.toUpperCase() || null,
+                  })
+                }
               />
             </label>
             <label>
               Original currency amount (context only)
               <input
                 value={config.originalAmount ?? ''}
-                onChange={(e) => change({ originalAmount: e.target.value || null })}
+                onChange={(e) =>
+                  change({ originalAmount: e.target.value || null })
+                }
               />
             </label>
             <p className="hint">
-              Calculations use the GBP amount you enter. No exchange rate or balance transfer is
-              inferred.
+              Calculations use the GBP amount you enter. No exchange rate or
+              balance transfer is inferred.
             </p>
             <label>
               Notes
@@ -584,7 +684,13 @@ export function BillForm({
         )}
         <div className="income-actions">
           <AnimatedButton type="submit" disabled={pending}>
-            {pending ? 'Saving…' : bill ? 'Save future revision' : 'Save bill'}
+            {pending
+              ? 'Saving…'
+              : base.template
+              ? 'Save template'
+              : bill
+              ? 'Save future revision'
+              : 'Save bill'}
           </AnimatedButton>
           <AnimatedButton variant="ghost" disabled={pending} onClick={onClose}>
             Cancel

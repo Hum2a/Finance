@@ -1,7 +1,14 @@
 import { registerIncomeRoutes } from './income/routes';
 import { registerReportRoutes } from './reports/routes';
 import { registerPennyChallengeRoutes } from './penny-challenge/routes';
-import { accounts, createAuthDb, setRlsUser, verification, type FinanceAuthDb, type RlsContext } from '@finance/db';
+import {
+  accounts,
+  createAuthDb,
+  setRlsUser,
+  verification,
+  type FinanceAuthDb,
+  type RlsContext,
+} from '@finance/db';
 import {
   LOGIN_MESSAGE,
   RATE_LIMIT_MESSAGE,
@@ -11,6 +18,7 @@ import {
 } from '@finance/shared';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { APIError } from 'better-auth/api';
 import { recordAudit, recordOtpRequested } from './audit';
 import { normalizeEmail } from './auth/allowlist';
 import { authRlsContext } from './auth/rls-context';
@@ -25,7 +33,11 @@ import {
   memoryRateLimitStore,
   type RateLimitStore,
 } from './auth/rate-limit';
-import { readTestOtp, rememberTestOtp, testOtpHookEnabled } from './auth/test-otp';
+import {
+  readTestOtp,
+  rememberTestOtp,
+  testOtpHookEnabled,
+} from './auth/test-otp';
 import { PASSKEY_PATHS } from './auth/passkey';
 import { registerDataRoutes } from './data/routes';
 import { HttpError } from './savings/http';
@@ -75,7 +87,11 @@ export type AppDeps = {
   secureCookies: boolean;
   rateLimit: RateLimitStore;
   sendEmail: (message: LoginEmail) => Promise<void>;
-  sendNotification?: (to: string, email: NotificationEmail, idempotencyKey: string) => Promise<void>;
+  sendNotification?: (
+    to: string,
+    email: NotificationEmail,
+    idempotencyKey: string
+  ) => Promise<void>;
   /** Local http only. Production createApp leaves this off. */
   testOtpHook?: boolean;
 };
@@ -90,6 +106,8 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
       await next();
     } finally {
       applySecurityHeaders(c.res.headers);
+      if (c.req.path.startsWith('/api/') && c.req.path !== '/api/health')
+        c.res.headers.set('Cache-Control', 'no-store');
     }
   });
 
@@ -99,14 +117,20 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
   });
 
   app.post('/api/auth/login/request', async (c) => {
-    const parsed = loginRequestSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = loginRequestSchema.safeParse(
+      await c.req.json().catch(() => null)
+    );
     if (!parsed.success) {
       return c.json({ message: 'Enter a valid email address.' }, 400);
     }
 
     const email = normalizeEmail(parsed.data.email);
     const deps = getDeps(c.env);
-    const limit = await consumeOtpRequest(deps.rateLimit, clientIp(c.req.raw.headers), email);
+    const limit = await consumeOtpRequest(
+      deps.rateLimit,
+      clientIp(c.req.raw.headers),
+      email
+    );
     if (limit === 'limited') {
       return c.json({ message: RATE_LIMIT_MESSAGE }, 429);
     }
@@ -114,7 +138,8 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
     const opened = await deps.openDb();
     const draft: LoginDraft = {
       sent: false,
-      send: (input) => deps.sendEmail({ to: email, otp: input.otp, url: input.url }),
+      send: (input) =>
+        deps.sendEmail({ to: email, otp: input.otp, url: input.url }),
     };
     try {
       await opened.setContext?.({ loginEmail: email, auditPreUser: true });
@@ -132,14 +157,24 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
         if (draft.pending) await draft.pending;
       });
     } catch (error) {
-      console.error('login email failed', error instanceof Error ? error.name : 'error');
+      console.error(
+        'login email failed',
+        error instanceof Error ? error.name : 'error'
+      );
     } finally {
       if (draft.otp && deps.testOtpHook) rememberTestOtp(email, draft.otp);
       if (draft.otp) {
         try {
-          await recordOtpRequested(opened.db, email, clientIp(c.req.raw.headers));
+          await recordOtpRequested(
+            opened.db,
+            email,
+            clientIp(c.req.raw.headers)
+          );
         } catch (error) {
-          console.error('audit failed', error instanceof Error ? error.name : 'error');
+          console.error(
+            'audit failed',
+            error instanceof Error ? error.name : 'error'
+          );
         }
       }
       await opened.end?.();
@@ -164,26 +199,55 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
       const ctx = await authRlsContext(c.req.raw, deps.secret);
       await opened.setContext?.(ctx);
       if (ctx.verificationIdentifier?.startsWith('magic-link:')) {
-        ctx.loginEmail = (await magicLinkEmail(opened.db, ctx.verificationIdentifier)) ?? null;
+        ctx.loginEmail =
+          (await magicLinkEmail(opened.db, ctx.verificationIdentifier)) ?? null;
         if (ctx.loginEmail) await opened.setContext?.(ctx);
       }
       const auth = authFromDeps(deps, opened.db, () => ctx.loginEmail ?? '');
       if (ctx.sessionToken) {
-        const session = await auth.api.getSession({ headers: c.req.raw.headers }).catch(() => null);
+        const session = await auth.api
+          .getSession({
+            headers: c.req.raw.headers,
+            query: { disableRefresh: true },
+          })
+          .catch(() => null);
         if (session) await setRlsUser(opened.db, session.user.id);
       }
       // Passkey changes are audited against the signed-in user, read before the change.
-      const changingPasskey = c.req.path === PASSKEY_PATHS.register || c.req.path === PASSKEY_PATHS.remove;
-      const before = changingPasskey ? await auth.api.getSession({ headers: c.req.raw.headers }).catch(() => null) : null;
+      const changingPasskey =
+        c.req.path === PASSKEY_PATHS.register ||
+        c.req.path === PASSKEY_PATHS.remove;
+      const before = changingPasskey
+        ? await auth.api
+            .getSession({
+              headers: c.req.raw.headers,
+              query: { disableRefresh: true },
+            })
+            .catch(() => null)
+        : null;
       const response = await auth.handler(c.req.raw);
-      await recordSuccessfulLogin(opened.db, c.req.path, c.req.method, response, clientIp(c.req.raw.headers));
+      await recordSuccessfulLogin(
+        opened.db,
+        c.req.path,
+        c.req.method,
+        response,
+        clientIp(c.req.raw.headers)
+      );
       if (before && response.ok)
         await recordAudit(opened.db, {
           userId: before.user.id,
-          action: c.req.path === PASSKEY_PATHS.register ? 'passkey_added' : 'passkey_removed',
+          action:
+            c.req.path === PASSKEY_PATHS.register
+              ? 'passkey_added'
+              : 'passkey_removed',
           entity: 'passkey',
           ip: clientIp(c.req.raw.headers),
-        }).catch((error) => console.error('audit failed', error instanceof Error ? error.name : 'error'));
+        }).catch((error) =>
+          console.error(
+            'audit failed',
+            error instanceof Error ? error.name : 'error'
+          )
+        );
       return response;
     } finally {
       await opened.end?.();
@@ -200,15 +264,32 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
     const opened = await deps.openDb();
     let release = opened.end;
     try {
-      const sessionToken = await sessionTokenFromRequest(c.req.raw, deps.secret);
+      const sessionToken = await sessionTokenFromRequest(
+        c.req.raw,
+        deps.secret
+      );
+      if (!sessionToken) return c.json({ error: 'Unauthorized' }, 401);
       await opened.setContext?.({ sessionToken });
       const auth = authFromDeps(deps, opened.db, () => '');
-      let session: Awaited<ReturnType<typeof auth.api.getSession>> | null = null;
+      let checked: Awaited<ReturnType<typeof auth.api.getSession>>;
       try {
-        session = await auth.api.getSession({ headers: c.req.raw.headers });
-      } catch {
-        return c.json({ error: 'Unauthorized' }, 401);
+        checked = await auth.api.getSession({
+          headers: c.req.raw.headers,
+          returnHeaders: true,
+        });
+      } catch (error) {
+        if (error instanceof APIError && error.status === 'UNAUTHORIZED')
+          return c.json({ error: 'Unauthorized' }, 401);
+        return c.json(
+          { error: 'Could not check your sign-in. Try again shortly.' },
+          503,
+          { 'Retry-After': '5' }
+        );
       }
+      // Rolling database expiry and browser-cookie expiry must advance together.
+      for (const cookie of checked.headers.getSetCookie())
+        c.header('Set-Cookie', cookie, { append: true });
+      const session = checked.response;
       if (!session) return c.json({ error: 'Unauthorized' }, 401);
       await opened.setContext?.({ sessionToken, userId: session.user.id });
       c.set('user', {
@@ -222,7 +303,10 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
       if (c.get('keepDbOpen') && body && release) {
         const end = release;
         release = undefined;
-        c.res = new Response(body.pipeThrough(new TransformStream({ flush: () => end() })), c.res);
+        c.res = new Response(
+          body.pipeThrough(new TransformStream({ flush: () => end() })),
+          c.res
+        );
       }
     } finally {
       await release?.();
@@ -230,11 +314,28 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
   });
 
   app.get('/api/me', async (c) => {
-    const rows = await c.get('db').select({ challenge: accounts.pennyChallenge }).from(accounts).where(and(
-      eq(accounts.userId, c.get('user').id), eq(accounts.status, 'active'), isNull(accounts.archivedAt), isNotNull(accounts.pennyChallenge),
-    ));
-    return c.json({ user: c.get('user'), hasDailySavers: rows.some((row) =>
-      row.challenge && typeof row.challenge === 'object' && 'enabled' in row.challenge && row.challenge.enabled === true) });
+    const rows = await c
+      .get('db')
+      .select({ challenge: accounts.pennyChallenge })
+      .from(accounts)
+      .where(
+        and(
+          eq(accounts.userId, c.get('user').id),
+          eq(accounts.status, 'active'),
+          isNull(accounts.archivedAt),
+          isNotNull(accounts.pennyChallenge)
+        )
+      );
+    return c.json({
+      user: c.get('user'),
+      hasDailySavers: rows.some(
+        (row) =>
+          row.challenge &&
+          typeof row.challenge === 'object' &&
+          'enabled' in row.challenge &&
+          row.challenge.enabled === true
+      ),
+    });
   });
 
   registerSavingsRoutes(app);
@@ -258,11 +359,14 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
     const response =
       error instanceof HttpError
         ? c.json(
-            error.issues === undefined ? { error: error.message } : { error: error.message, issues: error.issues },
-            error.status,
+            error.issues === undefined
+              ? { error: error.message }
+              : { error: error.message, issues: error.issues },
+            error.status
           )
         : c.json({ error: 'Internal error' }, 500);
-    if (!(error instanceof HttpError)) console.error(error instanceof Error ? error.name : 'error');
+    if (!(error instanceof HttpError))
+      console.error(error instanceof Error ? error.name : 'error');
     applySecurityHeaders(response.headers);
     return response;
   });
@@ -270,7 +374,11 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
   return app;
 }
 
-function authFromDeps(deps: AppDeps, db: unknown, loginEmail: () => string): FinanceAuth {
+function authFromDeps(
+  deps: AppDeps,
+  db: unknown,
+  loginEmail: () => string
+): FinanceAuth {
   return createAuth({
     db,
     secret: deps.secret,
@@ -281,7 +389,10 @@ function authFromDeps(deps: AppDeps, db: unknown, loginEmail: () => string): Fin
   });
 }
 
-async function magicLinkEmail(db: FinanceAuthDb, identifier: string): Promise<string | null> {
+async function magicLinkEmail(
+  db: FinanceAuthDb,
+  identifier: string
+): Promise<string | null> {
   const [row] = await db
     .select({ value: verification.value })
     .from(verification)
@@ -290,7 +401,9 @@ async function magicLinkEmail(db: FinanceAuthDb, identifier: string): Promise<st
   if (!row) return null;
   try {
     const parsed = JSON.parse(row.value) as { email?: unknown };
-    return typeof parsed.email === 'string' ? normalizeEmail(parsed.email) : null;
+    return typeof parsed.email === 'string'
+      ? normalizeEmail(parsed.email)
+      : null;
   } catch {
     return null;
   }
@@ -308,7 +421,9 @@ function isPublic(path: string): boolean {
 
 export const app = createApp((env) => {
   const webOrigin = env.WEB_ORIGIN || 'https://finance.humza.website';
-  const rateLimit = env.RATE_LIMIT ? kvRateLimitStore(env.RATE_LIMIT) : localRateLimit;
+  const rateLimit = env.RATE_LIMIT
+    ? kvRateLimitStore(env.RATE_LIMIT)
+    : localRateLimit;
   return {
     openDb: () => createAuthDb(env.DATABASE_URL),
     secret: env.BETTER_AUTH_SECRET,
@@ -326,20 +441,26 @@ async function recordSuccessfulLogin(
   path: string,
   method: string,
   response: Response,
-  ip: string,
+  ip: string
 ): Promise<void> {
   const otpSignIn = method === 'POST' && path === '/api/auth/sign-in/email-otp';
-  const magicLink = method === 'GET' && path.startsWith('/api/auth/magic-link/verify');
+  const magicLink =
+    method === 'GET' && path.startsWith('/api/auth/magic-link/verify');
   const passkeySignIn = method === 'POST' && path === PASSKEY_PATHS.signIn;
   if (!otpSignIn && !magicLink && !passkeySignIn) return;
   if (!response.ok && response.status !== 302) return;
   let userId: string | null = null;
   if (otpSignIn || passkeySignIn) {
-    const body = (await response.clone().json().catch(() => null)) as
-      | { user?: { id?: unknown }; session?: { userId?: unknown } }
-      | null;
+    const body = (await response
+      .clone()
+      .json()
+      .catch(() => null)) as {
+      user?: { id?: unknown };
+      session?: { userId?: unknown };
+    } | null;
     if (typeof body?.user?.id === 'string') userId = body.user.id;
-    else if (typeof body?.session?.userId === 'string') userId = body.session.userId;
+    else if (typeof body?.session?.userId === 'string')
+      userId = body.session.userId;
     if (!userId) return;
   }
   try {
@@ -347,10 +468,15 @@ async function recordSuccessfulLogin(
       userId,
       action: 'login',
       entity: 'session',
-      detail: { method: otpSignIn ? 'otp' : passkeySignIn ? 'passkey' : 'magic-link' },
+      detail: {
+        method: otpSignIn ? 'otp' : passkeySignIn ? 'passkey' : 'magic-link',
+      },
       ip,
     });
   } catch (error) {
-    console.error('audit failed', error instanceof Error ? error.name : 'error');
+    console.error(
+      'audit failed',
+      error instanceof Error ? error.name : 'error'
+    );
   }
 }
