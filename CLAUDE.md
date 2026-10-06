@@ -38,6 +38,7 @@
 - Use npm workspaces only, never pnpm or yarn. Node is 22 or newer (`.nvmrc`); respect the root `packageManager`, engines and `package-lock.json`. CI uses `npm ci`.
 - New root scripts use `<domain>:<action>`; `dev`, `build` and `typecheck` are aggregates. Existing root `lint` and workspace `dev`/`build`/`preview`/`deploy` are established exceptions; do not rename them incidentally.
 - Root commands: `npm run dev`, `dev:web`, `dev:api`, `build`, `typecheck`, `lint`, `test:unit`, `test:e2e`, `agents:sync`, `agents:check`, `db:generate`, `db:migrate`, `db:seed` and `deploy:worker`.
+- `npm run emma:import` previews the ignored `imports/private/emma.csv`; `--setup` signs in and saves destination choices, and `--apply` reviews/saves via the authenticated API. See `imports/README.md`. The scripts TypeScript project checks this command and its helpers.
 - Development uses Vite on 5173 and Wrangler on 8787; Vite proxies `/api` to preserve the same-origin model.
 - Install dependencies in their owning workspace, e.g. `npm install <package> -w @finance/web`, and update the lockfile. Shared/DB packages expose compiled `dist` entries; preserve build order and TypeScript project references.
 - `secrets:sync` and `secrets:rotate-auth` can deploy and change live credentials; they are not read-only setup/verification. `db:seed` replaces the specified user's savings rows, so use isolated development data.
@@ -88,6 +89,7 @@
 ## 70 - Security secrets and privacy
 
 - Secrets stay out of git, out of the client bundle, and out of Cursor context.
+- Personal import inputs and account mappings stay in ignored `imports/private/`, protected by the generated Git/Cursor/Aider ignores. Never force-add real exports or use them as tracked fixtures. The Emma CLI keeps sign-in codes/cookies in memory only.
 - `DATABASE_URL`, `RESEND_API_KEY`, and `BETTER_AUTH_SECRET` are Worker secrets.
 - Never read/print secret files into agent context or commit `.env`, `.dev.vars` or Neon credentials. Document names in example files; report missing names without values and preserve generated ignore protections.
 - Postgres row security is forced, including for the table owner. The Neon SQL editor sees no financial rows until `select set_config('app.user_id', '<id>', false)`.
@@ -272,6 +274,7 @@
 - CSVs from Emma and Monzo are parsed in the browser with `packages/shared/src/spending.ts` (always show the column mapping; dates to `Europe/London` calendar days; amounts from decimal strings to pence without floats; non-GBP rows rejected) and sent to `POST /api/imports` in batches of `IMPORT_BATCH_SIZE`.
 - Emma's full export uses `ID` as the external reference and supports Custom Name/merchant/counterparty/additional-details description fallbacks. `importAccountOptions` distinguishes bank/account pairs; select one source account before importing a multi-account file, preserving original record numbers. Skip Emma `Excluded` categories by default with an explicit inclusion control; match `Transfer` to a transfer-kind `Transfers` category and compound names such as `EatingOut` to existing names. Unknown categories stay uncategorised. Excel workbooks must first be saved as CSV (UTF-8); do not read workbook binaries as CSV. Old mapping presets/backups default the new nullable columns; new uploads supplement absent account/fallback mappings from the headers. Importing spending never changes cash balances or card debt. See `docs/spending-imports.md` and synthetic Emma unit fixtures.
 - Rows without a reference are held back as possible duplicates unless confirmed.
+- `scripts/emma-import.ts` reuses the shared Emma parser and authenticated `/api/imports`, without database credentials. Preview is offline; setup binds explicit bank/account mappings (or skips) to the signed-in user and origin. Apply validates destination ownership/archive state, loads paginated existing history, previews category/duplicate/error counts and requires `IMPORT` before saving. Invalid selected rows block writes unless `--skip-invalid`; Excluded stays opt-in. Each 500-row batch is atomic, earlier batches survive failure, and reruns skip Emma IDs. Restrict credentials to the production origin or loopback; never follow redirects or persist the CLI session. Keep code, docs and synthetic tests aligned.
 - Imports never create contributions or ISA subscriptions; a transfer-kind transaction may only link to an existing contribution (`contribution_id`).
 - Transfer categories are excluded from spending.
 - Transactions stream from `GET /api/export/transactions.csv` (routes that stream set `keepDbOpen`); the other spending tables are in the CSV zip, and all are in the version 2 backup as one all-or-nothing group.

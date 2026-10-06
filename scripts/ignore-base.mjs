@@ -4,6 +4,9 @@ export const BANNER = '# do not edit — generated from scripts/ignore-base.mjs'
 
 /** Patterns for .gitignore */
 export const GITIGNORE = [
+  '# Private import files and account mappings',
+  '/imports/private/',
+  '',
   '# Dependencies',
   'node_modules/',
   '',
@@ -50,6 +53,7 @@ export const GITIGNORE = [
 
 /** Extra hard-excludes for Cursor (secrets, build, large media) */
 export const CURSORIGNORE_EXTRA = [
+  '/imports/private/',
   '# Secrets & environment',
   '.env',
   '.env.*',
@@ -86,6 +90,7 @@ export const CURSORINDEXINGIGNORE = [
 
 /** Aider ignore */
 export const AIDERIGNORE = [
+  '/imports/private/',
   'node_modules/',
   'dist/',
   'dist-types/',

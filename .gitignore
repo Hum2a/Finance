@@ -1,5 +1,8 @@
 # do not edit — generated from scripts/ignore-base.mjs
 
+# Private import files and account mappings
+/imports/private/
+
 # Dependencies
 node_modules/
 

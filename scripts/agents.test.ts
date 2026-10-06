@@ -139,6 +139,7 @@ describe('agent context', () => {
     expect(cursorignore).toContain('.neon');
     expect(cursorignore).not.toContain('# Playwright');
     expect(aiderignore).toContain('.neon');
+    for (const ignore of [gitignore, cursorignore, aiderignore]) expect(ignore).toContain('/imports/private/');
   });
 
   it('copies canonical skills into agent directories and drops stale copies', () => {

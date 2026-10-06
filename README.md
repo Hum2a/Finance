@@ -181,6 +181,7 @@ Production cron is empty. The reminder handler remains in the Worker and can sti
 | `npm run db:generate` | `drizzle-kit generate` |
 | `npm run db:migrate` | `drizzle-kit migrate` (needs `DATABASE_URL`) |
 | `npm run db:seed` | Replace one user's savings rows with fake accounts |
+| `npm run emma:import` | Preview a local Emma CSV; `--setup` maps accounts, `--apply` imports after review. [Guide](imports/README.md) |
 | `npm run test:unit` | Vitest |
 | `npm run test:e2e` | Playwright on mobile and desktop, including the OTP flow |
 | `npm run deploy:worker` | Build the site and deploy the Worker |

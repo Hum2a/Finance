@@ -17,3 +17,35 @@ Importing adds spending history only. It does not update account balance stateme
 Known reference duplicates are skipped automatically. Rows without references use account/date/amount/description matching and need explicit confirmation to import a possible duplicate. Importing waits for existing transactions, categories and rules to load successfully. Duplicate confirmations clear when you change the destination, source, mapping or inclusion controls.
 
 Coverage lives in `packages/shared/src/emma-import.test.ts`, `spending.test.ts` and the spending API tests. Fixtures contain invented records with Emma's column layout, not personal exports.
+
+## Command-line import
+
+`npm run emma:import` previews `imports/private/emma.csv` locally without signing
+in or sending transactions. `--file "path/to/export.csv"` selects another file.
+The private folder and saved account mappings are excluded from Git and agent
+indexes; never force-add personal exports.
+
+Run `npm run emma:import -- --setup` to sign in using your normal email code and
+choose a Finance destination for each bank/account pair. Enter 0 to skip a source.
+Create missing destination accounts through the app before setup. Choices are
+saved at `imports/private/emma-mapping.json`, tied to that user and site. Codes
+and session cookies stay in memory only; no database/deployment secrets are used.
+
+Run `npm run emma:import -- --apply` to sign in, load categories/rules and complete
+paginated transaction history, review the saved choices and duplicate/error
+counts, then type `IMPORT` to save. If no mapping exists, account selection runs
+first. Every source must be mapped or explicitly skipped. Missing/archived
+destinations and mappings from another user/site are rejected before saving.
+Invalid selected records block import; `--skip-invalid` explicitly imports only
+valid rows. `--include-excluded` opts in to Emma's Excluded records. Known IDs and
+possible duplicates without IDs are held back; the CLI does not force duplicates.
+
+The command sends the same validated batches to the same authenticated API as
+the browser, so ownership, audit and atomicity rules remain in force. Earlier
+completed batches remain saved if a later batch fails, and an interrupted request
+may have saved too. Rerun to skip existing Emma IDs. Each destination gets its own
+import record. `--origin http://localhost:8787` targets development; repeat setup
+when changing user/site. Redirects and other remote origins are rejected.
+
+See [the command guide](../imports/README.md) and `--help` for usage. Command tests
+in `scripts/emma-import.test.ts` use invented data and mocked requests.

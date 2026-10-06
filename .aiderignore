@@ -1,5 +1,6 @@
 # do not edit — generated from scripts/ignore-base.mjs
 
+/imports/private/
 node_modules/
 dist/
 dist-types/
