@@ -22,6 +22,7 @@ These notes match the code. Amounts are integer pence. Dates are London calendar
 | [Payroll and contracts](payroll.md) | Handling several jobs, monthly payroll, short roles or paid contract work |
 | [Tax-year reports](tax-year-reports.md) | Reading or exporting one tax year |
 | [Email reminders](email-reminders.md) | Checking what a morning email would contain |
+| [Production deployment](deployment.md) | Setting up automatic main releases, retrying a failed release or checking credentials |
 
 Production has no cron trigger. Reminder preferences and the Settings test send still work. The morning job itself waits until a schedule is added again.
 

@@ -132,7 +132,9 @@ That refreshes `.env` from the linked Neon branch, copies `DATABASE_URL`, `RESEN
 
 `npm run secrets:rotate-auth` writes a new `BETTER_AUTH_SECRET` and deploys it. Sessions signed with the previous secret stop working.
 
-GitHub Actions runs typecheck, lint, unit tests and Playwright on every push and pull request. On `main`, after that check, `migrate` runs `npm run db:migrate` and `deploy` runs `deploy:worker` and `secrets:sync`. Both use the `production` environment. Required reviewers on that environment hold migrate and deploy until someone approves. Job secrets: `DATABASE_URL`, `RESEND_API_KEY`, `BETTER_AUTH_SECRET`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
+GitHub Actions runs lint, typechecks, generated-context checks and unit tests on main pushes and pull requests. Every successful push to `main` automatically builds the app, applies production migrations and deploys the single production Worker. Releases are serialized; old reruns cannot replace the latest main commit. A manual workflow dispatch on main retries the current commit. No staging or preview site is created. Playwright remains available for explicit manual runs.
+
+The `production` GitHub environment needs only `DATABASE_URL` and `CLOUDFLARE_API_TOKEN`. The Cloudflare account is in Wrangler config; login and email secrets remain on the Worker and are preserved across releases. Environment approval rules, if added, will hold the release until approved. See [automatic production deployment](docs/deployment.md) for setup, retry and recovery.
 
 </details>
 

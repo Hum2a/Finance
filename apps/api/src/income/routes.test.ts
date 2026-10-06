@@ -259,7 +259,7 @@ describe('income API, ownership and backups', () => {
       (await send('/api/invoices/other-invoice/paid', { paidOn: today })).status
     ).toBe(404);
   });
-  it('exports all income tables in version 4/CSV and restores with ownership remapped', async () => {
+  it('exports all income tables in version 5/CSV and restores with ownership remapped', async () => {
     await send('/api/invoices', invoiceInput('owner-client'));
     await send('/api/business-expenses', {
       spentOn: today,
@@ -284,7 +284,7 @@ describe('income API, ownership and backups', () => {
       'PATCH'
     );
     const backup = await (await app.request('/api/backup')).json();
-    expect(backup.version).toBe(4);
+    expect(backup.version).toBe(5);
     expect(backup.invoices).toHaveLength(1);
     expect(backup.businessExpenses).toHaveLength(1);
     expect(backup.taxPayments).toHaveLength(1);

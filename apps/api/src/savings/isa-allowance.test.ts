@@ -319,7 +319,7 @@ describe('tax-year ISA API and age preferences', () => {
         .status
     ).toBe(400);
   });
-  it('exports version 4 payment timing and tax settings, restores them, and preserves operational email preferences', async () => {
+  it('exports version 5 payment timing and tax settings, restores them, and preserves operational email preferences', async () => {
     await patchSettings({
       dateOfBirth: '1990-01-01',
       taxBandByYear: { '2026/27': 'higher' },
@@ -332,7 +332,7 @@ describe('tax-year ISA API and age preferences', () => {
     const backup = backupSchema.parse(
       await (await app.request('/api/backup')).json()
     );
-    expect(backup.version).toBe(4);
+    expect(backup.version).toBe(5);
     expect(
       backup.accounts.find((row) => row.id === 'owner-savings')?.interestPayment
     ).toBe('annually');
