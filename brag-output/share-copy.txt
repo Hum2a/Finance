@@ -1,0 +1,1 @@
+Savings, spending, credit and tax in one private UK ledger. Each signed-in person sees only their own rows.
