@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in Finance does the wrong thing
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the defect without real balances, account or card numbers, email addresses, cookies, one-time codes or `.env` values. Security issues belong in a [private advisory](https://github.com/Hum2a/Finance/security/advisories/new).
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: What you did, what the app did, and what you expected.
+      placeholder: Saving a posted interest payment on 6 April stored it in the previous tax year.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Accounts or balances
+        - Activity or transfers
+        - Credit cards
+        - Interest or PSA
+        - Goals or forecast
+        - Spending or imports
+        - Bills
+        - Income, payroll or tax
+        - Reports
+        - Sign-in
+        - Backup or export
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: Live site, local dev, or a commit. A route such as /bills is enough.
+      placeholder: https://finance.humza.website/interest
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps
+      description: Use invented amounts if a number helps.
+      placeholder: |
+        1. Open Interest
+        2. Add a posted payment of £1.00 dated 2026-04-06
+        3. Open the 2025-26 report
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Browser, reduced motion, or an error status. No secrets.

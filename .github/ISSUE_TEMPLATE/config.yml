@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security report
+    url: https://github.com/Hum2a/Finance/security/advisories/new
+    about: Report a vulnerability in private. Do not open a normal issue with exploit detail or secrets.
+  - name: Using the app
+    url: https://github.com/Hum2a/Finance/blob/main/SUPPORT.md
+    about: Finance is a private personal ledger. Read support notes before opening a question.
