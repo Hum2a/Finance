@@ -1,0 +1,46 @@
+name: Feature request
+description: A change to how Finance should behave
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This repository is private. Requests are for the owner and anyone invited to work here. Leave out real financial records.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is awkward or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should the app do, in plain language?
+    validations:
+      required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Boundaries
+      description: Money sign, tax year, who can see the row, and whether a backup or export must change. Say if this must stay an estimate or must not post a payment by itself.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Accounts or balances
+        - Activity or transfers
+        - Credit cards
+        - Interest or PSA
+        - Goals or forecast
+        - Spending or imports
+        - Bills
+        - Income, payroll or tax
+        - Reports
+        - Sign-in or settings
+        - Other
+    validations:
+      required: true

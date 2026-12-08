@@ -13,6 +13,8 @@ These notes match the code. Amounts are integer pence. Dates are London calendar
 
 | Guide | Open it when you are |
 | --- | --- |
+| [Architecture](architecture.md) | Seeing how the Worker, packages and row security fit together |
+| [Development](development.md) | Running checks, writing a changeset, or pointing a coding agent at the rules |
 | [Account activity](account-activity.md) | Recording payments, statements, transfers or an ISA movement |
 | [Daily 1p challenges](penny-challenge.md) | Setting up a saver that catches up calculated daily deposits when you open the app |
 | [Credit cards](credit-cards.md) | Adding a card, a statement, a repayment or a balance transfer |
