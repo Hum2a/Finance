@@ -22,7 +22,8 @@ try {
   });
   console.log('Migrations applied');
 } catch (error) {
-  const detail = [error?.code, error?.message, error?.detail, error?.hint]
+  const cause = error?.cause ?? error;
+  const detail = [cause?.code, error?.message, cause?.message, cause?.detail, cause?.hint]
     .filter(Boolean)
     .join(' | ')
     .replaceAll(url, '[redacted]');
