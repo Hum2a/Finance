@@ -315,3 +315,191 @@ export function creditPayoffComparison(input: {
     ],
   };
 }
+
+/** PRJ-2101: Whole-money cashflow forecast over 30/90/365-day horizons. */
+export function wholeMoneyCashflowForecast(input: {
+  openingCashPence: number;
+  monthlyIncomePence: number;
+  monthlyBillsPence: number;
+  monthlySpendingPence: number;
+  monthlyCardPaymentPence: number;
+  monthlyTaxSetAsidePence: number;
+  horizonsDays?: number[];
+}): {
+  monthlyNetPence: number;
+  horizons: { days: number; netChangePence: number; closingCashPence: number }[];
+  estimated: true;
+  assumptions: string[];
+} {
+  const monthlyOut =
+    input.monthlyBillsPence +
+    input.monthlySpendingPence +
+    input.monthlyCardPaymentPence +
+    input.monthlyTaxSetAsidePence;
+  const monthlyNetPence = input.monthlyIncomePence - monthlyOut;
+  const horizonsDays = input.horizonsDays ?? [30, 90, 365];
+  const horizons = horizonsDays.map((days) => {
+    // Round half-up using BigInt: monthlyNetPence * days / 30
+    const raw = BigInt(monthlyNetPence) * BigInt(days);
+    const rounded = raw >= 0n ? Number((raw + 15n) / 30n) : Number((raw - 15n) / 30n);
+    return {
+      days,
+      netChangePence: rounded,
+      closingCashPence: input.openingCashPence + rounded,
+    };
+  });
+  return {
+    monthlyNetPence,
+    horizons,
+    estimated: true,
+    assumptions: [
+      'Linear run-rate forecast scaled proportionally by days/30 in integer pence.',
+      'Assumes steady income, bills, spending, card payments and tax set-asides.',
+      'Excludes one-off income, irregular annual bills and savings interest.',
+    ],
+  };
+}
+
+/** PRJ-2111: Credit card utilisation summary in basis points (integer math). */
+export function creditUtilisationSummary(
+  cards: { id: string; name: string; balancePence: number; limitPence: number | null; statementDay?: number | null }[]
+): {
+  cards: {
+    id: string;
+    name: string;
+    balancePence: number;
+    limitPence: number | null;
+    utilisationBps: number | null;
+    band: 'unknown' | 'low' | 'moderate' | 'high' | 'overlimit';
+    payDownTo30Pence: number | null;
+  }[];
+  totalBalancePence: number;
+  totalLimitPence: number | null;
+  overallUtilisationBps: number | null;
+} {
+  let totalBalancePence = 0;
+  let totalLimit = 0;
+  let hasLimit = false;
+  let missingLimit = false;
+  const rows = cards.map((card) => {
+    const debt = Math.max(0, card.balancePence);
+    totalBalancePence += debt;
+    if (card.limitPence === null || card.limitPence <= 0) {
+      missingLimit = true;
+      return { id: card.id, name: card.name, balancePence: card.balancePence, limitPence: card.limitPence, utilisationBps: null, band: 'unknown' as const, payDownTo30Pence: null };
+    }
+    hasLimit = true;
+    totalLimit += card.limitPence;
+    const utilisationBps = Number((BigInt(debt) * 10_000n + BigInt(card.limitPence) / 2n) / BigInt(card.limitPence));
+    const target30 = Math.floor((card.limitPence * 3) / 10);
+    const band =
+      utilisationBps > 10_000 ? 'overlimit' as const
+        : utilisationBps > 5_000 ? 'high' as const
+          : utilisationBps > 3_000 ? 'moderate' as const
+            : 'low' as const;
+    return {
+      id: card.id,
+      name: card.name,
+      balancePence: card.balancePence,
+      limitPence: card.limitPence,
+      utilisationBps,
+      band,
+      payDownTo30Pence: Math.max(0, debt - target30),
+    };
+  });
+  const totalLimitPence = hasLimit && !missingLimit ? totalLimit : null;
+  const overallUtilisationBps =
+    totalLimitPence !== null && totalLimitPence > 0
+      ? Number((BigInt(totalBalancePence) * 10_000n + BigInt(totalLimitPence) / 2n) / BigInt(totalLimitPence))
+      : null;
+  return { cards: rows, totalBalancePence, totalLimitPence, overallUtilisationBps };
+}
+
+/** PRJ-2113: Month-end spending projection and prior-period drift in integer pence. */
+export function spendingProjection(input: {
+  spentToDatePence: number;
+  dayOfMonth: number;
+  daysInMonth: number;
+  priorMonthSamePointPence?: number | null;
+}): {
+  spentToDatePence: number;
+  projectedMonthEndPence: number | null;
+  dailyAveragePence: number | null;
+  driftFromPriorPence: number | null;
+  driftBps: number | null;
+  estimated: true;
+  assumptions: string[];
+} {
+  if (input.dayOfMonth <= 0 || input.daysInMonth <= 0 || input.dayOfMonth > input.daysInMonth) {
+    return {
+      spentToDatePence: input.spentToDatePence,
+      projectedMonthEndPence: null,
+      dailyAveragePence: null,
+      driftFromPriorPence: null,
+      driftBps: null,
+      estimated: true,
+      assumptions: ['Invalid day-of-month inputs; projection unavailable.'],
+    };
+  }
+  const spent = Math.max(0, input.spentToDatePence);
+  const dailyAveragePence = Math.floor(spent / input.dayOfMonth);
+  const projectedMonthEndPence = Number(
+    (BigInt(spent) * BigInt(input.daysInMonth) + BigInt(Math.floor(input.dayOfMonth / 2))) / BigInt(input.dayOfMonth)
+  );
+  const prior = input.priorMonthSamePointPence ?? null;
+  const driftFromPriorPence = prior !== null ? spent - prior : null;
+  const driftBps =
+    prior !== null && prior > 0
+      ? Number((BigInt(spent - prior) * 10_000n) / BigInt(prior))
+      : null;
+  return {
+    spentToDatePence: spent,
+    projectedMonthEndPence,
+    dailyAveragePence,
+    driftFromPriorPence,
+    driftBps,
+    estimated: true,
+    assumptions: [
+      'Linear pace projection from month-to-date spending.',
+      'Does not separate lump-sum bills from discretionary spending.',
+    ],
+  };
+}
+
+/** PRJ-2121: Client concentration risk from paid invoice totals (HHI + top share in bps). */
+export function clientConcentration(
+  invoices: { clientId: string; amountPence: number }[]
+): {
+  totalPence: number;
+  clientCount: number;
+  topClientId: string | null;
+  topClientShareBps: number | null;
+  hhi: number | null;
+  risk: 'none' | 'diversified' | 'moderate' | 'concentrated';
+} {
+  const byClient = new Map<string, number>();
+  let totalPence = 0;
+  for (const inv of invoices) {
+    if (inv.amountPence <= 0) continue;
+    totalPence += inv.amountPence;
+    byClient.set(inv.clientId, (byClient.get(inv.clientId) ?? 0) + inv.amountPence);
+  }
+  if (totalPence === 0 || byClient.size === 0) {
+    return { totalPence: 0, clientCount: 0, topClientId: null, topClientShareBps: null, hhi: null, risk: 'none' };
+  }
+  let topClientId: string | null = null;
+  let topAmount = 0;
+  let hhi = 0;
+  for (const [clientId, amount] of byClient.entries()) {
+    if (amount > topAmount) {
+      topAmount = amount;
+      topClientId = clientId;
+    }
+    const sharePct = (amount * 100) / totalPence;
+    hhi += Math.round(sharePct * sharePct);
+  }
+  const topClientShareBps = Number((BigInt(topAmount) * 10_000n + BigInt(totalPence) / 2n) / BigInt(totalPence));
+  const risk =
+    topClientShareBps >= 5_000 ? 'concentrated' : topClientShareBps >= 3_000 ? 'moderate' : 'diversified';
+  return { totalPence, clientCount: byClient.size, topClientId, topClientShareBps, hhi, risk };
+}

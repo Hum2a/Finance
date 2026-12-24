@@ -149,7 +149,7 @@ describe('api tokens + MCP', () => {
     expect(body.ok).toBe(true);
     expect(body.checks.db).toBe('ok');
     expect(body.checks.resend).toBe('configured');
-    expect(['ok', 'error']).toContain(body.checks.migrations);
+    expect(['ok', 'restricted', 'error']).toContain(body.checks.migrations);
     expect(['ok', 'missing']).toContain(body.checks.kv);
     expect(JSON.stringify(body)).not.toContain('re_test');
     expect(JSON.stringify(body)).not.toContain(secret);

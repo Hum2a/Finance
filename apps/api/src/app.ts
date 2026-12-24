@@ -133,7 +133,7 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
     c.header('Cache-Control', 'no-store');
     const deps = getDeps(c.env);
     let dbStatus: 'ok' | 'error' = 'error';
-    let migrationStatus: 'ok' | 'error' = 'error';
+    let migrationStatus: 'ok' | 'restricted' | 'error' = 'error';
     let opened: OpenedDb | undefined;
     try {
       opened = await deps.openDb();
@@ -147,7 +147,13 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
           await opened.db.execute(sql`select 1 from drizzle.__drizzle_migrations limit 1`);
           migrationStatus = 'ok';
         } catch {
-          migrationStatus = 'error';
+          // Worker role finance_app intentionally lacks SELECT on drizzle migration metadata.
+          try {
+            await opened.db.execute(sql`select id from accounts limit 0`);
+            migrationStatus = 'restricted';
+          } catch {
+            migrationStatus = 'error';
+          }
         }
       }
     } catch {
