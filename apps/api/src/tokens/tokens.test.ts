@@ -196,6 +196,28 @@ describe('api tokens + MCP', () => {
     expect(promptsRes.status).toBe(200);
     const promptsJson = await promptsRes.json() as { result: { messages: { content: { text: string } }[] } };
     expect(promptsJson.result.messages[0]!.content.text).toContain('14 days');
+
+    const batchRes = await app.request('/api/mcp', {
+      method: 'POST', headers: bearer(plaintext),
+      body: JSON.stringify({
+        jsonrpc: '2.0', id: 4, method: 'tools/call',
+        params: {
+          name: 'finance_batch_call',
+          arguments: {
+            calls: [
+              { method: 'GET', path: '/api/me' },
+              { method: 'DELETE', path: '/api/accounts/nope' },
+            ],
+          },
+        },
+      }),
+    });
+    expect(batchRes.status).toBe(200);
+    const batchBody = JSON.parse((await batchRes.json() as { result: { content: { text: string }[] } }).result.content[0]!.text) as { succeeded: number; failed: number; results: { ok: boolean; status: number }[] };
+    expect(batchBody.succeeded).toBe(1);
+    expect(batchBody.failed).toBe(1);
+    expect(batchBody.results[0]?.status).toBe(200);
+    expect(batchBody.results[1]?.status).toBe(403);
   });
 
   it('paginates and filters audit events by action', async () => {
