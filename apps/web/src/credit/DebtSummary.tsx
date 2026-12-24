@@ -8,7 +8,13 @@ import { loadCredit } from './api';
 export function DebtSummary({ overview }: { overview: OverviewResponse | undefined }) {
   const query = useQuery({ queryKey: ['credit'], queryFn: loadCredit });
   const totals = query.data
-    ? creditTotals(query.data.cards, query.data.entries, query.data.statements, query.data.asOf)
+    ? creditTotals(
+      query.data.cards,
+      query.data.entries,
+      query.data.statements,
+      query.data.asOf,
+      query.data.balanceSnapshots ?? []
+    )
     : null;
   const cashPence =
     overview?.accounts

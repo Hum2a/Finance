@@ -3,6 +3,8 @@ import { activityTotals } from './activity';
 import { contributionSchema } from './savings';
 import {
   creditBalance,
+  creditBalanceSnapshotBulkSchema,
+  creditBalanceSnapshotSchema,
   creditCardFigures,
   creditCardSchema,
   creditEntrySchema,
@@ -194,6 +196,68 @@ describe('credit-card accounting', () => {
     expect(creditPayoff(10000, 2400, 100, '2026-10-01')?.months).toBeNull();
     expect(creditPayoff(10001, 1200, 5000, '2026-10-01')?.interestPence).toBe(155);
     expect(suggestedStatementDate({ statementDay: 31 }, '2026-03-01')).toBe('2026-02-28');
+  });
+  it('treats balance snapshots as closing checkpoints beating statements and opening on a tie', () => {
+    const snapshot = (patch: Record<string, unknown> = {}) =>
+      creditBalanceSnapshotSchema.parse({
+        id: 'snapshot',
+        userId: 'owner',
+        createdAt: '2026-09-10T12:00:00Z',
+        cardId: 'card',
+        recordedOn: '2026-09-10',
+        balancePence: 31000,
+        ...patch,
+      });
+    expect(snapshot()).toMatchObject({ source: 'manual', note: null });
+    const entries = [
+      entry({ id: 'closing-day', postedOn: '2026-09-10', amountPence: 8000 }),
+      entry({ id: 'after', kind: 'payment', postedOn: '2026-09-12', amountPence: -1000 }),
+    ];
+    // Same day as the statement (30000): the snapshot wins and already
+    // includes that day's movements, so only the later repayment applies.
+    expect(creditBalance(card, entries, [statement], '2026-09-12', [snapshot()])).toBe(30000);
+    expect(
+      creditCardFigures(card, entries, [statement], '2026-09-12', [snapshot()]).debtPence
+    ).toBe(30000);
+    expect(creditTotals([card], entries, [statement], '2026-09-12', [snapshot()]).debtPence).toBe(
+      30000
+    );
+    // A snapshot before the statement is superseded by it; other cards' rows
+    // are ignored; a snapshot on the opening day beats the opening balance.
+    expect(
+      creditBalance(card, entries, [statement], '2026-09-12', [
+        snapshot({ recordedOn: '2026-09-05', balancePence: 1 }),
+      ])
+    ).toBe(29000);
+    expect(
+      creditBalance(card, [], [], '2026-09-01', [
+        snapshot({ recordedOn: '2026-09-01', balancePence: 12345 }),
+        snapshot({ id: 'other', cardId: 'other', recordedOn: '2026-09-01', balancePence: 1 }),
+      ])
+    ).toBe(12345);
+    // Bulk items are snake_case, bounded, and keep source/note optional.
+    expect(
+      creditBalanceSnapshotBulkSchema.parse([
+        { card_id: 'card', recorded_on: '2026-09-10', balance_pence: 31000, source: 'emma' },
+      ])
+    ).toEqual([
+      { card_id: 'card', recorded_on: '2026-09-10', balance_pence: 31000, source: 'emma' },
+    ]);
+    expect(creditBalanceSnapshotBulkSchema.safeParse([]).success).toBe(false);
+    expect(
+      creditBalanceSnapshotBulkSchema.safeParse(
+        Array.from({ length: 51 }, () => ({
+          card_id: 'card',
+          recorded_on: '2026-09-10',
+          balance_pence: 1,
+        }))
+      ).success
+    ).toBe(false);
+    expect(
+      creditBalanceSnapshotBulkSchema.safeParse([
+        { card_id: 'card', recorded_on: '2026-09-10', balance_pence: 1, source: 'bank' },
+      ]).success
+    ).toBe(false);
   });
   it('rejects malformed amounts, unsafe card details and invalid cash links', () => {
     expect(creditEntryInputSchema.safeParse({ ...entry(), amountPence: 0 }).success).toBe(false);

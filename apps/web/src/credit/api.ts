@@ -10,6 +10,11 @@ import { request } from '../sheet/api';
 import { refreshFinancialData } from '../activity/api';
 export const loadCredit = () =>
   request('/api/credit').then((body) => creditOverviewSchema.parse(body));
+/** Manual balance checkpoints from Quick Update; a same-day checkpoint is replaced. */
+export const saveCardBalances = (
+  items: { card_id: string; recorded_on: string; balance_pence: number; source: 'manual' }[]
+) =>
+  request('/api/credit/balances/bulk', { method: 'POST', body: JSON.stringify(items) });
 export const saveCreditPlanning = (
   id: string,
   version: number,

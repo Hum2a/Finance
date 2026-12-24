@@ -6,6 +6,7 @@ import {
   accounts,
   balanceSnapshots,
   contributions,
+  creditBalanceSnapshots,
   creditCards,
   creditEntries,
   creditStatements,
@@ -133,6 +134,18 @@ export function assertBackupGraph(backup: Backup): void {
     if (statementDays.has(key)) throw new HttpError(400, 'Duplicate credit statement day');
     statementDays.add(key);
   }
+  uniqueIds(
+    (backup.creditBalanceSnapshots ?? []).map((row) => row.id),
+    'credit balance snapshot'
+  );
+  const snapshotDays = new Set<string>();
+  for (const snapshot of backup.creditBalanceSnapshots ?? []) {
+    if (!cardIds.has(snapshot.cardId))
+      throw new HttpError(400, 'Credit balance snapshot card is missing');
+    const key = `${snapshot.cardId}:${snapshot.recordedOn}`;
+    if (snapshotDays.has(key)) throw new HttpError(400, 'Duplicate credit balance snapshot day');
+    snapshotDays.add(key);
+  }
   const linkedCash = new Set<string>();
   const cardTransfers = new Map<string, NonNullable<Backup['creditEntries']>>();
   for (const entry of backup.creditEntries ?? []) {
@@ -241,6 +254,7 @@ export async function replaceUserData(
     const savedBills = await saveBills(tx, userId);
     await tx.delete(creditEntries).where(eq(creditEntries.userId, userId));
     await tx.delete(creditStatements).where(eq(creditStatements.userId, userId));
+    await tx.delete(creditBalanceSnapshots).where(eq(creditBalanceSnapshots.userId, userId));
     await tx.delete(creditCards).where(eq(creditCards.userId, userId));
     await tx.delete(contributions).where(eq(contributions.userId, userId));
     await tx.delete(rateHistory).where(eq(rateHistory.userId, userId));
@@ -348,6 +362,16 @@ export async function replaceUserData(
             userId,
             createdAt: new Date(row.createdAt),
             archivedAt: at(row.archivedAt),
+          }))
+        );
+    if (backup.creditBalanceSnapshots?.length)
+      await tx
+        .insert(creditBalanceSnapshots)
+        .values(
+          backup.creditBalanceSnapshots.map((row) => ({
+            ...row,
+            userId,
+            createdAt: new Date(row.createdAt),
           }))
         );
     if (backup.creditStatements?.length)

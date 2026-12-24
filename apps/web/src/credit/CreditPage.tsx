@@ -132,7 +132,13 @@ export function CreditPage() {
   const ids = scope.map((card) => card.id);
   const from = fromInput ?? `${asOf.slice(0, 7)}-01`;
   const to = toInput ?? asOf;
-  const totals = creditTotals(scope, data?.entries ?? [], data?.statements ?? [], asOf);
+  const totals = creditTotals(
+    scope,
+    data?.entries ?? [],
+    data?.statements ?? [],
+    asOf,
+    data?.balanceSnapshots ?? []
+  );
   const entries = (data?.entries ?? []).filter((entry) => ids.includes(entry.cardId));
   const filtered = entries
     .filter(
@@ -157,7 +163,9 @@ export function CreditPage() {
   const history = period.success
     ? eachCalendarDate(from, to).map((date) => {
         const balances = scope
-          .map((card) => creditBalance(card, entries, statements, date))
+          .map((card) =>
+            creditBalance(card, entries, statements, date, data?.balanceSnapshots ?? [])
+          )
           .filter((value): value is number => value !== null);
         return {
           date,
@@ -174,7 +182,7 @@ export function CreditPage() {
         (card) =>
           showArchived ||
           !card.archivedAt ||
-          (creditBalance(card, entries, statements, asOf) ?? 0) !== 0
+          (creditBalance(card, entries, statements, asOf, data?.balanceSnapshots ?? []) ?? 0) !== 0
       );
   const onSaved = async () => {
     await refreshCredit(client);
@@ -393,7 +401,18 @@ export function CreditPage() {
           </div>
           <div className="credit-card-grid">
             {visibleCards.map((card) => {
-              const figures = creditCardFigures(card, data.entries, data.statements, asOf);
+              const figures = creditCardFigures(
+                card,
+                data.entries,
+                data.statements,
+                asOf,
+                data.balanceSnapshots ?? []
+              );
+              const balanceUpdatedOn = (data.balanceSnapshots ?? [])
+                .filter((row) => row.cardId === card.id && row.recordedOn <= asOf)
+                .map((row) => row.recordedOn)
+                .sort()
+                .at(-1);
               const due = figures.latestStatement;
               const payment = figures.payment;
               return (
@@ -458,6 +477,11 @@ export function CreditPage() {
                       <span style={{ width: `${Math.min(100, figures.utilisationBps / 100)}%` }} />
                     </div>
                   </div>
+                  {balanceUpdatedOn && (
+                    <p className="hint" data-testid={`credit-balance-updated-${card.id}`}>
+                      Balance updated {displayDate(balanceUpdatedOn)}
+                    </p>
+                  )}
                   {figures.overLimitPence > 0 && (
                     <p className="entry-warning">
                       {formatPence(figures.overLimitPence)} above the limit, including pending

@@ -200,6 +200,42 @@ export const creditStatementSchema = statementFields
   .superRefine(statementRefine);
 export type CreditStatementInput = z.infer<typeof creditStatementInputSchema>;
 export type CreditStatement = z.infer<typeof creditStatementSchema>;
+
+export const creditBalanceSnapshotSources = ['manual', 'emma', 'api'] as const;
+export const creditBalanceSnapshotSourceSchema = z.enum(creditBalanceSnapshotSources);
+export type CreditBalanceSnapshotSource = z.infer<typeof creditBalanceSnapshotSourceSchema>;
+const balanceSnapshotFields = z.object({
+  cardId: z.string().min(1),
+  recordedOn: calendarDateSchema,
+  balancePence: creditMoneySchema,
+  source: creditBalanceSnapshotSourceSchema.default('manual'),
+  note: nullableText,
+});
+export const creditBalanceSnapshotInputSchema = balanceSnapshotFields;
+export const creditBalanceSnapshotSchema = balanceSnapshotFields.extend({
+  id: z.string().min(1),
+  userId: z.string().min(1),
+  createdAt: z.string().datetime(),
+});
+export type CreditBalanceSnapshotInput = z.infer<typeof creditBalanceSnapshotInputSchema>;
+export type CreditBalanceSnapshot = z.infer<typeof creditBalanceSnapshotSchema>;
+/**
+ * Quick-update body, mirroring the savings balances bulk shape: one row
+ * replaces that card's closing checkpoint for the day. Omitted source/note
+ * keep the saved values on an upsert; a new row defaults to manual.
+ */
+export const creditBalanceSnapshotBulkItemSchema = z.object({
+  card_id: z.string().min(1),
+  recorded_on: calendarDateSchema,
+  balance_pence: creditMoneySchema,
+  source: creditBalanceSnapshotSourceSchema.optional(),
+  note: z.string().trim().max(2000).nullable().optional(),
+});
+export const creditBalanceSnapshotBulkSchema = z
+  .array(creditBalanceSnapshotBulkItemSchema)
+  .min(1)
+  .max(50);
+export type CreditBalanceSnapshotBulkItem = z.infer<typeof creditBalanceSnapshotBulkItemSchema>;
 export const creditTransferSchema = z
   .object({
     id: z.string().uuid(),
@@ -222,30 +258,53 @@ export const creditOverviewSchema = z.object({
   cards: z.array(creditCardSchema),
   entries: z.array(creditEntrySchema),
   statements: z.array(creditStatementSchema),
+  balanceSnapshots: z.array(creditBalanceSnapshotSchema).default([]),
   accounts: z.array(accountSchema),
   providers: z.array(providerSchema),
 });
 export type CreditOverview = z.infer<typeof creditOverviewSchema>;
 
-/** A closing checkpoint replaces that day's movements; debt is positive, a credit balance negative. */
+/**
+ * A closing checkpoint replaces that day's movements; debt is positive, a
+ * credit balance negative. Balance snapshots are closing checkpoints too.
+ * On the same day a snapshot beats a statement, which beats the opening
+ * checkpoint, so a quick update can correct either.
+ */
 export function creditBalance(
   card: CreditCard,
   entries: readonly CreditEntry[],
   statements: readonly CreditStatement[],
-  asOf: string
+  asOf: string,
+  snapshots: readonly CreditBalanceSnapshot[] = []
 ): number | null {
   const checkpoints = [
     {
       statementOn: card.openingRecordedOn,
       balancePence: card.openingBalancePence,
       includeDay: card.openingBalanceTiming === 'start_of_day',
+      priority: 0,
     },
     ...statements
       .filter((row) => row.cardId === card.id)
-      .map((row) => ({ ...row, includeDay: false })),
+      .map((row) => ({
+        statementOn: row.statementOn,
+        balancePence: row.balancePence,
+        includeDay: false,
+        priority: 1,
+      })),
+    ...snapshots
+      .filter((row) => row.cardId === card.id)
+      .map((row) => ({
+        statementOn: row.recordedOn,
+        balancePence: row.balancePence,
+        includeDay: false,
+        priority: 2,
+      })),
   ]
     .filter((row) => row.statementOn <= asOf)
-    .sort((a, b) => a.statementOn.localeCompare(b.statementOn));
+    .sort(
+      (a, b) => a.statementOn.localeCompare(b.statementOn) || a.priority - b.priority
+    );
   const anchor = checkpoints.at(-1);
   if (!anchor) return null;
   return (
@@ -323,9 +382,10 @@ export function creditCardFigures(
   card: CreditCard,
   entries: readonly CreditEntry[],
   statements: readonly CreditStatement[],
-  asOf: string
+  asOf: string,
+  snapshots: readonly CreditBalanceSnapshot[] = []
 ) {
-  const balancePence = creditBalance(card, entries, statements, asOf);
+  const balancePence = creditBalance(card, entries, statements, asOf, snapshots);
   const debtPence = Math.max(0, balancePence ?? 0);
   const pendingPence = entries
     .filter(
@@ -355,11 +415,12 @@ export function creditTotals(
   cards: readonly CreditCard[],
   entries: readonly CreditEntry[],
   statements: readonly CreditStatement[],
-  asOf: string
+  asOf: string,
+  snapshots: readonly CreditBalanceSnapshot[] = []
 ) {
   const rows = cards.map((card) => ({
     card,
-    ...creditCardFigures(card, entries, statements, asOf),
+    ...creditCardFigures(card, entries, statements, asOf, snapshots),
   }));
   const transitPence = creditInTransit(cards, entries, asOf);
   const debtPence = rows.reduce((sum, row) => sum + row.debtPence, 0) + transitPence;

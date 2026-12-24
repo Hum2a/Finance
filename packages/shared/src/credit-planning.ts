@@ -80,7 +80,7 @@ export function creditMonthlyPlanning(data: CreditOverview, month: string) {
     const planning = creditRepaymentPlanningSchema.parse(card.repaymentPlanning ?? {});
     const entries = data.entries.filter((entry) => entry.cardId === card.id);
     const actual = creditSpending(entries, from, actualThrough);
-    const figures = creditCardFigures(card, entries, data.statements, data.asOf);
+    const figures = creditCardFigures(card, entries, data.statements, data.asOf, data.balanceSnapshots ?? []);
     const statement =
       figures.latestStatement?.dueOn.slice(0, 7) === month ? figures.latestStatement : null;
     const minimumRemainingPence = statement ? figures.payment!.minimumRemainingPence : null;

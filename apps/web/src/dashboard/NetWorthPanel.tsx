@@ -25,7 +25,13 @@ export function NetWorthPanel({ rows, range }: { rows: readonly AccountOverviewR
       ),
   });
   const cardDebt = credit.data
-    ? creditTotals(credit.data.cards, credit.data.entries, credit.data.statements, credit.data.asOf).netDebtPence
+    ? creditTotals(
+        credit.data.cards,
+        credit.data.entries,
+        credit.data.statements,
+        credit.data.asOf,
+        credit.data.balanceSnapshots ?? [],
+      ).netDebtPence
     : 0;
   const totals = netWorth(
     rows.map((row) => ({ type: row.account.type, isaType: row.account.isaType, balancePence: row.latestBalancePence })),
