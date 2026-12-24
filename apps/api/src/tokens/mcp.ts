@@ -35,8 +35,56 @@ function textResult(value: unknown, isError = false) {
   return { content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], structuredContent: typeof value === 'object' && value !== null ? value : undefined, isError };
 }
 
+const MCP_PROMPTS = [
+  {
+    name: 'monthly-review',
+    description: 'Review net worth, spending, bills, credit cards and savings interest for the current month.',
+    arguments: [{ name: 'month', description: 'Optional YYYY-MM (defaults to current Europe/London month)', required: false }],
+  },
+  {
+    name: 'payments-due-this-week',
+    description: 'List upcoming bills, subscriptions and credit-card due dates over the next 7 days.',
+    arguments: [],
+  },
+  {
+    name: 'stale-balance-sweep',
+    description: 'Find accounts with stale or missing statement balances so they can be updated together.',
+    arguments: [{ name: 'days', description: 'Staleness threshold in days (default 30)', required: false }],
+  },
+] as const;
+
+function buildPromptMessages(name: string, args: Record<string, unknown>) {
+  if (name === 'monthly-review') {
+    const month = typeof args.month === 'string' && args.month ? args.month : 'the current Europe/London month';
+    return [{ role: 'user', content: { type: 'text', text: `Run a monthly Finance review for ${month}. Call GET /api/accounts/overview, GET /api/net-worth/history, GET /api/bills, GET /api/credit, and GET /api/transactions. Summarise net worth, cashflow, credit balances, upcoming commitments and anomalies. Quote exact figures in GBP from integer pence and note any missing/stale balances.` } }];
+  }
+  if (name === 'payments-due-this-week') {
+    return [{ role: 'user', content: { type: 'text', text: 'Call GET /api/bills and GET /api/credit. List every bill, subscription and credit-card payment due or overdue in the next 7 Europe/London days, with funding source, amount (integer pence converted to GBP), and whether it is confirmed or estimated.' } }];
+  }
+  if (name === 'stale-balance-sweep') {
+    const days = typeof args.days === 'string' || typeof args.days === 'number' ? String(args.days) : '30';
+    return [{ role: 'user', content: { type: 'text', text: `Call GET /api/accounts/overview. Identify every active account whose balance is missing or older than ${days} days, sorted oldest-first, so the owner can refresh them via Quick update.` } }];
+  }
+  return null;
+}
+
 export function registerMcpRoutes(app: Hono<ApiEnv>) {
-  app.get('/api/agent-guide', (c) => c.text(AGENT_GUIDE, 200, { 'Content-Type': 'text/markdown; charset=utf-8' }));
+  app.get('/api/agent-guide', (c) => {
+    if (c.req.query('format') === 'json') {
+      return c.json({
+        version: '1.0.0',
+        baseUrl: 'https://finance.humza.website',
+        mcpEndpoint: '/api/mcp',
+        protocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
+        invariants: { money: 'integer_pence', rates: 'integer_basis_points', timezone: 'Europe/London' },
+        errorCodes: ['BAD_REQUEST', 'UNAUTHORIZED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'INTERNAL_ERROR'],
+        resources: API_RESOURCES,
+        endpoints: API_ENDPOINTS,
+        prompts: MCP_PROMPTS,
+      });
+    }
+    return c.text(AGENT_GUIDE, 200, { 'Content-Type': 'text/markdown; charset=utf-8' });
+  });
   app.post('/api/mcp', async (c) => {
     const rpc = (await c.req.json().catch(() => null)) as { jsonrpc?: unknown; id?: unknown; method?: string; params?: Record<string, unknown> } | null;
     if (!rpc || typeof rpc.method !== 'string') return c.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
@@ -48,12 +96,20 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
     if (rpc.method === 'initialize') {
       const requested = typeof rpc.params?.protocolVersion === 'string' ? rpc.params.protocolVersion : '';
       const protocolVersion = (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested) ? requested : SUPPORTED_PROTOCOL_VERSIONS[0];
-      return reply({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'finance', version: '1.0.0' }, instructions: AGENT_GUIDE });
+      return reply({ protocolVersion, capabilities: { tools: {}, prompts: {} }, serverInfo: { name: 'finance', version: '1.0.0' }, instructions: AGENT_GUIDE });
     }
     if (rpc.method === 'notifications/initialized' || rpc.method.startsWith('notifications/')) {
       return isNotification ? c.body(null, 202) : reply({});
     }
     if (rpc.method === 'ping') return reply({});
+    if (rpc.method === 'prompts/list') return reply({ prompts: MCP_PROMPTS });
+    if (rpc.method === 'prompts/get') {
+      const promptName = typeof rpc.params?.name === 'string' ? rpc.params.name : '';
+      const promptArgs = (rpc.params?.arguments ?? {}) as Record<string, unknown>;
+      const messages = buildPromptMessages(promptName, promptArgs);
+      if (!messages) return c.json({ jsonrpc: '2.0', id: rpc.id ?? null, error: { code: -32602, message: `Unknown prompt: ${promptName}` } });
+      return reply({ description: MCP_PROMPTS.find((p) => p.name === promptName)?.description, messages });
+    }
     if (rpc.method === 'tools/list') return reply({ tools: TOOLS });
     if (rpc.method !== 'tools/call') return c.json({ jsonrpc: '2.0', id: rpc.id ?? null, error: { code: -32601, message: `Method not found: ${rpc.method}` } });
     const name = rpc.params?.name as string;
