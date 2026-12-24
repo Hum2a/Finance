@@ -22,7 +22,7 @@
     "typecheck": "tsc -b --pretty",
     "lint": "node scripts/lint.mjs",
     "db:generate": "drizzle-kit generate --config packages/db/drizzle.config.ts",
-    "db:migrate": "drizzle-kit migrate --config packages/db/drizzle.config.ts",
+    "db:migrate": "node scripts/migrate.mjs",
     "db:seed": "tsx packages/db/seed.ts",
     "emma:import": "tsx scripts/emma-import.ts",
     "test:unit": "vitest run",
