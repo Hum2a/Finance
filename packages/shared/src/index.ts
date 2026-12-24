@@ -166,3 +166,4 @@ export * from './cashflow-insights';
 export * from './planning-insights';
 export * from './automation-insights';
 export * from './money-os';
+export * from './today';
