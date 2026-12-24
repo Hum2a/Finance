@@ -75,7 +75,7 @@ export function resourceForPath(path: string): ApiResource {
 export function actionForEndpoint(method: string, path: string): ApiAction {
   const m = method.toUpperCase();
   if (path.startsWith('/api/tokens') && m !== 'GET') return 'admin';
-  if (path === '/api/backup/restore' || path === '/api/notifications/test') return 'admin';
+  if (path === '/api/backup/restore' || path === '/api/backup/restore/preview' || path === '/api/notifications/test') return 'admin';
   if (m === 'GET' || m === 'HEAD') {
     if (path === '/api/backup' || path.startsWith('/api/export/') || path === '/api/audit' || path === '/api/settings') return 'admin';
     return 'read';
@@ -97,6 +97,7 @@ const ENDPOINT_TUPLES: [string, string][] = [
   ['GET', '/api/audit'],
   ['GET', '/api/backup'],
   ['POST', '/api/backup/restore'],
+  ['POST', '/api/backup/restore/preview'],
   ['POST', '/api/balances/bulk'],
   ['GET', '/api/balances/history'],
   ['GET', '/api/bills'],
