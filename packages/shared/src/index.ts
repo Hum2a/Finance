@@ -163,3 +163,4 @@ export * from './bill-tools';
 export * from './bill-qol';
 export * from './bills-view';
 export * from './cashflow-insights';
+export * from './planning-insights';
