@@ -9,7 +9,7 @@ import type { ApiEnv, AppDeps } from '../app';
 import { recordAudit } from '../audit';
 import { clientIp } from '../auth/rate-limit';
 import { actor, HttpError, parseInput, readJson } from '../savings/http';
-import { decryptToken, encryptToken, generateToken, hashToken } from './crypto';
+import { buildTokenKeyring, encryptToken, generateToken, hashToken, rewrapToken } from './crypto';
 
 type Row = typeof apiTokens.$inferSelect;
 export function summarise(row: Row): ApiTokenSummary {
@@ -29,6 +29,14 @@ function requireBrowserSession(c: { get: (key: 'apiToken') => unknown }) {
   }
 }
 
+async function keyringFor(deps: AppDeps) {
+  return buildTokenKeyring({
+    authSecret: deps.secret,
+    tokenEncryptionKey: deps.tokenEncryptionKey,
+    tokenEncryptionKeyPrevious: deps.tokenEncryptionKeyPrevious,
+  });
+}
+
 export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bindings']) => AppDeps) {
   app.get('/api/tokens', async (c) => {
     const { db, userId } = actor(c);
@@ -40,10 +48,11 @@ export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bi
     const { db, userId } = actor(c);
     const input = parseInput(apiTokenCreateSchema, await readJson(c));
     const token = generateToken();
+    const ring = await keyringFor(getDeps(c.env));
     const [row] = await db.insert(apiTokens).values({
       id: crypto.randomUUID(), userId, name: input.name,
       tokenHash: await hashToken(token),
-      tokenCiphertext: await encryptToken(getDeps(c.env).secret, token),
+      tokenCiphertext: await encryptToken(ring, token),
       tokenPrefix: `${token.slice(0, 12)}…${token.slice(-4)}`,
       permissions: normalisePermissions(input.permissions),
       expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
@@ -80,7 +89,13 @@ export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bi
     const [row] = await db.select().from(apiTokens)
       .where(and(eq(apiTokens.userId, userId), eq(apiTokens.id, c.req.param('id')), isNull(apiTokens.revokedAt)));
     if (!row) throw new HttpError(404, 'Token not found.');
-    const plaintext = await decryptToken(getDeps(c.env).secret, row.tokenCiphertext);
+    const ring = await keyringFor(getDeps(c.env));
+    const { plaintext, ciphertext, rewrapped } = await rewrapToken(ring, row.tokenCiphertext);
+    // Opportunistically upgrade legacy v1 or older v2 envelopes to the active key on reveal.
+    if (rewrapped) {
+      await db.update(apiTokens).set({ tokenCiphertext: ciphertext, updatedAt: new Date() })
+        .where(and(eq(apiTokens.userId, userId), eq(apiTokens.id, row.id), isNull(apiTokens.revokedAt)));
+    }
     await recordAudit(db, { userId, action: 'api_token_revealed', entity: 'api_token', entityId: row.id, detail: { name: row.name }, ip: clientIp(c.req.raw.headers) });
     return c.json({ plaintext });
   });
@@ -88,9 +103,10 @@ export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bi
     requireBrowserSession(c);
     const { db, userId } = actor(c);
     const token = generateToken();
+    const ring = await keyringFor(getDeps(c.env));
     const [row] = await db.update(apiTokens).set({
       tokenHash: await hashToken(token),
-      tokenCiphertext: await encryptToken(getDeps(c.env).secret, token),
+      tokenCiphertext: await encryptToken(ring, token),
       tokenPrefix: `${token.slice(0, 12)}…${token.slice(-4)}`,
       updatedAt: new Date(),
     }).where(and(eq(apiTokens.userId, userId), eq(apiTokens.id, c.req.param('id')), isNull(apiTokens.revokedAt))).returning();

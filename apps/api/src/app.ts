@@ -66,6 +66,10 @@ export type ApiBindings = {
   DATABASE_URL: string;
   RESEND_API_KEY: string;
   BETTER_AUTH_SECRET: string;
+  /** Optional dedicated key for API token ciphertext so auth-secret rotation does not break copy. */
+  TOKEN_ENCRYPTION_KEY?: string;
+  /** Optional comma-separated previous encryption keys accepted during rewrap windows. */
+  TOKEN_ENCRYPTION_KEY_PREVIOUS?: string;
   WEB_ORIGIN?: string;
   OTP_TEST_HOOK?: string;
   RATE_LIMIT?: KVNamespace;
@@ -91,6 +95,8 @@ type OpenedDb = {
 export type AppDeps = {
   openDb: () => OpenedDb | Promise<OpenedDb>;
   secret: string;
+  tokenEncryptionKey?: string | undefined;
+  tokenEncryptionKeyPrevious?: string | undefined;
   resendApiKey: string;
   webOrigin: string;
   secureCookies: boolean;
@@ -543,6 +549,8 @@ export const app = createApp((env) => {
   return {
     openDb: () => createAuthDb(env.DATABASE_URL),
     secret: env.BETTER_AUTH_SECRET,
+    tokenEncryptionKey: env.TOKEN_ENCRYPTION_KEY,
+    tokenEncryptionKeyPrevious: env.TOKEN_ENCRYPTION_KEY_PREVIOUS,
     resendApiKey: env.RESEND_API_KEY,
     webOrigin,
     secureCookies: webOrigin.startsWith('https://'),

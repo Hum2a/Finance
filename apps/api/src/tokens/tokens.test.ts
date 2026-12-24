@@ -7,7 +7,7 @@ import { migrationSql } from '../../../../scripts/migrations.mjs';
 import { createApp } from '../app';
 import type { LoginEmail } from '../auth/email';
 import { memoryRateLimitStore } from '../auth/rate-limit';
-import { decryptToken, encryptToken, hashToken } from './crypto';
+import { buildTokenKeyring, decryptToken, encryptToken, hashToken, needsTokenRewrap, rewrapToken, tokenKeyId } from './crypto';
 
 const origin = 'http://127.0.0.1:8787';
 const secret = 'tokens-secret-at-least-32-characters-long';
@@ -53,9 +53,57 @@ describe('api tokens + MCP', () => {
 
   it('encrypts tokens for owner copy without storing plaintext', async () => {
     const ct = await encryptToken(secret, 'fin_live_example');
+    expect(ct).toMatch(/^v2\.k[0-9a-f]{8}\./);
     expect(ct).not.toContain('fin_live_example');
     expect(await decryptToken(secret, ct)).toBe('fin_live_example');
     expect(await hashToken('fin_live_example')).toHaveLength(64);
+  });
+
+  it('supports versioned token key rotation and legacy v1 rewrapping without breaking copy (PRJ-2056)', async () => {
+    // 1. Dedicated TOKEN_ENCRYPTION_KEY survives BETTER_AUTH_SECRET rotation.
+    const oldAuth = 'old-auth-secret-at-least-32-characters-long';
+    const newAuth = 'new-auth-secret-at-least-32-characters-long';
+    const encKey1 = 'token-enc-key-v1-at-least-32-characters';
+    const encKey2 = 'token-enc-key-v2-at-least-32-characters';
+
+    const ring1 = await buildTokenKeyring({ authSecret: oldAuth, tokenEncryptionKey: encKey1 });
+    const ct1 = await encryptToken(ring1, 'fin_live_survives_auth_rotation');
+    expect(ct1.startsWith(`v2.${await tokenKeyId(encKey1)}.`)).toBe(true);
+
+    const ringAfterAuthRotate = await buildTokenKeyring({ authSecret: newAuth, tokenEncryptionKey: encKey1 });
+    expect(await decryptToken(ringAfterAuthRotate, ct1)).toBe('fin_live_survives_auth_rotation');
+    expect(needsTokenRewrap(ct1, ringAfterAuthRotate.current.id)).toBe(false);
+
+    // 2. Rotating TOKEN_ENCRYPTION_KEY rewraps from previous -> current seamlessly.
+    const ring2 = await buildTokenKeyring({
+      authSecret: newAuth,
+      tokenEncryptionKey: encKey2,
+      tokenEncryptionKeyPrevious: encKey1,
+    });
+    expect(needsTokenRewrap(ct1, ring2.current.id)).toBe(true);
+    const rewrapped = await rewrapToken(ring2, ct1);
+    expect(rewrapped.rewrapped).toBe(true);
+    expect(rewrapped.plaintext).toBe('fin_live_survives_auth_rotation');
+    expect(rewrapped.ciphertext.startsWith(`v2.${ring2.current.id}.`)).toBe(true);
+
+    // After rewrap, dropping the old key still decrypts cleanly.
+    const ring2Only = await buildTokenKeyring({ authSecret: newAuth, tokenEncryptionKey: encKey2 });
+    expect(await decryptToken(ring2Only, rewrapped.ciphertext)).toBe('fin_live_survives_auth_rotation');
+
+    // 3. Legacy 2-part `<iv>.<ct>` format decrypts and flags for rewrap.
+    const legacyMaterial = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${oldAuth}:finance-api-token-v1`));
+    const legacyKey = await crypto.subtle.importKey('raw', legacyMaterial, 'AES-GCM', false, ['encrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const rawCt = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, legacyKey, new TextEncoder().encode('fin_live_legacy'));
+    const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+    const legacyCt = `${b64(iv)}.${b64(new Uint8Array(rawCt))}`;
+
+    expect(needsTokenRewrap(legacyCt, ring2.current.id)).toBe(true);
+    const ringFallback = await buildTokenKeyring({ authSecret: oldAuth, tokenEncryptionKey: encKey2 });
+    const upgraded = await rewrapToken(ringFallback, legacyCt);
+    expect(upgraded.rewrapped).toBe(true);
+    expect(upgraded.plaintext).toBe('fin_live_legacy');
+    expect(upgraded.ciphertext.startsWith(`v2.${ringFallback.current.id}.`)).toBe(true);
   });
 
   it('creates, copies, permissions-gates, rotates and revokes a token', async () => {
