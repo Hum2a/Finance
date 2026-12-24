@@ -128,7 +128,7 @@ export const deepHealthResponseSchema = z.object({
   ok: z.boolean(),
   checks: z.object({
     db: z.enum(['ok', 'error']),
-    migrations: z.enum(['ok', 'error']),
+    migrations: z.enum(['ok', 'restricted', 'error']),
     kv: z.enum(['ok', 'missing']),
     resend: z.enum(['configured', 'missing']),
   }),

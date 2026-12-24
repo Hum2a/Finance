@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clientConcentration,
   creditPayoffComparison,
+  creditUtilisationSummary,
   emergencyFundRunway,
   paymentCoverageForecast,
   safeToSpend,
+  spendingProjection,
+  wholeMoneyCashflowForecast,
 } from './cashflow-insights';
 
 describe('cashflow-insights', () => {
@@ -76,5 +80,49 @@ describe('cashflow-insights', () => {
     expect(cmp.interestSavedByAvalanchePence).toBeGreaterThan(0);
     expect(cmp.avalanche.payoffOrder[0]).toBe('high-apr');
     expect(cmp.snowball.payoffOrder[0]).toBe('low-bal');
+  });
+
+  it('forecasts whole-money cashflow across 30/90/365 day horizons', () => {
+    const res = wholeMoneyCashflowForecast({
+      openingCashPence: 100_000,
+      monthlyIncomePence: 300_000,
+      monthlyBillsPence: 35_286,
+      monthlySpendingPence: 80_000,
+      monthlyCardPaymentPence: 20_000,
+      monthlyTaxSetAsidePence: 44_714,
+    });
+    expect(res.monthlyNetPence).toBe(120_000);
+    expect(res.horizons.find((h) => h.days === 30)).toEqual({ days: 30, netChangePence: 120_000, closingCashPence: 220_000 });
+    expect(res.horizons.find((h) => h.days === 90)).toEqual({ days: 90, netChangePence: 360_000, closingCashPence: 460_000 });
+  });
+
+  it('calculates credit utilisation bands and pay-down to 30%', () => {
+    const res = creditUtilisationSummary([
+      { id: 'c1', name: 'Card A', balancePence: 50_000, limitPence: 100_000 },
+      { id: 'c2', name: 'Card B', balancePence: 20_000, limitPence: 100_000 },
+    ]);
+    expect(res.overallUtilisationBps).toBe(3_500);
+    expect(res.cards[0]?.band).toBe('moderate');
+    expect(res.cards[0]?.payDownTo30Pence).toBe(20_000);
+    expect(res.cards[1]?.band).toBe('low');
+    expect(res.cards[1]?.payDownTo30Pence).toBe(0);
+  });
+
+  it('projects month-end spending and drift from prior month', () => {
+    const res = spendingProjection({ spentToDatePence: 50_000, dayOfMonth: 15, daysInMonth: 30, priorMonthSamePointPence: 40_000 });
+    expect(res.projectedMonthEndPence).toBe(100_000);
+    expect(res.driftFromPriorPence).toBe(10_000);
+    expect(res.driftBps).toBe(2_500);
+  });
+
+  it('measures freelance client concentration and HHI', () => {
+    const conc = clientConcentration([
+      { clientId: 'acme', amountPence: 800_000 },
+      { clientId: 'beta', amountPence: 200_000 },
+    ]);
+    expect(conc.topClientId).toBe('acme');
+    expect(conc.topClientShareBps).toBe(8_000);
+    expect(conc.hhi).toBe(6_800);
+    expect(conc.risk).toBe('concentrated');
   });
 });
