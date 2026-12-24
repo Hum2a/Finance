@@ -21,7 +21,7 @@ import {
   userSettings,
 } from '@finance/db';
 import { auditListSchema, backupSchema, restoreRequestSchema } from '@finance/shared';
-import { desc, eq, isNull, or } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, or, type SQL } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { recordAudit } from '../audit';
 import { clientIp } from '../auth/rate-limit';
@@ -63,12 +63,21 @@ import { budgetJson, categoryJson, importJson, presetJson, ruleJson, transaction
 export function registerDataRoutes(app: Hono<ApiEnv>): void {
   app.get('/api/audit', async (c) => {
     const { db, userId } = actor(c);
-    const rows = await db
-      .select()
-      .from(auditEvents)
-      .where(or(eq(auditEvents.userId, userId), isNull(auditEvents.userId)))
-      .orderBy(desc(auditEvents.createdAt))
-      .limit(200);
+    const rawLimit = Number(c.req.query('limit') ?? 50);
+    const rawOffset = Number(c.req.query('offset') ?? 0);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50;
+    const offset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0;
+    const action = c.req.query('action')?.trim() || '';
+    const entity = c.req.query('entity')?.trim() || '';
+    const conditions: SQL[] = [or(eq(auditEvents.userId, userId), isNull(auditEvents.userId))!];
+    if (action) conditions.push(eq(auditEvents.action, action as typeof auditEvents.$inferSelect.action));
+    if (entity) conditions.push(eq(auditEvents.entity, entity));
+    const whereClause = and(...conditions);
+    const [rows, totalRows] = await Promise.all([
+      db.select().from(auditEvents).where(whereClause).orderBy(desc(auditEvents.createdAt)).limit(limit).offset(offset),
+      db.select({ value: count() }).from(auditEvents).where(whereClause),
+    ]);
+    const total = Number(totalRows[0]?.value ?? 0);
     const body = auditListSchema.parse({
       events: rows.map((row) => ({
         id: row.id,
@@ -80,6 +89,10 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
         ip: row.ip,
         createdAt: row.createdAt.toISOString(),
       })),
+      total,
+      limit,
+      offset,
+      hasMore: offset + rows.length < total,
     });
     return c.json(body);
   });

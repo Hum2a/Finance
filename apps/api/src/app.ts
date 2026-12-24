@@ -74,6 +74,7 @@ export type ApiBindings = {
 type AppVars = {
   user: { id: string; email: string; name: string };
   db: FinanceAuthDb;
+  requestId: string;
   apiToken?: { id: string; name: string; permissions: ApiPermissions };
   /** Set by a route that streams its body; the pool closes when the stream ends. */
   keepDbOpen?: boolean;
@@ -110,10 +111,14 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
   const app = new Hono<ApiEnv>();
 
   app.use('*', async (c, next) => {
+    const incomingId = c.req.header('x-request-id');
+    const requestId = incomingId && /^[A-Za-z0-9_-]{8,80}$/.test(incomingId) ? incomingId : crypto.randomUUID();
+    c.set('requestId', requestId);
     try {
       await next();
     } finally {
       applySecurityHeaders(c.res.headers);
+      c.res.headers.set('X-Request-Id', requestId);
       if (c.req.path.startsWith('/api/') && c.req.path !== '/api/health')
         c.res.headers.set('Cache-Control', 'no-store');
     }
@@ -345,7 +350,8 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
       return;
     }
     if (!c.req.header('cookie')) {
-      return c.json({ error: 'Unauthorized' }, 401);
+      if (c.req.path === '/api/mcp') c.header('WWW-Authenticate', 'Bearer realm="finance"');
+      return c.json({ error: 'Unauthorized', code: 'UNAUTHORIZED', requestId: c.get('requestId') }, 401);
     }
 
     const deps = getDeps(c.env);
@@ -446,18 +452,21 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
   registerMcpRoutes(app);
 
   app.onError((error, c) => {
+    const requestId = c.get('requestId');
+    const code = error instanceof HttpError ? errorCodeForStatus(error.status) : 'INTERNAL_ERROR';
     const response =
       error instanceof HttpError
         ? c.json(
             error.issues === undefined
-              ? { error: error.message }
-              : { error: error.message, issues: error.issues },
+              ? { error: error.message, code, requestId }
+              : { error: error.message, code, requestId, issues: error.issues },
             error.status
           )
-        : c.json({ error: 'Internal error' }, 500);
+        : c.json({ error: 'Internal error', code, requestId }, 500);
     if (!(error instanceof HttpError))
-      console.error(error instanceof Error ? error.name : 'error');
+      console.error('request error', { requestId, name: error instanceof Error ? error.name : 'error' });
     applySecurityHeaders(response.headers);
+    if (requestId) response.headers.set('X-Request-Id', requestId);
     return response;
   });
 
@@ -507,6 +516,17 @@ function requestHeaders(incoming: Headers, webOrigin: string): Headers {
 
 function isPublic(path: string): boolean {
   return path === '/api/health' || path === '/api/agent-guide' || path.startsWith('/api/auth');
+}
+
+function errorCodeForStatus(status: number): string {
+  switch (status) {
+    case 400: return 'BAD_REQUEST';
+    case 401: return 'UNAUTHORIZED';
+    case 403: return 'FORBIDDEN';
+    case 404: return 'NOT_FOUND';
+    case 409: return 'CONFLICT';
+    default: return 'INTERNAL_ERROR';
+  }
 }
 
 export const app = createApp((env) => {
