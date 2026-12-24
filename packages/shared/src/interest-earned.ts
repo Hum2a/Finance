@@ -91,6 +91,48 @@ export function defaultInterestPayment(type: AccountType): InterestPaymentFreque
   return type === 'fixed_term' || type === 'regular_saver' ? 'maturity' : 'monthly';
 }
 
+export type ImportedInterestTransaction = {
+  id: string;
+  accountId: string;
+  postedOn: string;
+  amountPence: number;
+  description: string;
+  merchant: string | null;
+  contributionId?: string | null;
+};
+
+/**
+ * Interest paid into an account and imported as a spending transaction
+ * (e.g. Emma "Interest for November 2026", Type=Interest) rather than logged
+ * as a savings contribution. Positive, interest-labelled rows only; rows
+ * linked to a contribution and exact manual duplicates are dropped so the
+ * same payment is never counted twice.
+ */
+export function importedInterestEntries(
+  transactions: readonly ImportedInterestTransaction[],
+  manual: readonly { accountId: string; contributedOn: string; amountPence: number; kind: string }[],
+) {
+  const seen = new Set(
+    manual.filter((e) => e.kind === 'interest').map((e) => `${e.accountId}|${e.contributedOn}|${e.amountPence}`),
+  );
+  return transactions
+    .filter(
+      (row) =>
+        row.amountPence > 0 &&
+        !row.contributionId &&
+        /\binterest\b/i.test(`${row.description} ${row.merchant ?? ''}`) &&
+        !seen.has(`${row.accountId}|${row.postedOn}|${row.amountPence}`),
+    )
+    .map((row) => ({
+      accountId: row.accountId,
+      contributedOn: row.postedOn,
+      amountPence: row.amountPence,
+      affectsBalance: false,
+      isPlanned: false,
+      kind: 'interest' as const,
+    }));
+}
+
 export function isInterestShortfall(actualPence: number, expectedPence: number | null): boolean {
   if (expectedPence == null || expectedPence <= 0) return false;
   return actualPence < expectedPence * INTEREST_SHORTFALL_RATIO;
@@ -190,7 +232,15 @@ export function interestEarned(input: {
     const tracked = months.filter((month) => trackedFrom != null && month.key >= trackedFrom.slice(0, 7));
     const expectedPence = trackedFrom == null ? null : sumNullable(tracked.map((month) => month.expectedPence));
     const interestPayment = account.interestPayment ?? defaultInterestPayment(account.type);
-    const accrued = accruedNotPaid(days, paid, account, interestPayment);
+    // Monthly interest for the current month has not been paid yet, and
+    // annual/maturity interest is not due until its payment date, so neither
+    // is a shortfall. Compare monthly payers on completed months only.
+    const completed = tracked.filter((month) => month.key < monthOf(today));
+    const completedExpected = trackedFrom == null ? null : sumNullable(completed.map((month) => month.expectedPence));
+    const completedActual = paid
+      .filter((entry) => trackedFrom != null && entry.contributedOn >= trackedFrom && monthOf(entry.contributedOn) <= monthOf(today))
+      .reduce((sum, entry) => sum + entry.amountPence, 0);
+    const accrued = accruedNotPaid(days, paid, account, interestPayment, trackedFrom);
     return {
       accountId: account.id,
       name: account.name,
@@ -204,13 +254,16 @@ export function interestEarned(input: {
       trackedActualPence,
       expectedPence,
       differencePence: expectedPence == null ? null : trackedActualPence - expectedPence,
-      shortfall: isInterestShortfall(trackedActualPence, expectedPence),
+      shortfall: interestPayment === 'monthly' && isInterestShortfall(completedActual, completedExpected),
       interestPayment,
       accruedNotPaidPence: accrued.pence,
       accruedSince: accrued.since,
     };
   });
 
+  const visibleAccounts = accounts.filter(
+    (row) => row.actualPence !== 0 || input.rates.some((rate) => rate.accountId === row.accountId),
+  );
   const providerMonths = new Map<string, Map<string, InterestProviderMonth['providers'][number]>>();
   for (const entry of interestEntries) {
     const account = input.accounts.find((row) => row.id === entry.accountId);
@@ -234,7 +287,7 @@ export function interestEarned(input: {
   return {
     from,
     to: today,
-    accounts,
+    accounts: visibleAccounts,
     providerMonths: [...providerMonths.entries()]
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([month, providers]) => ({
@@ -246,7 +299,7 @@ export function interestEarned(input: {
       last12MonthsPence: sum(ownedInterest.filter((entry) => entry.contributedOn >= yearAgo)),
       allTimePence: sum(ownedInterest),
     },
-    accruedNotPaidPence: accounts.reduce((total, row) => total + (row.accruedNotPaidPence ?? 0), 0),
+    accruedNotPaidPence: visibleAccounts.reduce((total, row) => total + (row.accruedNotPaidPence ?? 0), 0),
   };
 }
 
@@ -333,13 +386,16 @@ function accruedNotPaid(
   paid: readonly { contributedOn: string }[],
   account: InterestAccountInput,
   frequency: InterestPaymentFrequency,
+  trackedFrom: string | null = null,
 ): { pence: number | null; since: string | null } {
   if (frequency === 'monthly') return { pence: 0, since: null };
   const last = paid.reduce<string | null>(
     (latest, entry) => (latest == null || entry.contributedOn > latest ? entry.contributedOn : latest),
     null,
   );
-  const since = last ? addCalendarDays(last, 1) : account.openedOn;
+  const opened = last ? addCalendarDays(last, 1) : account.openedOn;
+  // Accrual can only be estimated from the first tracked day, so label it so.
+  const since = trackedFrom != null && trackedFrom > opened ? trackedFrom : opened;
   const end = account.maturesOn;
   let total = 0;
   for (const day of days) {

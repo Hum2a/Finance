@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   dailyAccrual,
   expectedDailyInterest,
+  importedInterestEntries,
   interestEarned,
   isInterestShortfall,
   lastTwelveMonths,
@@ -117,7 +118,8 @@ describe('interestEarned', () => {
       entries: [],
       rates: [],
     });
-    expect(report.accounts[0]).toMatchObject({ expectedPence: null, differencePence: null, shortfall: false });
+    // No rate and no interest paid: omitted rather than cluttering the page.
+    expect(report.accounts).toEqual([]);
   });
 
   it('estimates accrued interest since the last payment for maturity payers', () => {
@@ -155,6 +157,42 @@ describe('interestEarned', () => {
       { providerId: 'p2', providerName: 'Atom', colour: '#123456', actualPence: 500 },
       { providerId: 'p1', providerName: 'Chase', colour: '#123456', actualPence: 2_000 },
     ]);
+  });
+});
+
+describe('imported interest and shortfall timing', () => {
+  it('counts Emma interest transactions once, deduping manual and linked rows', () => {
+    const rows = [
+      { id: '1', accountId: 'pot', postedOn: '2026-11-01', amountPence: 192, description: 'Interest for October 2026', merchant: null },
+      { id: '2', accountId: 'pot', postedOn: '2026-12-01', amountPence: 311, description: 'Interest for November 2026', merchant: null },
+      { id: '3', accountId: 'pot', postedOn: '2026-12-01', amountPence: 311, description: 'Interest', merchant: null, contributionId: 'x' },
+      { id: '4', accountId: 'pot', postedOn: '2026-12-02', amountPence: -500, description: 'Interest charge', merchant: null },
+      { id: '5', accountId: 'pot', postedOn: '2026-12-03', amountPence: 500, description: 'Transfer', merchant: 'Monzo Pot' },
+    ];
+    expect(importedInterestEntries(rows, []).map((e) => e.amountPence)).toEqual([192, 311]);
+    expect(importedInterestEntries(rows, [interest('pot', '2026-11-01', 192)]).map((e) => e.amountPence)).toEqual([311]);
+  });
+
+  it('does not flag maturity payers or the unpaid current month as shortfall', () => {
+    const report = interestEarned({
+      today: '2026-12-24',
+      accounts: [
+        account({ id: 'bond', type: 'regular_saver', openedOn: '2026-09-04', maturesOn: '2027-09-04' }),
+        account({ id: 'pot', type: 'other', openedOn: '2026-01-01' }),
+      ],
+      snapshots: [
+        { accountId: 'bond', recordedOn: '2026-10-01', balancePence: 75_000 },
+        { accountId: 'pot', recordedOn: '2026-10-01', balancePence: 60_000 },
+      ],
+      entries: [interest('pot', '2026-11-01', 192), interest('pot', '2026-12-01', 311)],
+      rates: [
+        { accountId: 'bond', ...rate(800, '2026-09-04') },
+        { accountId: 'pot', ...rate(500, '2026-01-01') },
+      ],
+    });
+    expect(report.accounts.find((a) => a.accountId === 'bond')).toMatchObject({ shortfall: false, accruedSince: '2026-10-01' });
+    expect(report.accounts.find((a) => a.accountId === 'pot')?.shortfall).toBe(false);
+    expect(report.headline.allTimePence).toBe(503);
   });
 });
 

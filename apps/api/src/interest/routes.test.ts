@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { accounts, balanceSnapshots, contributions, providers, rateHistory, schema, user } from '@finance/db';
+import { accounts, balanceSnapshots, contributions, providers, rateHistory, schema, transactions, user } from '@finance/db';
 import { interestReportSchema, londonDate, ukTaxYear } from '@finance/shared';
 import { drizzle } from 'drizzle-orm/pglite';
 import { Hono } from 'hono';
@@ -34,6 +34,15 @@ beforeAll(async () => {
     });
     await db.insert(balanceSnapshots).values({ id: `${id}-balance`, userId: id, accountId: `${id}-saver`, balancePence: 100_000, recordedOn: '2026-01-01' });
     await db.insert(rateHistory).values({ id: `${id}-rate`, userId: id, accountId: `${id}-saver`, aerBps: 400, effectiveFrom: '2026-01-01' });
+    await db.insert(transactions).values({
+      id: `${id}-imported-interest`,
+      userId: id,
+      accountId: `${id}-saver`,
+      postedOn: today,
+      amountPence: 203,
+      description: 'Interest for last month',
+      source: 'emma_csv',
+    });
     await db.insert(contributions).values({
       id: `${id}-interest`,
       userId: id,
@@ -53,7 +62,7 @@ describe('GET /api/interest', () => {
     expect(response.status).toBe(200);
     const body = interestReportSchema.parse(await response.json());
     expect(body.accounts.map((row) => row.accountId)).toEqual(['owner-saver']);
-    expect(body.headline.allTimePence).toBe(300);
+    expect(body.headline.allTimePence).toBe(503);
     expect(body.accounts[0]?.expectedPence).toBeGreaterThan(0);
   });
 });

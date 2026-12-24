@@ -213,7 +213,7 @@
 - PSA reminders use stable tax-year keys at 80% and 100%, respecting preferences and delivery de-duplication.
 - CSV and version 3 backups include payment timing and tax/age preferences; versions 1 and 2 restore with defaults and preserve omitted preferences.
 - Exclude delivery history and notification leases/tokens from backups.
-- Reuse shared `interest.ts`/`interest-earned.ts`; distinguish posted interest, plans, estimates and reconciliation gaps. Only posted interest belongs in current income/liability/reports.
+- Reuse shared `interest.ts`/`interest-earned.ts`; distinguish posted interest, plans, estimates and reconciliation gaps. Only posted interest belongs in current income/liability/reports. Positive interest-labelled imported transactions (e.g. Emma Type=Interest) count as posted interest on the interest page and in PSA via `importedInterestEntries`, deduped against linked/manual interest; imports still never create contributions. Shortfall compares monthly payers on completed months only and never flags annual/maturity payers before payment is due; accounts with no rate and no interest paid are omitted from the interest report.
 - For years with freelance records, logged profit overrides manual other income. Reuse shared relief rather than add a second tax implementation. Unknown report tax bands remain unknown.
 
 ## 160 - Reference rates real returns and idle cash
