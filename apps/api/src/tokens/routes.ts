@@ -8,7 +8,7 @@ import type { Hono } from 'hono';
 import type { ApiEnv, AppDeps } from '../app';
 import { recordAudit } from '../audit';
 import { clientIp } from '../auth/rate-limit';
-import { actor, HttpError, parseInput, readJson } from '../savings/http';
+import { actor, HttpError, parseInput, readJson, requireFreshSession } from '../savings/http';
 import { buildTokenKeyring, encryptToken, generateToken, hashToken, rewrapToken } from './crypto';
 
 type Row = typeof apiTokens.$inferSelect;
@@ -45,6 +45,7 @@ export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bi
   });
   app.post('/api/tokens', async (c) => {
     requireBrowserSession(c);
+    requireFreshSession(c, 'creating an API token');
     const { db, userId } = actor(c);
     const input = parseInput(apiTokenCreateSchema, await readJson(c));
     const token = generateToken();
@@ -85,6 +86,7 @@ export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bi
   });
   app.post('/api/tokens/:id/reveal', async (c) => {
     requireBrowserSession(c);
+    requireFreshSession(c, 'revealing an API token');
     const { db, userId } = actor(c);
     const [row] = await db.select().from(apiTokens)
       .where(and(eq(apiTokens.userId, userId), eq(apiTokens.id, c.req.param('id')), isNull(apiTokens.revokedAt)));
@@ -101,6 +103,7 @@ export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bi
   });
   app.post('/api/tokens/:id/rotate', async (c) => {
     requireBrowserSession(c);
+    requireFreshSession(c, 'rotating an API token');
     const { db, userId } = actor(c);
     const token = generateToken();
     const ring = await keyringFor(getDeps(c.env));

@@ -39,7 +39,7 @@ import {
   toCsv,
 } from '../export/csv';
 import { zipStore } from '../export/zip';
-import { actor, parseInput, readJson, write } from '../savings/http';
+import { actor, parseInput, readJson, requireFreshSession, write } from '../savings/http';
 import {
   accountJson,
   contributionJson,
@@ -275,6 +275,7 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
   });
 
   app.post('/api/backup/restore', async (c) => {
+    requireFreshSession(c, 'restoring a backup');
     const { db, userId } = actor(c);
     const body = parseInput(restoreRequestSchema, await readJson(c));
     const preRestoreSnapshot = await buildUserBackup(db, userId);

@@ -12,7 +12,7 @@ import type { Hono } from 'hono';
 import type { ApiEnv } from '../app';
 import { recordAudit } from '../audit';
 import { clientIp } from '../auth/rate-limit';
-import { HttpError, actor, defined, parseInput, readJson, write } from '../savings/http';
+import { HttpError, actor, defined, parseInput, readJson, requireFreshSession, write } from '../savings/http';
 
 type Store = Pick<FinanceAuthDb, 'select' | 'insert' | 'update' | 'delete'>;
 type GoalRow = typeof goals.$inferSelect;
@@ -115,6 +115,7 @@ export function registerPlanningRoutes(app: Hono<ApiEnv>): void {
       await db.update(goals).set({ archivedAt: new Date() }).where(and(eq(goals.userId, userId), eq(goals.id, id)));
       return c.json({ archived: true });
     }
+    requireFreshSession(c, 'permanently deleting a goal');
     await db.delete(goals).where(and(eq(goals.userId, userId), eq(goals.id, id)));
     await recordAudit(db, {
       userId,

@@ -79,6 +79,8 @@ type AppVars = {
   user: { id: string; email: string; name: string };
   db: FinanceAuthDb;
   requestId: string;
+  /** When the current browser session was created (for step-up freshness checks). */
+  sessionCreatedAt?: Date;
   apiToken?: { id: string; name: string; permissions: ApiPermissions };
   /** Set by a route that streams its body; the pool closes when the stream ends. */
   keepDbOpen?: boolean;
@@ -398,6 +400,10 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
       const session = checked.response;
       if (!session) return c.json({ error: 'Unauthorized' }, 401);
       await opened.setContext?.({ sessionToken, userId: session.user.id });
+      if (session.session?.createdAt) {
+        const createdAt = new Date(session.session.createdAt);
+        if (Number.isFinite(createdAt.getTime())) c.set('sessionCreatedAt', createdAt);
+      }
       c.set('user', {
         id: session.user.id,
         email: session.user.email,
