@@ -16,6 +16,27 @@ export class HttpError extends Error {
   }
 }
 
+export const FRESH_SESSION_MAX_AGE_MS = 10 * 60 * 1000;
+
+/**
+ * Require a recently created browser session for sensitive actions (PRJ-2055):
+ * token create/reveal/rotate, backup restore, and permanent deletes (`confirm=true`).
+ * API tokens are governed by their own scope checks (and forbidden from token mutations).
+ */
+export function requireFreshSession(c: Context<ApiEnv>, action: string): void {
+  if (c.get('apiToken')) return;
+  const createdAt = c.get('sessionCreatedAt');
+  if (!createdAt) return;
+  const ageMs = Date.now() - createdAt.getTime();
+  if (!Number.isFinite(ageMs) || ageMs > FRESH_SESSION_MAX_AGE_MS) {
+    throw new HttpError(
+      403,
+      `Confirm it's you by signing in again before ${action}.`,
+      { code: 'FRESH_SESSION_REQUIRED', maxAgeSeconds: FRESH_SESSION_MAX_AGE_MS / 1000 },
+    );
+  }
+}
+
 export function actor(c: Context<ApiEnv>): { db: FinanceAuthDb; userId: string } {
   return { db: c.get('db'), userId: c.get('user').id };
 }

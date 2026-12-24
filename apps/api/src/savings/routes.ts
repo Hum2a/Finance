@@ -43,7 +43,7 @@ import type { Hono } from 'hono';
 import type { ApiEnv } from '../app';
 import { recordAudit } from '../audit';
 import { clientIp } from '../auth/rate-limit';
-import { HttpError, actor, defined, parseInput, readJson, write } from './http';
+import { HttpError, actor, defined, parseInput, readJson, requireFreshSession, write } from './http';
 import { validateActivityAccount } from './activity-routes';
 import {
   accountJson,
@@ -128,6 +128,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       });
       return c.json(providerJson(row));
     }
+    requireFreshSession(c, 'permanently deleting a provider');
     const [row] = await write(() =>
       db.transaction(async (tx) => {
         const owned = await tx
@@ -371,6 +372,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       });
       return c.json(accountJson(row));
     }
+    requireFreshSession(c, 'permanently deleting an account');
     const [row] = await write(() =>
       db.transaction(async (tx) => {
         const linked = await tx

@@ -28,15 +28,16 @@ export type CreateAuthOptions = {
 };
 
 type SessionUser = { id: string; email: string; name: string };
+type SessionInfo = { id?: string; createdAt?: Date | string };
 type SessionInput = { headers: Headers; query?: { disableRefresh?: boolean } };
 
 export type FinanceAuth = {
   handler: (request: Request) => Promise<Response>;
   api: {
     getSession: {
-      (input: SessionInput): Promise<{ user: SessionUser } | null>;
+      (input: SessionInput): Promise<{ user: SessionUser; session?: SessionInfo } | null>;
       (input: SessionInput & { returnHeaders: true }): Promise<{
-        response: { user: SessionUser } | null;
+        response: { user: SessionUser; session?: SessionInfo } | null;
         headers: Headers;
       }>;
     };
