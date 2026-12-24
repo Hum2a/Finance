@@ -23,6 +23,9 @@ These notes match the code. Amounts are integer pence. Dates are London calendar
 | [Income and tax](income-and-tax.md) | Logging freelance cash, salary, or the tax pot |
 | [Payroll and contracts](payroll.md) | Handling several jobs, monthly payroll, short roles or paid contract work |
 | [Tax-year reports](tax-year-reports.md) | Reading or exporting one tax year |
+| [Sign-in and sessions](sign-in.md) | Checking OTP, magic link, passkeys, 90-day sessions and redirect safety |
+| [API tokens & MCP](api-tokens-mcp.md) | Creating scoped Bearer tokens, connecting agents to `/api/mcp`, or auditing calls |
+| [API versioning](api-versioning.md) | Checking stability guarantees, deprecation rules and MCP protocol versions |
 | [Email reminders](email-reminders.md) | Checking what a morning email would contain |
 | [Production deployment](deployment.md) | Setting up automatic main releases, retrying a failed release or checking credentials |
 

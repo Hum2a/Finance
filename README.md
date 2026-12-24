@@ -60,7 +60,8 @@ There is no public demo account and no screenshot in this README. The signed-in 
 | **Income** | Payroll, take-home estimates, contract receipts, freelance records and a tax pot. [Guide](docs/income-and-tax.md) · [Payroll](docs/payroll.md) |
 | **Reports** | One tax year, on screen, on paper, or as CSV. [Guide](docs/tax-year-reports.md) |
 | **Quick update** | Stale balances, confirmed, then saved in one step. |
-| **Audit** | Login, restores, deletes, and a versioned backup. |
+| **Audit** | Login, restores, deletes, paginated filterable log, and a versioned backup. |
+| **API & MCP** | Scoped Bearer tokens (`fin_live_…`), `POST /api/mcp`, and public `/api/agent-guide`. [Guide](docs/api-tokens-mcp.md) |
 
 Signed-in pages: `/` accounts, `/dashboard`, `/activity`, `/cards`, `/interest`, `/goals`, `/spending`, `/bills`, `/income`, `/reports`, `/quick-update`, `/settings` and `/audit`. `/login` is the only signed-out page.
 
