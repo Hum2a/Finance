@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Hum2a/Finance/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/Hum2a/Finance/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Hum2a/Finance/actions/workflows/deploy.yml"><img alt="Deploy status" src="https://github.com/Hum2a/Finance/actions/workflows/deploy.yml/badge.svg"></a>
   <a href="https://finance.humza.website"><img alt="Live app" src="https://img.shields.io/badge/live-finance.humza.website-32684b"></a>
   <img alt="Node.js 22 or newer" src="https://img.shields.io/badge/node-22%2B-339933?logo=nodedotjs&logoColor=white">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&logoColor=white">
