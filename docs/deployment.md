@@ -2,7 +2,7 @@
 
 The sole live app is `https://finance.humza.website`, served by Cloudflare Worker `finance`. There is no staging site, branch preview or extra Worker. Wrangler disables `workers.dev`, preview URLs and production cron triggers.
 
-Push a commit to `main` to release it. `.github/workflows/ci.yml` runs lint, typechecks, instruction consistency and the full Vitest suite. Pull requests run those checks without deployment. Playwright is available for explicit manual runs and is not part of automatic release checks.
+Push a commit to `main` to release it. `.github/workflows/deploy.yml` runs lint, typechecks, instruction consistency and the full Vitest suite. Pull requests run those checks via `.github/workflows/ci.yml` without deployment. A manual `Deploy` workflow dispatch on main retries the current commit. Playwright is available for explicit manual runs and is not part of automatic release checks.
 
 After checks pass, the `production` job installs dependencies and builds shared, database and web packages. It verifies the checked-out SHA is still the latest main commit using `scripts/production-release.mjs`, checks deployment credentials, then applies ordered database migrations before deploying the Worker and Vite assets. A final read-only `/api/health` request verifies that the site responds; it does not verify sign-in or database-backed workflows.
 
