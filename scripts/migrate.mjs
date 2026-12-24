@@ -16,6 +16,14 @@ if (!url) {
 }
 const pool = new Pool({ connectionString: url });
 try {
+  const who = await pool.query(
+    `select current_user as current_user, session_user as session_user,
+            has_database_privilege(current_user, current_database(), 'CREATE') as can_create,
+            exists(select 1 from information_schema.schemata where schema_name='drizzle') as drizzle_schema,
+            exists(select 1 from information_schema.tables where table_schema='drizzle' and table_name='__drizzle_migrations') as migrations_table,
+            exists(select 1 from information_schema.tables where table_schema='public' and table_name='credit_balance_snapshots') as snapshots_table`
+  );
+  console.log('Migration connection:', JSON.stringify(who.rows[0]));
   const db = drizzle(pool);
   await migrate(db, {
     migrationsFolder: join(dirname(fileURLToPath(import.meta.url)), '../packages/db/migrations'),
