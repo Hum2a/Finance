@@ -36,15 +36,15 @@
     "git:unlock": "node scripts/git-unlock.mjs"
   },
   "devDependencies": {
-    "@neon/config": "^1.8.3",
+    "@neon/config": "^1.18.1",
     "@neon/env": "^1.4.8",
     "@changesets/cli": "^2.29.7",
-    "@playwright/test": "^1.55.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.5",
     "concurrently": "^9.2.1",
     "drizzle-kit": "^0.31.5",
-    "turbo": "^2.5.8",
-    "tsx": "^4.20.5",
+    "turbo": "^2.11.17",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.2",
     "vitest": "^3.2.4"
   }
