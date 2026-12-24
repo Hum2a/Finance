@@ -11,7 +11,8 @@ Auth: Authorization: Bearer fin_live_… (create/copy tokens in Settings → API
 Tools:
 - finance_whoami — the token owner, token name and its exact permissions.
 - finance_list_endpoints {resource?} — every endpoint this token may call, with the permission each needs. ${API_ENDPOINTS.length} endpoints across ${API_RESOURCES.length} resources.
-- finance_call_endpoint {method, path, query?, body?} — call any listed endpoint. Path may include ids, e.g. /api/bills. Money is integer pence; dates are Europe/London YYYY-MM-DD.
+- finance_call_endpoint {method, path, query?, body?, idempotencyKey?, dryRun?, confirm?} — call any listed endpoint. Path may include ids, e.g. /api/bills. Money is integer pence; dates are Europe/London YYYY-MM-DD. Pass dryRun: true to preview without mutating; destructive calls (DELETE, /api/backup/restore, confirm=true) require confirm: true. Pass idempotencyKey (<=200 chars) to safely retry writes.
+- finance_batch_call {calls, dryRun?, confirm?} — execute up to 10 calls with explicit per-item results.
 - finance_agent_guide — this guide.
 
 Permissions are per resource (overview, accounts, bills, credit, spending, income, planning, reports, reference, settings, data, tokens) at read / write / admin. Most GETs need read, creates/updates need write; DELETE, backup/export/audit/settings reads, backup restore, test emails and token management need admin. Token creation, edits, reveals, rotations and revocations require a signed-in browser session (even tokens:admin Bearer tokens cannot manage tokens). A 403 names the missing resource and action; ask the owner to tick it in Settings → API tokens rather than retrying.
@@ -23,12 +24,41 @@ The same Bearer token also works directly against every /api/* endpoint above.
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'] as const;
 const DEFAULT_MAX_CHARS = 60_000;
 const HARD_MAX_CHARS = 120_000;
+const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+const IDEMPOTENCY_MAX_ENTRIES = 500;
+
+type IdempotencyEntry = {
+  fingerprint: string;
+  expiresAt: number;
+  payload: unknown;
+  isError: boolean;
+};
+
+const idempotencyStore = new Map<string, IdempotencyEntry>();
+
+function pruneIdempotency(now: number) {
+  for (const [k, v] of idempotencyStore) {
+    if (v.expiresAt <= now) idempotencyStore.delete(k);
+  }
+  while (idempotencyStore.size >= IDEMPOTENCY_MAX_ENTRIES) {
+    const oldest = idempotencyStore.keys().next().value;
+    if (!oldest) break;
+    idempotencyStore.delete(oldest);
+  }
+}
+
+export function isDestructiveMcpCall(method: string, path: string, query: URLSearchParams): boolean {
+  if (method === 'DELETE') return true;
+  if (path === '/api/backup/restore') return true;
+  if (query.get('confirm') === 'true') return true;
+  return false;
+}
 
 const TOOLS = [
   { name: 'finance_whoami', description: 'Token owner, token name and exact per-resource permissions.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'finance_list_endpoints', description: 'Every Finance endpoint this token may call, grouped by resource, with required permission.', inputSchema: { type: 'object', properties: { resource: { type: 'string', description: 'Optional resource id filter, e.g. bills' }, limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Page size (default 100)' }, offset: { type: 'integer', minimum: 0, description: 'Pagination offset (default 0)' } }, additionalProperties: false } },
-  { name: 'finance_call_endpoint', description: 'Call a Finance API endpoint (see finance_list_endpoints). Money is integer pence.', inputSchema: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string', description: 'e.g. /api/bills' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' }, maxChars: { type: 'integer', minimum: 1000, maximum: HARD_MAX_CHARS, description: 'Optional response truncation limit (default 60000)' } }, required: ['method', 'path'], additionalProperties: false } },
-  { name: 'finance_batch_call', description: 'Execute up to 10 Finance API calls with explicit per-item partial-failure results.', inputSchema: { type: 'object', properties: { calls: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' } }, required: ['method', 'path'], additionalProperties: false } } }, required: ['calls'], additionalProperties: false } },
+  { name: 'finance_call_endpoint', description: 'Call a Finance API endpoint (see finance_list_endpoints). Money is integer pence. Supports dryRun, confirm (required for destructive calls), and idempotencyKey.', inputSchema: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string', description: 'e.g. /api/bills' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' }, idempotencyKey: { type: 'string', minLength: 1, maxLength: 200, description: 'Optional client key for safe write retries (scoped per user and token)' }, dryRun: { type: 'boolean', description: 'Validate path, permissions and destructive guard without executing the request' }, confirm: { type: 'boolean', description: 'Required true for destructive calls (DELETE, /api/backup/restore, confirm=true)' }, maxChars: { type: 'integer', minimum: 1000, maximum: HARD_MAX_CHARS, description: 'Optional response truncation limit (default 60000)' } }, required: ['method', 'path'], additionalProperties: false } },
+  { name: 'finance_batch_call', description: 'Execute up to 10 Finance API calls with explicit per-item partial-failure results. Supports dryRun and confirm for destructive items.', inputSchema: { type: 'object', properties: { dryRun: { type: 'boolean', description: 'Preview all items without executing them' }, confirm: { type: 'boolean', description: 'Allow destructive items in this batch' }, calls: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' }, idempotencyKey: { type: 'string', minLength: 1, maxLength: 200 }, confirm: { type: 'boolean' } }, required: ['method', 'path'], additionalProperties: false } } }, required: ['calls'], additionalProperties: false } },
   { name: 'finance_agent_guide', description: 'How to use Finance MCP, permissions and starting points.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
 ];
 
@@ -140,18 +170,70 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
         const maxChars = Math.min(Math.max(Number(args.maxChars) || DEFAULT_MAX_CHARS, 1000), HARD_MAX_CHARS);
         const query = new URLSearchParams();
         if (args.query && typeof args.query === 'object') for (const [k, v] of Object.entries(args.query as Record<string, unknown>)) query.set(k, String(v));
+        const destructive = isDestructiveMcpCall(method, path, query);
+        const dryRun = args.dryRun === true;
+        const confirmed = args.confirm === true;
+        const idempotencyKey = typeof args.idempotencyKey === 'string' && args.idempotencyKey.trim().length > 0 && args.idempotencyKey.length <= 200
+          ? args.idempotencyKey.trim()
+          : undefined;
+        if (dryRun) {
+          return reply(textResult({
+            dryRun: true,
+            wouldExecute: true,
+            method,
+            path,
+            query: Object.fromEntries(query.entries()),
+            destructive,
+            confirmRequired: destructive,
+            confirmed,
+            requiredPermission: { resource: endpoint.resource, action: endpoint.action },
+          }));
+        }
+        if (destructive && !confirmed) {
+          return reply(textResult({
+            ok: false,
+            error: 'CONFIRM_REQUIRED',
+            message: 'Destructive MCP call requires confirm: true (or pass dryRun: true to preview).',
+            method,
+            path,
+          }, true));
+        }
+        const scopedKey = idempotencyKey
+          ? `${c.get('user').id}:${token?.id ?? 'session'}:${idempotencyKey}`
+          : undefined;
+        const fingerprint = JSON.stringify({ method, path, query: [...query.entries()].sort(), body: args.body ?? null });
+        if (scopedKey) {
+          const now = Date.now();
+          pruneIdempotency(now);
+          const existing = idempotencyStore.get(scopedKey);
+          if (existing && existing.expiresAt > now) {
+            if (existing.fingerprint !== fingerprint) {
+              return reply(textResult({
+                ok: false,
+                status: 409,
+                error: 'IDEMPOTENCY_CONFLICT',
+                message: 'That idempotencyKey was already used with a different request.',
+              }, true));
+            }
+            const replayed = typeof existing.payload === 'object' && existing.payload !== null
+              ? { ...existing.payload, replayed: true }
+              : existing.payload;
+            return reply(textResult(replayed, existing.isError));
+          }
+        }
         const url = `https://finance.humza.website${path}${query.size ? `?${query}` : ''}`;
         const headers = new Headers(c.req.raw.headers);
         headers.set('content-type', 'application/json');
         headers.delete('cookie');
         headers.delete('content-length');
+        if (idempotencyKey) headers.set('Idempotency-Key', idempotencyKey);
         const response = await app.request(url, {
           method, headers,
           body: method === 'GET' || method === 'DELETE' ? null : JSON.stringify(args.body ?? {}),
         }, c.env);
         const raw = await response.text();
         if (raw.length > maxChars) {
-          return reply(textResult({
+          const payload = {
             status: response.status,
             ok: response.ok,
             truncated: true,
@@ -159,16 +241,28 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
             returnedChars: maxChars,
             note: 'Response truncated to stay within MCP output limits. Narrow the query or use pagination/filters.',
             bodyPreview: raw.slice(0, maxChars),
-          }, !response.ok));
+          };
+          if (scopedKey) {
+            pruneIdempotency(Date.now());
+            idempotencyStore.set(scopedKey, { fingerprint, expiresAt: Date.now() + IDEMPOTENCY_TTL_MS, payload, isError: !response.ok });
+          }
+          return reply(textResult(payload, !response.ok));
         }
         let parsed: unknown = raw;
         try { parsed = JSON.parse(raw); } catch { /* CSV/text stays text */ }
-        return reply(textResult({ status: response.status, ok: response.ok, body: parsed }, !response.ok));
+        const payload = { status: response.status, ok: response.ok, body: parsed };
+        if (scopedKey) {
+          pruneIdempotency(Date.now());
+          idempotencyStore.set(scopedKey, { fingerprint, expiresAt: Date.now() + IDEMPOTENCY_TTL_MS, payload, isError: !response.ok });
+        }
+        return reply(textResult(payload, !response.ok));
       }
       if (name === 'finance_batch_call') {
         const calls = Array.isArray(args.calls) ? args.calls.slice(0, 10) : [];
         if (calls.length === 0) return reply(textResult({ error: 'calls must be a non-empty array (max 10).' }, true));
-        const results: { index: number; method: string; path: string; ok: boolean; status: number; body: unknown }[] = [];
+        const batchDryRun = args.dryRun === true;
+        const batchConfirm = args.confirm === true;
+        const results: { index: number; method: string; path: string; ok: boolean; status: number; body: unknown; dryRun?: boolean; destructive?: boolean }[] = [];
         let succeeded = 0;
         let failed = 0;
         for (let i = 0; i < calls.length; i += 1) {
@@ -193,6 +287,17 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
           }
           const query = new URLSearchParams();
           if (item.query && typeof item.query === 'object') for (const [k, v] of Object.entries(item.query as Record<string, unknown>)) query.set(k, String(v));
+          const destructive = isDestructiveMcpCall(method, path, query);
+          if (batchDryRun) {
+            results.push({ index: i, method, path, ok: true, status: 200, dryRun: true, destructive, body: { wouldExecute: true, requiredPermission: { resource: endpoint.resource, action: endpoint.action } } });
+            succeeded += 1;
+            continue;
+          }
+          if (destructive && !(item.confirm === true || batchConfirm)) {
+            results.push({ index: i, method, path, ok: false, status: 400, destructive: true, body: { error: 'CONFIRM_REQUIRED', message: 'Destructive batch item requires confirm: true.' } });
+            failed += 1;
+            continue;
+          }
           const url = `https://finance.humza.website${path}${query.size ? `?${query}` : ''}`;
           const headers = new Headers(c.req.raw.headers);
           headers.set('content-type', 'application/json');
@@ -205,7 +310,7 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
           results.push({ index: i, method, path, ok: res.ok, status: res.status, body: parsed });
           if (res.ok) succeeded += 1; else failed += 1;
         }
-        return reply(textResult({ succeeded, failed, total: results.length, results }, failed > 0 && succeeded === 0));
+        return reply(textResult({ dryRun: batchDryRun, succeeded, failed, total: results.length, results }, failed > 0 && succeeded === 0));
       }
       return reply(textResult({ error: `Unknown tool ${name}` }, true));
     } catch {
