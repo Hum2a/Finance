@@ -11,6 +11,8 @@ export type RlsContext = {
   auditPreUser?: boolean;
   /** `passkey` unlocks that ceremony's verification row. `schedule` lists users only. */
   authScope?: 'passkey' | 'schedule' | null;
+  /** SHA-256 hash of a presented API token; unlocks only that token row. */
+  apiTokenHash?: string | null;
 };
 
 type RlsExecutor = {
@@ -32,7 +34,8 @@ export async function setRlsContext(db: RlsExecutor, ctx: RlsContext): Promise<v
       set_config('app.verification_identifier', ${ctx.verificationIdentifier ?? ''}, false),
       set_config('app.passkey_credential', ${ctx.passkeyCredential ?? ''}, false),
       set_config('app.audit_pre_user', ${ctx.auditPreUser ? '1' : ''}, false),
-      set_config('app.auth_scope', ${ctx.authScope ?? ''}, false)
+      set_config('app.auth_scope', ${ctx.authScope ?? ''}, false),
+      set_config('app.api_token_hash', ${ctx.apiTokenHash ?? ''}, false)
   `);
 }
 

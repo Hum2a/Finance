@@ -17,7 +17,7 @@
 - Web feature directories contain pages, forms and API adapters. Shared UI lives in `components/`, hooks in `hooks/`, tokens in `app.css`, static assets in `public/` and service-worker code in `src/sw/`.
 - `apps/api/src/index.ts` is the Worker entry; `app.ts` wires dependencies, middleware and feature route registrars. `savings/http.ts` supplies request/error helpers.
 - `packages/shared/src/` owns contracts and pure financial/calendar calculations; export additions through `index.ts`. `packages/db/src/` owns factories, balance queries and `schema/`; `packages/db/migrations/` owns SQL and Drizzle metadata.
-- `e2e/` contains browser flows/sign-in support. Unit tests are colocated `*.test.ts`. `apps/api/src/e2e-server.ts` runs the real Hono app on isolated PGlite.
+- `apps/api/src/tokens/` owns agent API tokens + MCP (`POST /api/mcp`, `GET /api/agent-guide`); Settings → API tokens & MCP manages them. See `docs/api-tokens-mcp.md`. `e2e/` contains browser flows/sign-in support. Unit tests are colocated `*.test.ts`. `apps/api/src/e2e-server.ts` runs the real Hono app on isolated PGlite.
 - `scripts/` owns context generation, migration loading, security lint, secrets and assets. `.github/workflows/ci.yml` owns verification and migration/deployment sequencing.
 - Read relevant `docs/account-activity.md`, `docs/credit-cards.md`, `docs/email-reminders.md`, `docs/income-and-tax.md` and `docs/tax-year-reports.md`; update them when their documented behaviour changes.
 
@@ -79,7 +79,7 @@
 - Cookies are first-party.
 - Do not add CORS for the web app.
 - `createDb` is Neon HTTP and has no session. `createAuthDb` pins one connection (`max: 1`), runs `SET ROLE finance_app`, and is transaction-capable. Row-level settings are set on that connection and cleared at the start of the next request. Use it for request and scheduled work; do not attempt interactive transactions with the HTTP client. Both include savings schema; Better Auth receives only `authSchema` (its `account` is not a savings account).
-- Reuse `createApp` dependency injection and registered feature routes. The existing auth middleware (requireAuth boundary) protects business endpoints; do not bypass it in new registrars or tests.
+- Reuse `createApp` dependency injection and registered feature routes. The existing auth middleware (requireAuth boundary) protects business endpoints; do not bypass it in new registrars or tests. It also accepts `Authorization: Bearer fin_live_…` API tokens: every endpoint must be catalogued in `API_ENDPOINTS` (`@finance/shared`) with one resource + read/write/admin action, enforced in middleware and via MCP `finance_call_endpoint` dispatch through the real API.
 - Release pooled clients when requests finish. Streaming routes set `keepDbOpen` so database cleanup waits for response completion; preserve failure cleanup.
 - Shared security headers apply to API errors too. Private financial responses/reports must not become cacheable to improve performance.
 - Scheduled work constructs its own dependencies per invocation. Never capture request bindings into reusable module-scope database/auth state.
@@ -92,6 +92,7 @@
 - Never read/print secret files into agent context or commit `.env`, `.dev.vars` or Neon credentials. Document names in example files; report missing names without values and preserve generated ignore protections.
 - Postgres row security is forced, including for the table owner. The Neon SQL editor sees no financial rows until `select set_config('app.user_id', '<id>', false)`.
 - Keep `SECURITY_HEADERS`, static `_headers` and Worker responses consistent: self-only scripts, no third-party script hosts, HSTS, frame denial and no-referrer. Inline styles are currently permitted for React styles; do not casually weaken CSP.
+- API tokens are stored as a SHA-256 hash plus AES-GCM ciphertext (key derived from `BETTER_AUTH_SECRET`) so only the signed-in owner can copy one again; never store/log plaintext, and audit create/update/reveal/rotate/revoke. Token management, DELETE, backup restore and test emails need the relevant Admin permission.
 - Do not store full card numbers, expiry dates, CVVs, bank credentials, OTPs, magic links or unnecessary sensitive data. Do not log email bodies or raw sensitive provider responses.
 - IDs are not authorization; test cross-user access and validate child/join ownership.
 - Treat imports, backups, notes, merchants and external feeds as untrusted; escape output and neutralize spreadsheet formula text.
@@ -120,7 +121,7 @@
 ## 90 - Database ownership migrations and atomicity
 
 - Every financial/settings query/mutation filters authenticated `user_id`, including joins, aggregates, updates, deletes, exports and restore validation. IDs never replace ownership checks.
-- Migration `0018_row_level_security` creates `NOLOGIN` role `finance_app` (`NOBYPASSRLS`), grants it table access, and enables forced row security on every table. Financial and settings policies allow a row only when `user_id` equals `app.user_id`. An unset setting matches nothing. Auth-table policies allow the login email, the session token, or the passkey credential for that request. Audit rows with a null `user_id` can be inserted only while `app.audit_pre_user` is set, and they are not readable. `packages/db/seed.ts` sets `app.user_id` for the user it seeds.
+- Migration `0018_row_level_security` creates `NOLOGIN` role `finance_app` (`NOBYPASSRLS`), grants it table access, and enables forced row security on every table. Financial and settings policies allow a row only when `user_id` equals `app.user_id`. An unset setting matches nothing. Auth-table policies allow the login email, the session token, the passkey credential, or a presented API-token hash (which unlocks only that `api_tokens` row and its owner) for that request. Audit rows with a null `user_id` can be inserted only while `app.audit_pre_user` is set, and they are not readable. `packages/db/seed.ts` sets `app.user_id` for the user it seeds.
 - New user-owned tables include `user_id`, a forced policy, and a grant to `finance_app`. Enforce relevant foreign keys, unique constraints and checks. Verify referenced account/provider/category/client/card ownership before writing.
 - Schema changes update `packages/db/src/schema/`, reviewed SQL migrations and Drizzle metadata. Generate with `db:generate`; review defaults/backfills/checks and existing-data compatibility. Do not rewrite applied history.
 - `scripts/migrations.mjs` and the PGlite server consume the ordered migration journal. Keep metadata/SQL consistent and test the actual chain.
@@ -131,7 +132,7 @@
 
 ## 100 - Audit events and user settings
 
-- `audit_events` records login, OTP requested, bulk balance update, delete, and restore.
+- `audit_events` records login, OTP requested, bulk balance update, delete, restore, and API-token create/update/reveal/rotate/revoke.
 - Never store the OTP, magic link, or a secret in `detail`.
 - `OTP_TEST_HOOK=1` works only when `WEB_ORIGIN` is `http://` and is not `finance.humza.website`.
 - Do not set that flag in production `wrangler.toml`.
@@ -423,7 +424,7 @@
 
 ## 280 - PWA offline shell and quick update
 
-- `requireAuth` covers every `/api/*` route except `/api/health` and `/api/auth/*`.
+- `requireAuth` covers every `/api/*` route except `/api/health`, `/api/auth/*` and the public `/api/agent-guide`; Bearer API tokens are checked per endpoint resource/action there.
 - Create the auth client inside the request from `c.env`.
 - Do not add CORS.
 - The service worker (`apps/web/src/sw`) caches only the static shell and hashed assets; it must never cache `/api/*`, non-GET or cross-origin requests, and offline pages show `offline.html`, never stale numbers.

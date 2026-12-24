@@ -3,7 +3,9 @@ import { registerReportRoutes } from './reports/routes';
 import { registerPennyChallengeRoutes } from './penny-challenge/routes';
 import {
   accounts,
+  apiTokens,
   createAuthDb,
+  user as userTable,
   setRlsUser,
   verification,
   type FinanceAuthDb,
@@ -53,6 +55,10 @@ import { registerSpendingRoutes } from './spending/routes';
 import { registerBillRoutes } from './bills/routes';
 import { registerNetWorthRoutes } from './net-worth/routes';
 import { registerNotificationRoutes } from './notifications/routes';
+import { registerTokenRoutes } from './tokens/routes';
+import { registerMcpRoutes } from './tokens/mcp';
+import { hashToken } from './tokens/crypto';
+import { hasPermission, matchEndpoint, normalisePermissions, type ApiPermissions } from '@finance/shared';
 import type { NotificationEmail } from './notifications/email';
 
 export type ApiBindings = {
@@ -67,6 +73,7 @@ export type ApiBindings = {
 type AppVars = {
   user: { id: string; email: string; name: string };
   db: FinanceAuthDb;
+  apiToken?: { id: string; name: string; permissions: ApiPermissions };
   /** Set by a route that streams its body; the pool closes when the stream ends. */
   keepDbOpen?: boolean;
 };
@@ -256,6 +263,50 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
 
   app.use('/api/*', async (c, next) => {
     if (isPublic(c.req.path)) return next();
+    const bearer = c.req.header('authorization')?.match(/^Bearer\s+(fin_live_\S+)$/i)?.[1];
+    if (bearer) {
+      const deps = getDeps(c.env);
+      const opened = await deps.openDb();
+      let release = opened.end;
+      try {
+        const tokenHash = await hashToken(bearer);
+        await opened.setContext?.({ apiTokenHash: tokenHash });
+        const [row] = await opened.db
+          .select({ token: apiTokens, owner: userTable })
+          .from(apiTokens)
+          .innerJoin(userTable, eq(userTable.id, apiTokens.userId))
+          .where(eq(apiTokens.tokenHash, tokenHash))
+          .limit(1);
+        if (!row || row.token.revokedAt || (row.token.expiresAt && row.token.expiresAt.getTime() <= Date.now())) {
+          return c.json({ error: 'Unauthorized' }, 401);
+        }
+        const permissions = normalisePermissions(row.token.permissions);
+        if (c.req.path !== '/api/mcp') {
+          const endpoint = matchEndpoint(c.req.method, c.req.path);
+          if (!endpoint) return c.json({ error: 'Not found' }, 404);
+          if (!hasPermission(permissions, endpoint.resource, endpoint.action)) {
+            return c.json({ error: `Token lacks ${endpoint.action} permission for ${endpoint.resource}. Enable it in Settings → API tokens.`, resource: endpoint.resource, action: endpoint.action }, 403);
+          }
+        }
+        await opened.setContext?.({ apiTokenHash: tokenHash, userId: row.owner.id });
+        if (!row.token.lastUsedAt || Date.now() - row.token.lastUsedAt.getTime() > 60_000) {
+          await opened.db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, row.token.id)).catch(() => undefined);
+        }
+        c.set('user', { id: row.owner.id, email: row.owner.email, name: row.owner.name });
+        c.set('db', opened.db);
+        c.set('apiToken', { id: row.token.id, name: row.token.name, permissions });
+        await next();
+        const body = c.res.body;
+        if (c.get('keepDbOpen') && body && release) {
+          const end = release;
+          release = undefined;
+          c.res = new Response(body.pipeThrough(new TransformStream({ flush: () => end() })), c.res);
+        }
+      } finally {
+        await release?.();
+      }
+      return;
+    }
     if (!c.req.header('cookie')) {
       return c.json({ error: 'Unauthorized' }, 401);
     }
@@ -354,6 +405,8 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
   registerIncomeRoutes(app);
   registerReportRoutes(app);
   registerNotificationRoutes(app, getDeps);
+  registerTokenRoutes(app, getDeps);
+  registerMcpRoutes(app);
 
   app.onError((error, c) => {
     const response =
@@ -416,7 +469,7 @@ function requestHeaders(incoming: Headers, webOrigin: string): Headers {
 }
 
 function isPublic(path: string): boolean {
-  return path === '/api/health' || path.startsWith('/api/auth');
+  return path === '/api/health' || path === '/api/agent-guide' || path.startsWith('/api/auth');
 }
 
 export const app = createApp((env) => {
