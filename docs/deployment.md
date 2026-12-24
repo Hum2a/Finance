@@ -28,3 +28,14 @@ GitHub Actions must be enabled. For fully automatic releases, the production env
 Open **Actions → CI → Run workflow**, choose `main`, and run it to retry the current commit. Rerunning an older commit verifies its checks but skips releasing it if main has advanced. Fix a failed check with a new commit rather than bypassing it. Release failures appear in the production job and do not count as successful deployments.
 
 The release preflight has unit coverage for current main pushes/manual retries, older commits, branches, tags, pull requests and required credentials. [GitHub concurrency documentation](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency) describes the pending-run behaviour.
+
+## Migration rollback, forward-fix & disaster recovery
+
+Finance intentionally runs a **single production Worker** (no staging/preview site) with local PGlite + Vitest verification before merge.
+
+1. **Additive migrations first**: never rewrite or delete an applied migration in `packages/db/migrations/`. Prefer forward-fix migrations over destructive down-migrations.
+2. **Before risky migrations**: create a Neon branch snapshot so you can compare or restore point-in-time if needed.
+3. **Worker rollback**: rolling back the Worker in Cloudflare does **not** roll back Postgres migrations. Confirm schema compatibility with the previous Worker version first.
+4. **Point-in-time recovery (Neon)**: use Neon's point-in-time restore onto a new branch, verify row counts and RLS (`select set_config('app.user_id', '<id>', false);`), then swap `DATABASE_URL` deliberately in both GitHub `production` secrets and Worker secrets.
+5. **Health verification**: check `GET /api/health` (fast liveness) and `GET /api/health?deep=1` (DB connectivity, migrations table, KV binding, Resend key configured).
+6. **Secret rotation**: `npm run secrets:rotate-auth` invalidates existing sessions and re-keys future token encryptions — plan token rotation alongside auth-secret rotation so Settings copy continues to work.
