@@ -7,7 +7,7 @@ alwaysApply: true
 
 ## 100 - Audit events and user settings
 
-- `audit_events` records login, OTP requested, bulk balance update, delete, and restore.
+- `audit_events` records login, OTP requested, bulk balance update, delete, restore, and API-token create/update/reveal/rotate/revoke.
 - Never store the OTP, magic link, or a secret in `detail`.
 - `OTP_TEST_HOOK=1` works only when `WEB_ORIGIN` is `http://` and is not `finance.humza.website`.
 - Do not set that flag in production `wrangler.toml`.

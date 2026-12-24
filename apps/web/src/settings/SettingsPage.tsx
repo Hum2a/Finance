@@ -18,6 +18,7 @@ import { ProviderLicences } from './ProviderLicences';
 import { PasskeySettings } from './PasskeySettings';
 import { IsaSettings } from './IsaSettings';
 import { TaxSettings } from './TaxSettings';
+import { TokenSettings } from './TokenSettings';
 
 const options: {
   key: keyof NotificationSettings;
@@ -271,6 +272,7 @@ export function SettingsPage() {
         <ProviderLicences />
         <TaxSettings />
         <PasskeySettings />
+        <TokenSettings />
       </div>
     </div>
   );

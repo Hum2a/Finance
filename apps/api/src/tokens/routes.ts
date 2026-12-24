@@ -1,0 +1,90 @@
+import { apiTokens } from '@finance/db';
+import {
+  apiTokenCreateSchema, apiTokenSummarySchema, apiTokenUpdateSchema,
+  normalisePermissions, type ApiTokenSummary,
+} from '@finance/shared';
+import { and, desc, eq, isNull } from 'drizzle-orm';
+import type { Hono } from 'hono';
+import type { ApiEnv, AppDeps } from '../app';
+import { recordAudit } from '../audit';
+import { clientIp } from '../auth/rate-limit';
+import { actor, HttpError, parseInput, readJson } from '../savings/http';
+import { decryptToken, encryptToken, generateToken, hashToken } from './crypto';
+
+type Row = typeof apiTokens.$inferSelect;
+export function summarise(row: Row): ApiTokenSummary {
+  return apiTokenSummarySchema.parse({
+    id: row.id, name: row.name, prefix: row.tokenPrefix,
+    permissions: normalisePermissions(row.permissions),
+    expiresAt: row.expiresAt?.toISOString() ?? null,
+    lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+    revokedAt: row.revokedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+  });
+}
+
+export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bindings']) => AppDeps) {
+  app.get('/api/tokens', async (c) => {
+    const { db, userId } = actor(c);
+    const rows = await db.select().from(apiTokens).where(eq(apiTokens.userId, userId)).orderBy(desc(apiTokens.createdAt));
+    return c.json({ tokens: rows.map(summarise) });
+  });
+  app.post('/api/tokens', async (c) => {
+    const { db, userId } = actor(c);
+    const input = parseInput(apiTokenCreateSchema, await readJson(c));
+    const token = generateToken();
+    const [row] = await db.insert(apiTokens).values({
+      id: crypto.randomUUID(), userId, name: input.name,
+      tokenHash: await hashToken(token),
+      tokenCiphertext: await encryptToken(getDeps(c.env).secret, token),
+      tokenPrefix: `${token.slice(0, 12)}…${token.slice(-4)}`,
+      permissions: normalisePermissions(input.permissions),
+      expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+    }).returning();
+    await recordAudit(db, { userId, action: 'api_token_created', entity: 'api_token', entityId: row!.id, detail: { name: row!.name }, ip: clientIp(c.req.raw.headers) });
+    return c.json({ token: summarise(row!), plaintext: token }, 201);
+  });
+  app.patch('/api/tokens/:id', async (c) => {
+    const { db, userId } = actor(c);
+    const input = parseInput(apiTokenUpdateSchema, await readJson(c));
+    const [row] = await db.update(apiTokens).set({
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.permissions !== undefined ? { permissions: normalisePermissions(input.permissions) } : {}),
+      ...(input.expiresAt !== undefined ? { expiresAt: input.expiresAt ? new Date(input.expiresAt) : null } : {}),
+      updatedAt: new Date(),
+    }).where(and(eq(apiTokens.userId, userId), eq(apiTokens.id, c.req.param('id')), isNull(apiTokens.revokedAt))).returning();
+    if (!row) throw new HttpError(404, 'Token not found.');
+    await recordAudit(db, { userId, action: 'api_token_updated', entity: 'api_token', entityId: row.id, detail: { name: row.name }, ip: clientIp(c.req.raw.headers) });
+    return c.json({ token: summarise(row) });
+  });
+  app.delete('/api/tokens/:id', async (c) => {
+    const { db, userId } = actor(c);
+    const [row] = await db.update(apiTokens).set({ revokedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(apiTokens.userId, userId), eq(apiTokens.id, c.req.param('id')), isNull(apiTokens.revokedAt))).returning();
+    if (!row) throw new HttpError(404, 'Token not found.');
+    await recordAudit(db, { userId, action: 'api_token_revoked', entity: 'api_token', entityId: row.id, detail: { name: row.name }, ip: clientIp(c.req.raw.headers) });
+    return c.json({ token: summarise(row) });
+  });
+  app.post('/api/tokens/:id/reveal', async (c) => {
+    const { db, userId } = actor(c);
+    const [row] = await db.select().from(apiTokens)
+      .where(and(eq(apiTokens.userId, userId), eq(apiTokens.id, c.req.param('id')), isNull(apiTokens.revokedAt)));
+    if (!row) throw new HttpError(404, 'Token not found.');
+    const plaintext = await decryptToken(getDeps(c.env).secret, row.tokenCiphertext);
+    await recordAudit(db, { userId, action: 'api_token_revealed', entity: 'api_token', entityId: row.id, detail: { name: row.name }, ip: clientIp(c.req.raw.headers) });
+    return c.json({ plaintext });
+  });
+  app.post('/api/tokens/:id/rotate', async (c) => {
+    const { db, userId } = actor(c);
+    const token = generateToken();
+    const [row] = await db.update(apiTokens).set({
+      tokenHash: await hashToken(token),
+      tokenCiphertext: await encryptToken(getDeps(c.env).secret, token),
+      tokenPrefix: `${token.slice(0, 12)}…${token.slice(-4)}`,
+      updatedAt: new Date(),
+    }).where(and(eq(apiTokens.userId, userId), eq(apiTokens.id, c.req.param('id')), isNull(apiTokens.revokedAt))).returning();
+    if (!row) throw new HttpError(404, 'Token not found.');
+    await recordAudit(db, { userId, action: 'api_token_rotated', entity: 'api_token', entityId: row.id, detail: { name: row.name }, ip: clientIp(c.req.raw.headers) });
+    return c.json({ token: summarise(row), plaintext: token });
+  });
+}

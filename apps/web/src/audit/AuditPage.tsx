@@ -14,6 +14,11 @@ const LABELS: Record<AuditEvent['action'], string> = {
   rollover: 'Rollover',
   passkey_added: 'Passkey added',
   passkey_removed: 'Passkey removed',
+  api_token_created: 'API token created',
+  api_token_updated: 'API token updated',
+  api_token_revoked: 'API token revoked',
+  api_token_revealed: 'API token copied',
+  api_token_rotated: 'API token rotated',
 };
 
 export function AuditPage() {

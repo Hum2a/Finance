@@ -15,6 +15,7 @@ import { referenceRates } from './reference';
 import { forecastSettings, goalAccounts, goals } from './planning';
 import { budgets, categories, categoryRules, importPresets, imports, transactions } from './spending';
 import { AUTH_SCHEMA_SQL } from './sql';
+import { apiTokens } from './api-tokens';
 
 export const schema = {
   bills, billRevisions, billOccurrencesTable, billAllocations, billAttention,
@@ -41,6 +42,7 @@ export const schema = {
   transactions,
   budgets,
   importPresets,
+  apiTokens,
 };
 
 export { account, authSchema, passkey, session, user, verification } from './auth';
@@ -69,3 +71,4 @@ export { AUTH_SCHEMA_SQL };
 
 export { clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments } from './income';
 export { bills, billRevisions, billOccurrencesTable, billAllocations, billAttention } from './bills';
+export { apiTokens } from './api-tokens';

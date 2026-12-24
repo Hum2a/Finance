@@ -17,7 +17,7 @@ alwaysApply: true
 - Cookies are first-party.
 - Do not add CORS for the web app.
 - `createDb` is Neon HTTP and has no session. `createAuthDb` pins one connection (`max: 1`), runs `SET ROLE finance_app`, and is transaction-capable. Row-level settings are set on that connection and cleared at the start of the next request. Use it for request and scheduled work; do not attempt interactive transactions with the HTTP client. Both include savings schema; Better Auth receives only `authSchema` (its `account` is not a savings account).
-- Reuse `createApp` dependency injection and registered feature routes. The existing auth middleware (requireAuth boundary) protects business endpoints; do not bypass it in new registrars or tests.
+- Reuse `createApp` dependency injection and registered feature routes. The existing auth middleware (requireAuth boundary) protects business endpoints; do not bypass it in new registrars or tests. It also accepts `Authorization: Bearer fin_live_…` API tokens: every endpoint must be catalogued in `API_ENDPOINTS` (`@finance/shared`) with one resource + read/write/admin action, enforced in middleware and via MCP `finance_call_endpoint` dispatch through the real API.
 - Release pooled clients when requests finish. Streaming routes set `keepDbOpen` so database cleanup waits for response completion; preserve failure cleanup.
 - Shared security headers apply to API errors too. Private financial responses/reports must not become cacheable to improve performance.
 - Scheduled work constructs its own dependencies per invocation. Never capture request bindings into reusable module-scope database/auth state.

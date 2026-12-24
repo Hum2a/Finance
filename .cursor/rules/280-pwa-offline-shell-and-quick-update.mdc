@@ -7,7 +7,7 @@ alwaysApply: true
 
 ## 280 - PWA offline shell and quick update
 
-- `requireAuth` covers every `/api/*` route except `/api/health` and `/api/auth/*`.
+- `requireAuth` covers every `/api/*` route except `/api/health`, `/api/auth/*` and the public `/api/agent-guide`; Bearer API tokens are checked per endpoint resource/action there.
 - Create the auth client inside the request from `c.env`.
 - Do not add CORS.
 - The service worker (`apps/web/src/sw`) caches only the static shell and hashed assets; it must never cache `/api/*`, non-GET or cross-origin requests, and offline pages show `offline.html`, never stale numbers.

@@ -65,3 +65,4 @@ export { budgets, categories, categoryRules, importPresets, imports, transaction
 
 export { clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments } from './schema/income';
 export { bills, billRevisions, billOccurrencesTable, billAllocations, billAttention } from './schema/bills';
+export { apiTokens } from './schema/api-tokens';
