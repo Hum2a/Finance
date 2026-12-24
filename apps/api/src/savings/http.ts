@@ -4,11 +4,11 @@ import type { ZodType, ZodTypeDef } from 'zod';
 import type { ApiEnv } from '../app';
 
 export class HttpError extends Error {
-  readonly status: 400 | 401 | 404 | 409;
+  readonly status: 400 | 401 | 403 | 404 | 409;
 
   readonly issues?: unknown;
 
-  constructor(status: 400 | 401 | 404 | 409, message: string, issues?: unknown) {
+  constructor(status: 400 | 401 | 403 | 404 | 409, message: string, issues?: unknown) {
     super(message);
     this.name = 'HttpError';
     this.status = status;

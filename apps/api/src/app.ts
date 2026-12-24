@@ -15,10 +15,11 @@ import {
   LOGIN_MESSAGE,
   RATE_LIMIT_MESSAGE,
   applySecurityHeaders,
+  deepHealthResponseSchema,
   healthResponseSchema,
   loginRequestSchema,
 } from '@finance/shared';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { APIError } from 'better-auth/api';
 import { recordAudit, recordOtpRequested } from './audit';
@@ -118,9 +119,45 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
     }
   });
 
-  app.get('/api/health', (c) => {
-    const body = healthResponseSchema.parse({ ok: true as const });
-    return c.json(body);
+  app.get('/api/health', async (c) => {
+    const deep = c.req.query('deep') === '1' || c.req.query('deep') === 'true';
+    if (!deep) {
+      const body = healthResponseSchema.parse({ ok: true as const });
+      return c.json(body);
+    }
+    c.header('Cache-Control', 'no-store');
+    const deps = getDeps(c.env);
+    let dbStatus: 'ok' | 'error' = 'error';
+    let migrationStatus: 'ok' | 'error' = 'error';
+    let opened: OpenedDb | undefined;
+    try {
+      opened = await deps.openDb();
+      await opened.db.execute(sql`select 1`);
+      dbStatus = 'ok';
+      try {
+        await opened.db.execute(sql`select 1 from __drizzle_migrations limit 1`);
+        migrationStatus = 'ok';
+      } catch {
+        try {
+          await opened.db.execute(sql`select 1 from drizzle.__drizzle_migrations limit 1`);
+          migrationStatus = 'ok';
+        } catch {
+          migrationStatus = 'error';
+        }
+      }
+    } catch {
+      dbStatus = 'error';
+    } finally {
+      await opened?.end?.().catch(() => undefined);
+    }
+    const kvStatus: 'ok' | 'missing' = c.env?.RATE_LIMIT ? 'ok' : 'missing';
+    const resendStatus: 'configured' | 'missing' = deps.resendApiKey ? 'configured' : 'missing';
+    const ok = dbStatus === 'ok';
+    const payload = deepHealthResponseSchema.parse({
+      ok,
+      checks: { db: dbStatus, migrations: migrationStatus, kv: kvStatus, resend: resendStatus },
+    });
+    return c.json(payload, ok ? 200 : 503);
   });
 
   app.post('/api/auth/login/request', async (c) => {
