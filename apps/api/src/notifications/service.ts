@@ -9,6 +9,7 @@ import {
   notificationLog,
   providers,
   rateHistory,
+  transactions,
   userSettings,
   payrollSources, payrollPayments,
 } from '@finance/db';
@@ -17,7 +18,7 @@ import {
   DEFAULT_NOTIFICATION_SETTINGS,
   freelanceProfitByYear,
   activityBalances,
-  incomePreferencesSchema, resolvePayrollIncome, employmentIncomeByYear,
+  importedInterestEntries, incomePreferencesSchema, resolvePayrollIncome, employmentIncomeByYear, ukTaxYear,
   REMINDER_CHECKS,
   newReminders,
   notificationSettingsSchema,
@@ -88,7 +89,7 @@ export async function loadReminderContext(
     expenseRows,
     payments,
     latest,
-    sourceRows, salaryRows,
+    sourceRows, salaryRows, transactionRows,
   ] = await Promise.all([
     db.select().from(accounts).where(eq(accounts.userId, userId)),
     db.select().from(providers).where(eq(providers.userId, userId)),
@@ -108,8 +109,28 @@ export async function loadReminderContext(
     latestBalancesForUser(db, userId, today),
     db.select().from(payrollSources).where(eq(payrollSources.userId, userId)),
     db.select().from(payrollPayments).where(eq(payrollPayments.userId, userId)),
+    db.select().from(transactions).where(eq(transactions.userId, userId)),
   ]);
-  const activityEntries = entries.map(contributionJson);
+  const activityEntries = [
+    ...entries.map(contributionJson),
+    // Imported interest transactions count toward PSA like logged interest.
+    ...importedInterestEntries(transactionRows, entries).map((entry, index) => ({
+      id: `imported-interest:${index}:${entry.accountId}:${entry.contributedOn}`,
+      userId,
+      accountId: entry.accountId,
+      amountPence: entry.amountPence,
+      contributedOn: entry.contributedOn,
+      taxYear: ukTaxYear(entry.contributedOn),
+      bonusForTaxYear: null,
+      isIsaSubscription: false,
+      note: 'Imported interest',
+      kind: entry.kind,
+      affectsBalance: false,
+      isPlanned: false,
+      transferId: null,
+      isaTreatment: 'none' as const,
+    })),
+  ];
   const preferences = incomePreferencesSchema.parse(settings[0] ?? {});
   const resolved = resolvePayrollIncome(preferences, salaryRows, today);
   const potId = settings[0]?.taxPotAccountId ?? null;
