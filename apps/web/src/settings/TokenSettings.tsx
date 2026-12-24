@@ -252,6 +252,17 @@ export function TokenSettings() {
       {tokens.isPending ? <p className="hint">Loading tokens…</p> : null}
       {tokens.isError ? <p role="alert" className="form-error">Could not load your tokens.</p> : null}
       {tokens.data && tokens.data.length === 0 ? <p className="hint">No tokens yet. Create one above for your first agent.</p> : null}
+      {tokens.data && tokens.data.length > 0 && (() => {
+        const active = tokens.data.filter((t) => !t.revokedAt);
+        const neverExpires = active.filter((t) => !t.expiresAt).length;
+        const neverUsed = active.filter((t) => !t.lastUsedAt).length;
+        const revokedCount = tokens.data.length - active.length;
+        return (
+          <p className="hint" data-testid="token-usage-summary">
+            {active.length} active · {neverUsed} never used · {neverExpires} never expire · {revokedCount} revoked
+          </p>
+        );
+      })()}
       <ul className="plain token-list">
         <AnimatePresence initial={false}>
           {(tokens.data ?? []).map((token) => (

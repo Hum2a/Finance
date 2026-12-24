@@ -28,6 +28,7 @@ const TOOLS = [
   { name: 'finance_whoami', description: 'Token owner, token name and exact per-resource permissions.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'finance_list_endpoints', description: 'Every Finance endpoint this token may call, grouped by resource, with required permission.', inputSchema: { type: 'object', properties: { resource: { type: 'string', description: 'Optional resource id filter, e.g. bills' }, limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Page size (default 100)' }, offset: { type: 'integer', minimum: 0, description: 'Pagination offset (default 0)' } }, additionalProperties: false } },
   { name: 'finance_call_endpoint', description: 'Call a Finance API endpoint (see finance_list_endpoints). Money is integer pence.', inputSchema: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string', description: 'e.g. /api/bills' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' }, maxChars: { type: 'integer', minimum: 1000, maximum: HARD_MAX_CHARS, description: 'Optional response truncation limit (default 60000)' } }, required: ['method', 'path'], additionalProperties: false } },
+  { name: 'finance_batch_call', description: 'Execute up to 10 Finance API calls with explicit per-item partial-failure results.', inputSchema: { type: 'object', properties: { calls: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' } }, required: ['method', 'path'], additionalProperties: false } } }, required: ['calls'], additionalProperties: false } },
   { name: 'finance_agent_guide', description: 'How to use Finance MCP, permissions and starting points.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
 ];
 
@@ -163,6 +164,48 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
         let parsed: unknown = raw;
         try { parsed = JSON.parse(raw); } catch { /* CSV/text stays text */ }
         return reply(textResult({ status: response.status, ok: response.ok, body: parsed }, !response.ok));
+      }
+      if (name === 'finance_batch_call') {
+        const calls = Array.isArray(args.calls) ? args.calls.slice(0, 10) : [];
+        if (calls.length === 0) return reply(textResult({ error: 'calls must be a non-empty array (max 10).' }, true));
+        const results: { index: number; method: string; path: string; ok: boolean; status: number; body: unknown }[] = [];
+        let succeeded = 0;
+        let failed = 0;
+        for (let i = 0; i < calls.length; i += 1) {
+          const item = (calls[i] ?? {}) as Record<string, unknown>;
+          const method = String(item.method ?? 'GET').toUpperCase();
+          const path = String(item.path ?? '');
+          if (!path.startsWith('/api/') || path.startsWith('/api/mcp') || path.startsWith('/api/auth')) {
+            results.push({ index: i, method, path, ok: false, status: 400, body: { error: 'Invalid path' } });
+            failed += 1;
+            continue;
+          }
+          const endpoint = matchEndpoint(method, path);
+          if (!endpoint) {
+            results.push({ index: i, method, path, ok: false, status: 404, body: { error: 'Unknown endpoint' } });
+            failed += 1;
+            continue;
+          }
+          if (!hasPermission(permissions, endpoint.resource, endpoint.action)) {
+            results.push({ index: i, method, path, ok: false, status: 403, body: { error: `Token lacks ${endpoint.action} permission for ${endpoint.resource}.` } });
+            failed += 1;
+            continue;
+          }
+          const query = new URLSearchParams();
+          if (item.query && typeof item.query === 'object') for (const [k, v] of Object.entries(item.query as Record<string, unknown>)) query.set(k, String(v));
+          const url = `https://finance.humza.website${path}${query.size ? `?${query}` : ''}`;
+          const headers = new Headers(c.req.raw.headers);
+          headers.set('content-type', 'application/json');
+          headers.delete('cookie');
+          headers.delete('content-length');
+          const res = await app.request(url, { method, headers, body: method === 'GET' || method === 'DELETE' ? null : JSON.stringify(item.body ?? {}) }, c.env);
+          const raw = await res.text();
+          let parsed: unknown = raw;
+          try { parsed = JSON.parse(raw); } catch { /* text stays text */ }
+          results.push({ index: i, method, path, ok: res.ok, status: res.status, body: parsed });
+          if (res.ok) succeeded += 1; else failed += 1;
+        }
+        return reply(textResult({ succeeded, failed, total: results.length, results }, failed > 0 && succeeded === 0));
       }
       return reply(textResult({ error: `Unknown tool ${name}` }, true));
     } catch {
