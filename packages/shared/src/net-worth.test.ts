@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { creditBalance, creditCardSchema, creditEntrySchema, creditStatementSchema } from './credit';
+import { creditBalance, creditBalanceSnapshotSchema, creditCardSchema, creditEntrySchema, creditStatementSchema } from './credit';
 import { eachCalendarDate } from './calendar';
 import { forecastSavings } from './forecast';
 import { fscsExposure } from './fscs';
@@ -127,9 +127,17 @@ describe('creditBalanceSeries', () => {
     const statements = [
       creditStatementSchema.parse({ id: 's', userId: 'u', cardId: 'card', statementOn: '2026-01-15', dueOn: '2026-02-10', balancePence: 20_000, minimumPence: 500, createdAt: '2026-01-15T00:00:00.000Z' }),
     ];
+    const snapshots = [
+      // Same day as the statement: the closing snapshot wins the tie.
+      creditBalanceSnapshotSchema.parse({ id: 'snap', userId: 'u', cardId: 'card', recordedOn: '2026-01-15', balancePence: 21_000, createdAt: '2026-01-15T00:00:00.000Z' }),
+      creditBalanceSnapshotSchema.parse({ id: 'snap2', userId: 'u', cardId: 'card', recordedOn: '2026-01-28', balancePence: 9_000, source: 'emma', createdAt: '2026-01-28T00:00:00.000Z' }),
+    ];
     const dates = eachCalendarDate('2026-01-01', '2026-01-31');
     expect(creditBalanceSeries(card, entries, statements, '2026-01-01', '2026-01-31')).toEqual(
       dates.map((date) => creditBalance(card, entries, statements, date)),
     );
+    expect(
+      creditBalanceSeries(card, entries, statements, '2026-01-01', '2026-01-31', snapshots),
+    ).toEqual(dates.map((date) => creditBalance(card, entries, statements, date, snapshots)));
   });
 });

@@ -403,7 +403,8 @@ export function CreditPlanningForm({
   const [override, setOverride] = useState(
     pounds(base.months.find((row) => row.month === month)?.targetPence),
   );
-  const balance = creditCardFigures(card, data.entries, data.statements, data.asOf).balancePence;
+  const balance = creditCardFigures(card, data.entries, data.statements, data.asOf, data.balanceSnapshots ?? [])
+    .balancePence;
   const zeroPromo = [
     card.purchasePromoAprBps === 0 ? card.purchasePromoEndsOn : null,
     card.transferPromoAprBps === 0 ? card.transferPromoEndsOn : null,

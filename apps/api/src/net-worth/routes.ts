@@ -1,4 +1,4 @@
-import { accounts, balanceSnapshots, contributions, creditCards, creditEntries, creditStatements } from '@finance/db';
+import { accounts, balanceSnapshots, contributions, creditBalanceSnapshots, creditCards, creditEntries, creditStatements } from '@finance/db';
 import {
   accountCategory,
   activityBalances,
@@ -10,7 +10,7 @@ import {
 import { and, eq, isNull, lte } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import type { ApiEnv } from '../app';
-import { creditCardJson, creditEntryJson, creditStatementJson } from '../credit/rows';
+import { creditBalanceSnapshotJson, creditCardJson, creditEntryJson, creditStatementJson } from '../credit/rows';
 import { actor, parseInput } from '../savings/http';
 import { contributionJson } from '../savings/rows';
 
@@ -22,7 +22,7 @@ export function registerNetWorthRoutes(app: Hono<ApiEnv>): void {
   app.get('/api/net-worth/history', async (c) => {
     const { db, userId } = actor(c);
     const query = parseInput(balanceHistoryQuerySchema, { from: c.req.query('from'), to: c.req.query('to') });
-    const [accountRows, snapshots, entries, cards, cardEntries, statements] = await Promise.all([
+    const [accountRows, snapshots, entries, cards, cardEntries, statements, cardSnapshots] = await Promise.all([
       db.select().from(accounts).where(and(eq(accounts.userId, userId), isNull(accounts.archivedAt))),
       db
         .select()
@@ -35,6 +35,7 @@ export function registerNetWorthRoutes(app: Hono<ApiEnv>): void {
       db.select().from(creditCards).where(and(eq(creditCards.userId, userId), isNull(creditCards.archivedAt))),
       db.select().from(creditEntries).where(eq(creditEntries.userId, userId)),
       db.select().from(creditStatements).where(eq(creditStatements.userId, userId)),
+      db.select().from(creditBalanceSnapshots).where(eq(creditBalanceSnapshots.userId, userId)),
     ]);
     const movements = entries.map(contributionJson);
     const series = (ids: string[]) =>
@@ -45,9 +46,10 @@ export function registerNetWorthRoutes(app: Hono<ApiEnv>): void {
     const liabilityIds = accountRows.filter((row) => accountCategory(row) === 'liability').map((row) => row.id);
     const parsedEntries = cardEntries.map(creditEntryJson);
     const parsedStatements = statements.map(creditStatementJson);
+    const parsedCardSnapshots = cardSnapshots.map(creditBalanceSnapshotJson);
     const cardSeries = cards
       .map(creditCardJson)
-      .map((card) => creditBalanceSeries(card, parsedEntries, parsedStatements, query.from, query.to));
+      .map((card) => creditBalanceSeries(card, parsedEntries, parsedStatements, query.from, query.to, parsedCardSnapshots));
     return c.json({
       from: query.from,
       to: query.to,

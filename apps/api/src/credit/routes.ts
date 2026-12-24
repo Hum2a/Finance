@@ -2,6 +2,7 @@ import {
   accounts,
   billAllocations,
   contributions,
+  creditBalanceSnapshots,
   creditCards,
   creditEntries,
   creditStatements,
@@ -9,6 +10,7 @@ import {
   type FinanceAuthDb,
 } from '@finance/db';
 import {
+  creditBalanceSnapshotBulkSchema,
   creditCardCreateSchema,
   creditEntryBulkSchema,
   creditEntryInputSchema,
@@ -28,7 +30,12 @@ import type { ApiEnv } from '../app';
 import { recordAudit } from '../audit';
 import { actor, HttpError, parseInput, readJson, write } from '../savings/http';
 import { accountJson, providerJson } from '../savings/rows';
-import { creditCardJson, creditEntryJson, creditStatementJson } from './rows';
+import {
+  creditBalanceSnapshotJson,
+  creditCardJson,
+  creditEntryJson,
+  creditStatementJson,
+} from './rows';
 
 type Store = Pick<FinanceAuthDb, 'select' | 'insert' | 'update' | 'delete'>;
 async function ownedCard(db: Store, userId: string, id: string, mutable = true, lock = false) {
@@ -200,6 +207,11 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
       .from(creditStatements)
       .where(eq(creditStatements.userId, userId))
       .orderBy(desc(creditStatements.statementOn));
+    const balanceSnapshots = await db
+      .select()
+      .from(creditBalanceSnapshots)
+      .where(eq(creditBalanceSnapshots.userId, userId))
+      .orderBy(desc(creditBalanceSnapshots.recordedOn));
     const cash = await db.select().from(accounts).where(eq(accounts.userId, userId));
     const banks = await db.select().from(providers).where(eq(providers.userId, userId));
     return c.json({
@@ -207,9 +219,73 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
       cards: cards.map(creditCardJson),
       entries: entries.map(creditEntryJson),
       statements: statements.map(creditStatementJson),
+      balanceSnapshots: balanceSnapshots.map(creditBalanceSnapshotJson),
       accounts: cash.map(accountJson),
       providers: banks.map(providerJson),
     });
+  });
+  app.post('/api/credit/balances/bulk', async (c) => {
+    const { db, userId } = actor(c);
+    const items = parseInput(creditBalanceSnapshotBulkSchema, await readJson(c));
+    const cardIds = [...new Set(items.map((item) => item.card_id))];
+    const saved = await write(() =>
+      db.transaction(async (tx) => {
+        const owned = await tx
+          .select({
+            id: creditCards.id,
+            openedOn: creditCards.openedOn,
+            archivedAt: creditCards.archivedAt,
+          })
+          .from(creditCards)
+          .where(and(eq(creditCards.userId, userId), inArray(creditCards.id, cardIds)))
+          .orderBy(asc(creditCards.id))
+          .for('update');
+        if (owned.length !== cardIds.length) throw new HttpError(404, 'Credit card not found');
+        const rows: (typeof creditBalanceSnapshots.$inferSelect)[] = [];
+        for (const item of items) {
+          const card = owned.find((row) => row.id === item.card_id)!;
+          if (card.archivedAt)
+            throw new HttpError(400, 'Restore the card before changing its history.');
+          if (item.recorded_on > londonDate())
+            throw new HttpError(400, 'Balance dates cannot be in the future.');
+          if (item.recorded_on < card.openedOn)
+            throw new HttpError(400, 'The balance date is before the card opened.');
+          const [row] = await tx
+            .insert(creditBalanceSnapshots)
+            .values({
+              id: crypto.randomUUID(),
+              userId,
+              cardId: item.card_id,
+              recordedOn: item.recorded_on,
+              balancePence: item.balance_pence,
+              source: item.source ?? 'manual',
+              note: item.note ?? null,
+            })
+            .onConflictDoUpdate({
+              target: [creditBalanceSnapshots.cardId, creditBalanceSnapshots.recordedOn],
+              set: {
+                balancePence: item.balance_pence,
+                ...(item.source !== undefined ? { source: item.source } : {}),
+                ...(item.note !== undefined ? { note: item.note } : {}),
+              },
+            })
+            .returning();
+          if (!row) throw new Error('Balance snapshot was not saved');
+          rows.push(row);
+        }
+        await recordAudit(tx, {
+          userId,
+          action: 'bulk_update',
+          entity: 'credit_balance_snapshot',
+          detail: {
+            count: items.length,
+            recordedOn: [...new Set(items.map((item) => item.recorded_on))],
+          },
+        });
+        return rows;
+      })
+    );
+    return c.json(saved.map(creditBalanceSnapshotJson));
   });
   app.post('/api/credit/cards', async (c) => {
     const { db, userId } = actor(c);
@@ -277,7 +353,15 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
           .where(and(eq(creditStatements.userId, userId), eq(creditStatements.cardId, id)))
           .orderBy(asc(creditStatements.statementOn))
           .limit(1);
-        if ([...historical, ...statements].some((row) => row.date < card.openedOn))
+        const snapshots = await tx
+          .select({ date: creditBalanceSnapshots.recordedOn })
+          .from(creditBalanceSnapshots)
+          .where(
+            and(eq(creditBalanceSnapshots.userId, userId), eq(creditBalanceSnapshots.cardId, id))
+          )
+          .orderBy(asc(creditBalanceSnapshots.recordedOn))
+          .limit(1);
+        if ([...historical, ...statements, ...snapshots].some((row) => row.date < card.openedOn))
           throw new HttpError(
             400,
             'The opening date would place existing history before the card opened.'

@@ -89,6 +89,30 @@ export const creditStatements = pgTable(
     ),
   ]
 );
+export const creditBalanceSnapshots = pgTable(
+  'credit_balance_snapshots',
+  {
+    id: text('id').primaryKey(),
+    userId: owner(),
+    cardId: text('card_id')
+      .notNull()
+      .references(() => creditCards.id, { onDelete: 'cascade' }),
+    recordedOn: date('recorded_on', { mode: 'string' }).notNull(),
+    balancePence: integer('balance_pence').notNull(),
+    source: text('source').notNull().default('manual'),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('credit_balance_snapshots_card_day_uidx').on(table.cardId, table.recordedOn),
+    index('credit_balance_snapshots_user_card_day_idx').on(
+      table.userId,
+      table.cardId,
+      table.recordedOn
+    ),
+    check('credit_balance_snapshots_source_ck', sql`source in ('manual','emma','api')`),
+  ]
+);
 export const creditEntries = pgTable(
   'credit_entries',
   {

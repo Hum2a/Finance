@@ -57,7 +57,7 @@ export {
   verification,
 } from './schema/index';
 export { AUTH_SCHEMA_SQL } from './schema/sql';
-export { creditCards, creditEntries, creditStatements } from './schema/credit';
+export { creditBalanceSnapshots, creditCards, creditEntries, creditStatements } from './schema/credit';
 export { notificationLog, userSettings } from './schema/notifications';
 export { referenceRates } from './schema/reference';
 export { forecastSettings, goalAccounts, goals } from './schema/planning';

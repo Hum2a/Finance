@@ -2,7 +2,7 @@ import { bills, billRevisions, billOccurrencesTable, billAllocations, billAttent
 import { clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments } from './income';
 import { auditEvents } from './audit';
 import { notificationLog, userSettings } from './notifications';
-import { creditCards, creditEntries, creditStatements } from './credit';
+import { creditBalanceSnapshots, creditCards, creditEntries, creditStatements } from './credit';
 import { authSchema } from './auth';
 import {
   accounts,
@@ -32,6 +32,7 @@ export const schema = {
   creditCards,
   creditEntries,
   creditStatements,
+  creditBalanceSnapshots,
   referenceRates,
   goals,
   goalAccounts,
@@ -63,7 +64,7 @@ export {
 } from './savings';
 export { auditEvents } from './audit';
 export { notificationLog, userSettings } from './notifications';
-export { creditCards, creditEntries, creditStatements } from './credit';
+export { creditBalanceSnapshots, creditCards, creditEntries, creditStatements } from './credit';
 export { referenceRates } from './reference';
 export { forecastSettings, goalAccounts, goals } from './planning';
 export { budgets, categories, categoryRules, importPresets, imports, transactions } from './spending';

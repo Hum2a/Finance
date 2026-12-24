@@ -2,7 +2,7 @@ import { clientSchema, invoiceSchema, expenseSchema, taxPaymentSchema, incomePre
 import { z } from 'zod';
 import { billSchema, billRevisionSchema, billOverrideSchema, billAllocationSchema, billAttentionSchema } from './bills';
 import { payrollSourceSchema, payrollPaymentSchema } from './payroll';
-import { creditCardSchema, creditEntrySchema, creditStatementSchema } from './credit';
+import { creditBalanceSnapshotSchema, creditCardSchema, creditEntrySchema, creditStatementSchema } from './credit';
 import {
   accountSchema,
   balanceSnapshotSchema,
@@ -49,6 +49,8 @@ export const backupSchema = z.object({
   creditCards: z.array(creditCardSchema).optional(),
   creditEntries: z.array(creditEntrySchema).optional(),
   creditStatements: z.array(creditStatementSchema).optional(),
+  // Backups from before balance snapshots restore with none.
+  creditBalanceSnapshots: z.array(creditBalanceSnapshotSchema).default([]),
   referenceRates: z.array(referenceRateSchema).optional(),
   goals: z.array(goalSchema).optional(),
   forecastSettings: forecastSettingsSchema.nullable().optional(),

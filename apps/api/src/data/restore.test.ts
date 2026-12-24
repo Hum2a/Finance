@@ -54,6 +54,7 @@ function accountBackup(name: string): Backup {
     balanceSnapshots: [],
     rateHistory: [],
     contributions: [],
+    creditBalanceSnapshots: [],
   };
 }
 

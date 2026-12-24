@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { eachCalendarDate } from './calendar';
 import { calendarDateSchema } from './savings';
-import type { CreditCard, CreditEntry, CreditStatement } from './credit';
+import type { CreditBalanceSnapshot, CreditCard, CreditEntry, CreditStatement } from './credit';
 import type { AccountType, IsaType } from './savings';
 
 /**
@@ -93,9 +93,10 @@ export function netWorth(
 
 /**
  * A card's balance on every date in [from, to] in one pass. Same rules as
- * `creditBalance`: the latest checkpoint (opening balance or statement) on or
- * before the date, plus posted movements after it. Null before the first
- * checkpoint.
+ * `creditBalance`: the latest checkpoint (opening balance, statement or
+ * closing balance snapshot; snapshot beats statement beats opening on a tie)
+ * on or before the date, plus posted movements after it. Null before the
+ * first checkpoint.
  */
 export function creditBalanceSeries(
   card: CreditCard,
@@ -103,11 +104,13 @@ export function creditBalanceSeries(
   statements: readonly CreditStatement[],
   from: string,
   to: string,
+  snapshots: readonly CreditBalanceSnapshot[] = [],
 ): (number | null)[] {
   const anchors = [
-    { statementOn: card.openingRecordedOn, balancePence: card.openingBalancePence, includeDay: card.openingBalanceTiming === 'start_of_day' },
-    ...statements.filter((row) => row.cardId === card.id).map((row) => ({ statementOn: row.statementOn, balancePence: row.balancePence, includeDay: false })),
-  ].sort((left, right) => left.statementOn.localeCompare(right.statementOn));
+    { statementOn: card.openingRecordedOn, balancePence: card.openingBalancePence, includeDay: card.openingBalanceTiming === 'start_of_day', priority: 0 },
+    ...statements.filter((row) => row.cardId === card.id).map((row) => ({ statementOn: row.statementOn, balancePence: row.balancePence, includeDay: false, priority: 1 })),
+    ...snapshots.filter((row) => row.cardId === card.id).map((row) => ({ statementOn: row.recordedOn, balancePence: row.balancePence, includeDay: false, priority: 2 })),
+  ].sort((left, right) => left.statementOn.localeCompare(right.statementOn) || left.priority - right.priority);
   const posted = entries
     .filter((entry) => entry.cardId === card.id && entry.status === 'posted' && entry.postedOn <= to)
     .sort((left, right) => left.postedOn.localeCompare(right.postedOn));

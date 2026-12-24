@@ -8,7 +8,7 @@ Open **Credit cards** to add a card using the issuer picker, including American 
 
 Debt is positive integer pence. Purchases, cash advances, interest and fees increase debt; repayments and refunds reduce it. A negative closing balance means the issuer holds money in credit for you. Debt and credit balances appear separately.
 
-Choose whether the opening balance is at the start of the day or at closing. A start-of-day balance includes new movements on that date, useful for a fresh card. A closing balance and dated statements already include that date's transactions. Later posted movements update debt until the next statement. Record historical transactions to explain spending and reconcile statements; do not count them twice by moving the opening checkpoint onto an earlier date without adjusting its balance.
+Choose whether the opening balance is at the start of the day or at closing. A start-of-day balance includes new movements on that date, useful for a fresh card. A closing balance and dated statements already include that date's transactions. Later posted movements update debt until the next checkpoint. A dated balance snapshot (recorded manually, from Emma, or via the API, one per card per day through `POST /api/credit/balances/bulk`) is a closing checkpoint like a statement: it already includes that day's movements, and on the same day it takes precedence over a statement, which takes precedence over the opening balance. Record historical transactions to explain spending and reconcile statements; do not count them twice by moving the opening checkpoint onto an earlier date without adjusting its balance.
 
 Pending charges reserve available credit without changing posted debt. Pending refunds and repayments do not free credit until confirmed. Planned entries are excluded; confirm the actual posted date when they happen. The Direct Debit setting records your arrangement and never posts a payment automatically.
 
@@ -46,8 +46,8 @@ Targets never post payments or move money. **Record actual repayment** uses the 
 
 Import up to 200 rows into one card with `date` (YYYY-MM-DD) and `amount` (pounds). Optional: `type`, `status`, `merchant`, `category`, `note`, `card_id`. Repayments and refunds can use positive input amounts; the preview converts them to reductions. Correct errors and review possible duplicates before saving. Import saves atomically. Linked cash repayments and balance transfers use their forms.
 
-Filtered CSV exports preserve exact dates, pounds and pence, categories, notes and linkage IDs. Full JSON and ZIP exports include all card, statement and movement data. Restore validates their relationships. A backup predating credit cards cannot replace an existing card workspace because it would omit its debt and linked cash records.
+Filtered CSV exports preserve exact dates, pounds and pence, categories, notes and linkage IDs. Full JSON and ZIP exports include all card, statement, balance-snapshot and movement data (`credit_balance_snapshots.csv` in the ZIP); backups from before balance snapshots restore with none. Restore validates their relationships. A backup predating credit cards cannot replace an existing card workspace because it would omit its debt and linked cash records.
 
 ## Publishing
 
-Apply pending migrations in journal order before publishing the updated app and API, including `0026_lean_madelyne_pryor.sql` for repayment planning/version fields. Local verification uses an isolated database and does not migrate production.
+Apply pending migrations in journal order before publishing the updated app and API, including `0026_lean_madelyne_pryor.sql` for repayment planning/version fields and `0028_naive_pixie.sql` for balance snapshots. Local verification uses an isolated database and does not migrate production.

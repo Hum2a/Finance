@@ -3,6 +3,7 @@ import {
   accounts,
   balanceSnapshots,
   contributions,
+  creditBalanceSnapshots,
   creditCards,
   creditEntries,
   creditStatements,
@@ -97,6 +98,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await db.delete(creditEntries);
+  await db.delete(creditBalanceSnapshots);
   await db.delete(creditStatements);
   await db.delete(creditCards);
   await db.delete(contributions);
@@ -370,6 +372,69 @@ describe('credit-card routes', () => {
       204
     );
     expect(await db.select().from(creditEntries)).toHaveLength(0);
+  });
+  it('upserts balance snapshots in bulk, rejects other users and invalid dates, and backs them up', async () => {
+    const bulk = (items: unknown) => app.request('/api/credit/balances/bulk', body(items));
+    const first = await bulk([
+      { card_id: 'card', recorded_on: today, balance_pence: 90000, source: 'emma', note: 'Emma' },
+      { card_id: 'destination', recorded_on: today, balance_pence: 5000 },
+    ]);
+    expect(first.status).toBe(200);
+    const saved = (await first.json()) as { id: string; source: string }[];
+    expect(saved.map((row) => row.source)).toEqual(['emma', 'manual']);
+    // Same card/day replaces the balance and keeps omitted source/note.
+    const again = await bulk([{ card_id: 'card', recorded_on: today, balance_pence: 85000 }]);
+    expect(again.status).toBe(200);
+    const rows = await db.select().from(creditBalanceSnapshots);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.cardId === 'card')).toMatchObject({
+      id: saved[0]!.id,
+      balancePence: 85000,
+      source: 'emma',
+      note: 'Emma',
+      userId: 'owner',
+    });
+    // Cross-user and invalid rows write nothing, even beside a valid row.
+    expect(
+      (await bulk([{ card_id: 'other-card', recorded_on: today, balance_pence: 1 }])).status
+    ).toBe(404);
+    expect(
+      (
+        await bulk([
+          { card_id: 'card', recorded_on: yesterday, balance_pence: 1 },
+          { card_id: 'other-card', recorded_on: today, balance_pence: 1 },
+        ])
+      ).status
+    ).toBe(404);
+    expect(
+      (await bulk([{ card_id: 'card', recorded_on: addCalendarDays(today, 1), balance_pence: 1 }]))
+        .status
+    ).toBe(400);
+    expect(
+      (await bulk([{ card_id: 'card', recorded_on: '2019-12-31', balance_pence: 1 }])).status
+    ).toBe(400);
+    expect(await db.select().from(creditBalanceSnapshots)).toHaveLength(2);
+    await app.request('/api/credit/cards/destination', { method: 'DELETE' });
+    expect(
+      (await bulk([{ card_id: 'destination', recorded_on: today, balance_pence: 1 }])).status
+    ).toBe(400);
+    const overview = (await (await app.request('/api/credit')).json()) as {
+      balanceSnapshots: { cardId: string; balancePence: number }[];
+    };
+    expect(overview.balanceSnapshots).toHaveLength(2);
+    expect(
+      overview.balanceSnapshots.find((row) => row.cardId === 'card')?.balancePence
+    ).toBe(85000);
+    const backup = backupSchema.parse(await (await app.request('/api/backup')).json());
+    expect(backup.creditBalanceSnapshots).toHaveLength(2);
+    await replaceUserData(db as never, 'owner', backup);
+    expect(await db.select().from(creditBalanceSnapshots)).toHaveLength(2);
+    // An older backup without the section defaults to no snapshots.
+    const { creditBalanceSnapshots: _snapshots, ...old } = backup;
+    const parsedOld = backupSchema.parse(old);
+    expect(parsedOld.creditBalanceSnapshots).toEqual([]);
+    await replaceUserData(db as never, 'owner', parsedOld);
+    expect(await db.select().from(creditBalanceSnapshots)).toHaveLength(0);
   });
   it('preserves statement-linked cash repayments in backups and rejects old or broken restore graphs', async () => {
     const statementId = crypto.randomUUID();

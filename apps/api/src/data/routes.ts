@@ -3,6 +3,7 @@ import {
   auditEvents,
   balanceSnapshots,
   contributions,
+  creditBalanceSnapshots,
   creditCards,
   creditEntries,
   creditStatements,
@@ -49,7 +50,12 @@ import {
 import type { ApiEnv } from '../app';
 import { replaceUserData } from './restore';
 import { billsBackup } from '../bills/routes';
-import { creditCardJson, creditEntryJson, creditStatementJson } from '../credit/rows';
+import {
+  creditBalanceSnapshotJson,
+  creditCardJson,
+  creditEntryJson,
+  creditStatementJson,
+} from '../credit/rows';
 import { referenceRateJson } from '../reference/routes';
 import { loadForecastSettings, loadGoals } from '../planning/routes';
 import { budgetJson, categoryJson, importJson, presetJson, ruleJson, transactionJson } from '../spending/routes';
@@ -131,10 +137,15 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
       .select()
       .from(creditStatements)
       .where(eq(creditStatements.userId, userId));
+    const creditSnapshotRows = await db
+      .select()
+      .from(creditBalanceSnapshots)
+      .where(eq(creditBalanceSnapshots.userId, userId));
     for (const [name, rows] of [
       ['credit_cards.csv', cardRows.map(creditCardJson)],
       ['credit_entries.csv', entryRows.map(creditEntryJson)],
       ['credit_statements.csv', statementRows.map(creditStatementJson)],
+      ['credit_balance_snapshots.csv', creditSnapshotRows.map(creditBalanceSnapshotJson)],
     ] as const) {
       files.push(
         csvFile(name, rows.length ? Object.keys(rows[0]!) : ['id', 'userId', 'cardId'], rows)
@@ -211,6 +222,12 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
       creditStatements: (
         await db.select().from(creditStatements).where(eq(creditStatements.userId, userId))
       ).map(creditStatementJson),
+      creditBalanceSnapshots: (
+        await db
+          .select()
+          .from(creditBalanceSnapshots)
+          .where(eq(creditBalanceSnapshots.userId, userId))
+      ).map(creditBalanceSnapshotJson),
       referenceRates: (
         await db.select().from(referenceRates).where(eq(referenceRates.userId, userId))
       ).map(referenceRateJson),
