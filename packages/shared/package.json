@@ -14,7 +14,7 @@
     "typecheck": "tsc -b --pretty"
   },
   "dependencies": {
-    "zod": "^4.6.7"
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "typescript": "^5.9.2"
