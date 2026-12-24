@@ -16,6 +16,9 @@ if (!url) {
 }
 const pool = new Pool({ connectionString: url });
 try {
+  // DATABASE_URL may carry a role option (the app runs as finance_app);
+  // migrations need the session owner's privileges.
+  await pool.query('RESET ROLE');
   const who = await pool.query(
     `select current_user as current_user, session_user as session_user,
             has_database_privilege(current_user, current_database(), 'CREATE') as can_create,
