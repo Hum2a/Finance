@@ -48,7 +48,8 @@ import {
   snapshotJson,
 } from '../savings/rows';
 import type { ApiEnv } from '../app';
-import { replaceUserData } from './restore';
+import { assertBackupGraph, replaceUserData } from './restore';
+import { diffBackups } from './restore-diff';
 import { billsBackup } from '../bills/routes';
 import {
   creditBalanceSnapshotJson,
@@ -205,8 +206,7 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
     });
   });
 
-  app.get('/api/backup', async (c) => {
-    const { db, userId } = actor(c);
+  async function buildUserBackup(db: ReturnType<typeof actor>['db'], userId: string) {
     const [providerRows, accountRows, snapshotRows, rateRows, contributionRows] = await Promise.all(
       [
         db.select().from(providers).where(eq(providers.userId, userId)),
@@ -216,7 +216,7 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
         db.select().from(contributions).where(eq(contributions.userId, userId)),
       ]
     );
-    const backup = backupSchema.parse({
+    return backupSchema.parse({
       version: 5,
       ...await billsBackup(db, userId),
       ...await incomeBackup(db, userId),
@@ -253,14 +253,32 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
       importPresets: (await db.select().from(importPresets).where(eq(importPresets.userId, userId))).map(presetJson),
       transactions: (await db.select().from(transactions).where(eq(transactions.userId, userId))).map(transactionJson),
     });
+  }
+
+  app.get('/api/backup', async (c) => {
+    const { db, userId } = actor(c);
+    const backup = await buildUserBackup(db, userId);
     return c.json(backup, 200, {
       'Content-Disposition': 'attachment; filename="finance-backup.json"',
+    });
+  });
+
+  app.post('/api/backup/restore/preview', async (c) => {
+    const { db, userId } = actor(c);
+    const body = parseInput(restoreRequestSchema, await readJson(c));
+    assertBackupGraph(body.backup);
+    const current = await buildUserBackup(db, userId);
+    return c.json({
+      dryRun: true,
+      diff: diffBackups(current, body.backup),
     });
   });
 
   app.post('/api/backup/restore', async (c) => {
     const { db, userId } = actor(c);
     const body = parseInput(restoreRequestSchema, await readJson(c));
+    const preRestoreSnapshot = await buildUserBackup(db, userId);
+    const diff = diffBackups(preRestoreSnapshot, body.backup);
     await write(() => replaceUserData(db, userId, body.backup));
     await recordAudit(db, {
       userId,
@@ -285,6 +303,9 @@ export function registerDataRoutes(app: Hono<ApiEnv>): void {
       contributions: body.backup.contributions.length,
       creditCards: body.backup.creditCards?.length ?? 0,
       referenceRates: body.backup.referenceRates?.length ?? 0,
+      diff,
+      preRestoreSnapshot,
+      undoAvailable: true,
     });
   });
 }
