@@ -193,7 +193,8 @@ describe('requireAuth', () => {
     const app = buildApp(db, []);
     const response = await app.request('/api/me');
     expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ error: 'Unauthorized' });
+    expect(await response.json()).toMatchObject({ error: 'Unauthorized', code: 'UNAUTHORIZED' });
+    expect(response.headers.get('X-Request-Id')).toBeTruthy();
   });
 });
 
