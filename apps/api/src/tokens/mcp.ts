@@ -24,12 +24,100 @@ const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'] as const;
 const DEFAULT_MAX_CHARS = 60_000;
 const HARD_MAX_CHARS = 120_000;
 
+const DOMAIN_TOOL_MAP = [
+  {
+    name: 'finance_get_overview',
+    description: 'Return active accounts, latest balances, staleness flags and savings totals.',
+    resource: 'overview',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/accounts/overview',
+    inputSchema: { type: 'object', properties: { include: { type: 'string', enum: ['active', 'matured'], description: 'Include matured history when set to matured' } }, additionalProperties: false },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_get_net_worth',
+    description: 'Return net worth history (integer pence) across accounts and credit cards.',
+    resource: 'overview',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/net-worth/history',
+    inputSchema: { type: 'object', properties: { months: { type: 'integer', minimum: 1, maximum: 120, description: 'Number of months to return' } }, additionalProperties: false },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_list_bills',
+    description: 'List bills and subscriptions with schedules and occurrences (integer pence, Europe/London dates).',
+    resource: 'bills',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/bills',
+    inputSchema: { type: 'object', properties: { includeArchived: { type: 'boolean' } }, additionalProperties: false },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_list_transactions',
+    description: 'List spending transactions with cursor pagination (negative integer pence is money out).',
+    resource: 'spending',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/transactions',
+    inputSchema: { type: 'object', properties: { from: { type: 'string', description: 'YYYY-MM-DD' }, to: { type: 'string', description: 'YYYY-MM-DD' }, limit: { type: 'integer', minimum: 1, maximum: 500 }, cursor: { type: 'string' } }, additionalProperties: false },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_get_credit',
+    description: 'Return credit cards, statements, balances and repayment plans (positive debt in integer pence).',
+    resource: 'credit',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/credit',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_get_income',
+    description: 'Return freelance income, clients, invoices, expenses and tax payments.',
+    resource: 'income',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/income',
+    inputSchema: { type: 'object', properties: { taxYear: { type: 'string', description: 'e.g. 2026-27' } }, additionalProperties: false },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_list_goals',
+    description: 'List savings goals and their linked account progress (integer pence).',
+    resource: 'planning',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/goals',
+    inputSchema: { type: 'object', properties: { includeArchived: { type: 'boolean' } }, additionalProperties: false },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_get_isa_allowance',
+    description: 'Return UK ISA allowance usage for a tax year (starts 6 April).',
+    resource: 'overview',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/isa/allowance',
+    inputSchema: { type: 'object', properties: { taxYear: { type: 'string', description: 'e.g. 2026-27' } }, additionalProperties: false },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+] as const;
+
+const DOMAIN_TOOL_BY_NAME = new Map<string, (typeof DOMAIN_TOOL_MAP)[number]>(
+  DOMAIN_TOOL_MAP.map((tool) => [tool.name, tool]),
+);
+
 const TOOLS = [
   { name: 'finance_whoami', description: 'Token owner, token name and exact per-resource permissions.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'finance_list_endpoints', description: 'Every Finance endpoint this token may call, grouped by resource, with required permission.', inputSchema: { type: 'object', properties: { resource: { type: 'string', description: 'Optional resource id filter, e.g. bills' }, limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Page size (default 100)' }, offset: { type: 'integer', minimum: 0, description: 'Pagination offset (default 0)' } }, additionalProperties: false } },
   { name: 'finance_call_endpoint', description: 'Call a Finance API endpoint (see finance_list_endpoints). Money is integer pence.', inputSchema: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string', description: 'e.g. /api/bills' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' }, maxChars: { type: 'integer', minimum: 1000, maximum: HARD_MAX_CHARS, description: 'Optional response truncation limit (default 60000)' } }, required: ['method', 'path'], additionalProperties: false } },
   { name: 'finance_batch_call', description: 'Execute up to 10 Finance API calls with explicit per-item partial-failure results.', inputSchema: { type: 'object', properties: { calls: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' } }, required: ['method', 'path'], additionalProperties: false } } }, required: ['calls'], additionalProperties: false } },
   { name: 'finance_agent_guide', description: 'How to use Finance MCP, permissions and starting points.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
+  ...DOMAIN_TOOL_MAP.map(({ name, description, inputSchema, outputSchema }) => ({ name, description, inputSchema, outputSchema })),
 ];
 
 function textResult(value: unknown, isError = false) {
@@ -206,6 +294,26 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
           if (res.ok) succeeded += 1; else failed += 1;
         }
         return reply(textResult({ succeeded, failed, total: results.length, results }, failed > 0 && succeeded === 0));
+      }
+      const domainTool = DOMAIN_TOOL_BY_NAME.get(name);
+      if (domainTool) {
+        if (!hasPermission(permissions, domainTool.resource, domainTool.action)) {
+          return reply(textResult({ error: `Token lacks ${domainTool.action} permission for ${domainTool.resource}. Ask the owner to enable it in Settings → API tokens.`, resource: domainTool.resource, action: domainTool.action }, true));
+        }
+        const query = new URLSearchParams();
+        for (const [k, v] of Object.entries(args)) {
+          if (v !== undefined && v !== null) query.set(k, String(v));
+        }
+        const url = `https://finance.humza.website${domainTool.path}${query.size ? `?${query}` : ''}`;
+        const headers = new Headers(c.req.raw.headers);
+        headers.set('content-type', 'application/json');
+        headers.delete('cookie');
+        headers.delete('content-length');
+        const response = await app.request(url, { method: domainTool.method, headers }, c.env);
+        const raw = await response.text();
+        let parsed: unknown = raw;
+        try { parsed = JSON.parse(raw); } catch { /* text stays text */ }
+        return reply(textResult({ status: response.status, ok: response.ok, body: parsed }, !response.ok));
       }
       return reply(textResult({ error: `Unknown tool ${name}` }, true));
     } catch {
