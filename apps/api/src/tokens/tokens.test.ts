@@ -128,6 +128,12 @@ describe('api tokens + MCP', () => {
     const guide = await app.request('/api/agent-guide');
     expect(guide.status).toBe(200);
     expect(await guide.text()).toContain('finance_call_endpoint');
+    const manifestRes = await app.request('/api/agent-guide?format=json');
+    expect(manifestRes.status).toBe(200);
+    const manifest = await manifestRes.json() as { endpoints: unknown[]; prompts: { name: string }[]; errorCodes: string[] };
+    expect(manifest.endpoints.length).toBe(API_ENDPOINTS.length);
+    expect(manifest.prompts.map((p) => p.name)).toEqual(['monthly-review', 'payments-due-this-week', 'stale-balance-sweep']);
+    expect(manifest.errorCodes).toContain('FORBIDDEN');
     expect((await app.request('/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status).toBe(401);
   });
 
@@ -182,6 +188,14 @@ describe('api tokens + MCP', () => {
     expect(pagedBody.count).toBe(5);
     expect(pagedBody.total).toBeGreaterThan(5);
     expect(pagedBody.hasMore).toBe(true);
+
+    const promptsRes = await app.request('/api/mcp', {
+      method: 'POST', headers: bearer(plaintext),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'prompts/get', params: { name: 'stale-balance-sweep', arguments: { days: '14' } } }),
+    });
+    expect(promptsRes.status).toBe(200);
+    const promptsJson = await promptsRes.json() as { result: { messages: { content: { text: string } }[] } };
+    expect(promptsJson.result.messages[0]!.content.text).toContain('14 days');
   });
 
   it('paginates and filters audit events by action', async () => {
