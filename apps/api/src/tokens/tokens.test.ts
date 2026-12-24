@@ -1,6 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { schema, setRlsContext, type FinanceAuthDb, type RlsContext } from '@finance/db';
-import { API_ENDPOINTS, API_RESOURCES, presetPermissions } from '@finance/shared';
+import { API_ENDPOINTS, API_RESOURCES, matchEndpoint, presetPermissions } from '@finance/shared';
 import { drizzle } from 'drizzle-orm/pglite';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { migrationSql } from '../../../../scripts/migrations.mjs';
@@ -129,5 +129,87 @@ describe('api tokens + MCP', () => {
     expect(guide.status).toBe(200);
     expect(await guide.text()).toContain('finance_call_endpoint');
     expect((await app.request('/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status).toBe(401);
+  });
+
+  it('supports basic and deep health checks without leaking secrets', async () => {
+    const basic = await app.request('/api/health');
+    expect(basic.status).toBe(200);
+    expect(await basic.json()).toEqual({ ok: true });
+
+    const deep = await app.request('/api/health?deep=1');
+    expect(deep.status).toBe(200);
+    const body = await deep.json() as { ok: boolean; checks: { db: string; migrations: string; kv: string; resend: string } };
+    expect(body.ok).toBe(true);
+    expect(body.checks.db).toBe('ok');
+    expect(body.checks.resend).toBe('configured');
+    expect(['ok', 'error']).toContain(body.checks.migrations);
+    expect(['ok', 'missing']).toContain(body.checks.kv);
+    expect(JSON.stringify(body)).not.toContain('re_test');
+    expect(JSON.stringify(body)).not.toContain(secret);
+  });
+
+  it('prevents tokens:admin Bearer tokens from minting, editing, revealing, rotating or revoking tokens', async () => {
+    const cookie = await signIn('admin-guard@example.com');
+    const created = await app.request('/api/tokens', {
+      method: 'POST', headers: json(cookie),
+      body: JSON.stringify({ name: 'FullToken', permissions: presetPermissions('full') }),
+    });
+    expect(created.status).toBe(201);
+    const { token, plaintext } = await created.json() as { token: { id: string }; plaintext: string };
+
+    // Read is still permitted for tokens:read.
+    expect((await app.request('/api/tokens', { headers: bearer(plaintext) })).status).toBe(200);
+
+    // Every mutation and reveal is rejected for Bearer API tokens even with tokens:admin.
+    expect((await app.request('/api/tokens', {
+      method: 'POST', headers: bearer(plaintext),
+      body: JSON.stringify({ name: 'Escalate', permissions: presetPermissions('full') }),
+    })).status).toBe(403);
+    expect((await app.request(`/api/tokens/${token.id}`, {
+      method: 'PATCH', headers: bearer(plaintext),
+      body: JSON.stringify({ name: 'Renamed' }),
+    })).status).toBe(403);
+    expect((await app.request(`/api/tokens/${token.id}/reveal`, { method: 'POST', headers: bearer(plaintext), body: '{}' })).status).toBe(403);
+    expect((await app.request(`/api/tokens/${token.id}/rotate`, { method: 'POST', headers: bearer(plaintext), body: '{}' })).status).toBe(403);
+    expect((await app.request(`/api/tokens/${token.id}`, { method: 'DELETE', headers: bearer(plaintext) })).status).toBe(403);
+  });
+
+  it('matches static routes before param routes and escapes regex dots', () => {
+    expect(matchEndpoint('GET', '/api/accounts/overview')?.path).toBe('/api/accounts/overview');
+    expect(matchEndpoint('GET', '/api/accounts/abc-123')?.path).toBe('/api/accounts/:id');
+    expect(matchEndpoint('GET', '/api/export/transactions.csv')?.path).toBe('/api/export/transactions.csv');
+    expect(matchEndpoint('GET', '/api/export/transactionsXcsv')).toBeNull();
+  });
+
+  it('requires admin scope for backup, export, audit and settings reads', async () => {
+    for (const path of ['/api/backup', '/api/export/csv', '/api/export/transactions.csv', '/api/audit', '/api/settings']) {
+      expect(matchEndpoint('GET', path)?.action, path).toBe('admin');
+    }
+    const cookie = await signIn('read-scope@example.com');
+    const created = await app.request('/api/tokens', {
+      method: 'POST', headers: json(cookie),
+      body: JSON.stringify({ name: 'ReadOnly', permissions: presetPermissions('read') }),
+    });
+    expect(created.status).toBe(201);
+    const { plaintext } = await created.json() as { plaintext: string };
+    for (const path of ['/api/backup', '/api/export/csv', '/api/export/transactions.csv', '/api/audit', '/api/settings']) {
+      const res = await app.request(path, { headers: bearer(plaintext) });
+      expect(res.status, path).toBe(403);
+    }
+  });
+
+  it('keeps API_ENDPOINTS in sync with registered Hono routes', () => {
+    const publicOrMcp = (path: string) =>
+      path === '/api/health' || path === '/api/mcp' || path.startsWith('/api/auth');
+    const honoRoutes = new Set(
+      app.routes
+        .filter((r) => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(r.method) && r.path.startsWith('/api/') && !publicOrMcp(r.path))
+        .map((r) => `${r.method} ${r.path}`),
+    );
+    const catalogRoutes = new Set(API_ENDPOINTS.map((e) => `${e.method} ${e.path}`));
+    const missingFromCatalog = [...honoRoutes].filter((r) => !catalogRoutes.has(r)).sort();
+    const missingFromApp = [...catalogRoutes].filter((r) => !honoRoutes.has(r)).sort();
+    expect(missingFromCatalog, `Missing from API_ENDPOINTS: ${missingFromCatalog.join(', ')}`).toEqual([]);
+    expect(missingFromApp, `In API_ENDPOINTS but not registered in Hono: ${missingFromApp.join(', ')}`).toEqual([]);
   });
 });

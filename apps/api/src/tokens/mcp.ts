@@ -14,7 +14,7 @@ Tools:
 - finance_call_endpoint {method, path, query?, body?} — call any listed endpoint. Path may include ids, e.g. /api/bills. Money is integer pence; dates are Europe/London YYYY-MM-DD.
 - finance_agent_guide — this guide.
 
-Permissions are per resource (overview, accounts, bills, credit, spending, income, planning, reports, reference, settings, data, tokens) at read / write / admin. GET needs read, creates/updates need write, DELETE, backup restore, test emails and token management need admin. A 403 names the missing resource and action; ask the owner to tick it in Settings → API tokens rather than retrying.
+Permissions are per resource (overview, accounts, bills, credit, spending, income, planning, reports, reference, settings, data, tokens) at read / write / admin. Most GETs need read, creates/updates need write; DELETE, backup/export/audit/settings reads, backup restore, test emails and token management need admin. Token creation, edits, reveals, rotations and revocations require a signed-in browser session (even tokens:admin Bearer tokens cannot manage tokens). A 403 names the missing resource and action; ask the owner to tick it in Settings → API tokens rather than retrying.
 
 Useful starting points: GET /api/bills (payments/subscriptions with occurrences), GET /api/accounts/overview, GET /api/transactions, GET /api/credit, GET /api/income, GET /api/goals, GET /api/net-worth/history.
 The same Bearer token also works directly against every /api/* endpoint above.

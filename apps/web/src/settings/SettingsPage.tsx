@@ -162,9 +162,9 @@ export function SettingsPage() {
                 <NumberTicker value={enabled} /> of {options.length} updates enabled
               </h2>
               <p>
-                Delivered to <strong>{query.data.email}</strong>. Daily
-                reminders arrive at 07:00 London time only when there is
-                something new to act on.
+                Preferences for <strong>{query.data.email}</strong>. Scheduled
+                daily 07:00 and Sunday emails are currently disabled in
+                production, so only manual test digests send email.
               </p>
             </div>
             <span className="chip">

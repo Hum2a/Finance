@@ -80,6 +80,9 @@ function TokenCard({ token, onCopy, busy }: { token: ApiTokenSummary; onCopy: (t
   });
   const revoked = Boolean(token.revokedAt);
   const granted = API_ENDPOINTS.filter((e) => normalisePermissions(token.permissions)[e.resource][e.action]).length;
+  const ageDays = Math.floor((Date.now() - new Date(token.createdAt).getTime()) / 86_400_000);
+  const lastUsedDays = token.lastUsedAt ? Math.floor((Date.now() - new Date(token.lastUsedAt).getTime()) / 86_400_000) : null;
+  const unusedLong = !revoked && ((lastUsedDays === null && ageDays >= 14) || (lastUsedDays !== null && lastUsedDays >= 30));
   return (
     <motion.li layout className={`token-card${revoked ? ' token-revoked' : ''}`} data-testid="api-token-card">
       <div className="token-card-head">
@@ -88,8 +91,14 @@ function TokenCard({ token, onCopy, busy }: { token: ApiTokenSummary; onCopy: (t
           <p className="hint">
             <code>{token.prefix}</code> · {revoked ? 'Revoked' : `${granted} of ${API_ENDPOINTS.length} endpoints`}
             {token.lastUsedAt ? ` · last used ${new Date(token.lastUsedAt).toLocaleString('en-GB')}` : ' · never used'}
-            {token.expiresAt ? ` · expires ${new Date(token.expiresAt).toLocaleDateString('en-GB')}` : ''}
+            {token.expiresAt ? ` · expires ${new Date(token.expiresAt).toLocaleDateString('en-GB')}` : !revoked ? ' · never expires' : ''}
           </p>
+          {!revoked && (!token.expiresAt || unusedLong) && (
+            <p className="hint" role="note">
+              {!token.expiresAt ? 'Warning: this token never expires — set an expiry or rotate it regularly. ' : ''}
+              {unusedLong ? (lastUsedDays === null ? `Unused since created (${ageDays}d ago) — consider revoking if not needed.` : `Unused for ${lastUsedDays}d — consider revoking if not needed.`) : ''}
+            </p>
+          )}
         </div>
         {!revoked && (
           <div className="token-actions">
@@ -150,7 +159,7 @@ export function TokenSettings() {
   const [name, setName] = useState('');
   const [preset, setPreset] = useState<'read' | 'write' | 'full' | 'custom'>('write');
   const [custom, setCustom] = useState<ApiPermissions>(() => presetPermissions('write'));
-  const [expiry, setExpiry] = useState('never');
+  const [expiry, setExpiry] = useState('90');
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const refresh = () => client.invalidateQueries({ queryKey: KEY });
   const fail = (error: unknown) => setMessage({ tone: 'error', text: error instanceof Error ? error.message : 'That did not work.' });
@@ -215,10 +224,10 @@ export function TokenSettings() {
         <label>
           Expires
           <select value={expiry} onChange={(e) => setExpiry(e.target.value)}>
-            <option value="never">Never</option>
             <option value="30">In 30 days</option>
-            <option value="90">In 90 days</option>
+            <option value="90">In 90 days (recommended)</option>
             <option value="365">In a year</option>
+            <option value="never">Never (not recommended)</option>
           </select>
         </label>
         <AnimatedButton type="submit" disabled={create.isPending || !name.trim()}>
@@ -230,6 +239,11 @@ export function TokenSettings() {
           </div>
         )}
       </form>
+      {expiry === 'never' && (
+        <p className="hint" role="note">
+          Warning: tokens that never expire stay valid until manually revoked. Prefer 90 days and rotate periodically.
+        </p>
+      )}
       {message && (
         <p role="status" className={message.tone === 'ok' ? 'settings-status' : 'form-error'}>
           {message.tone === 'ok' ? <ShieldCheck size={16} aria-hidden="true" /> : null} {message.text}

@@ -124,6 +124,18 @@ export const healthResponseSchema = z.object({
   ok: z.literal(true),
 });
 
+export const deepHealthResponseSchema = z.object({
+  ok: z.boolean(),
+  checks: z.object({
+    db: z.enum(['ok', 'error']),
+    migrations: z.enum(['ok', 'error']),
+    kv: z.enum(['ok', 'missing']),
+    resend: z.enum(['configured', 'missing']),
+  }),
+});
+
+export type DeepHealthResponse = z.infer<typeof deepHealthResponseSchema>;
+
 export * from './lifetime-isa';
 
 export type HealthResponse = z.infer<typeof healthResponseSchema>;

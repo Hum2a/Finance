@@ -76,7 +76,10 @@ export function actionForEndpoint(method: string, path: string): ApiAction {
   const m = method.toUpperCase();
   if (path.startsWith('/api/tokens') && m !== 'GET') return 'admin';
   if (path === '/api/backup/restore' || path === '/api/notifications/test') return 'admin';
-  if (m === 'GET' || m === 'HEAD') return 'read';
+  if (m === 'GET' || m === 'HEAD') {
+    if (path === '/api/backup' || path.startsWith('/api/export/') || path === '/api/audit' || path === '/api/settings') return 'admin';
+    return 'read';
+  }
   if (m === 'DELETE') return 'admin';
   return 'write';
 }
@@ -84,12 +87,12 @@ export type ApiEndpoint = { method: string; path: string; resource: ApiResource;
 const ENDPOINT_TUPLES: [string, string][] = [
   ['GET', '/api/accounts'],
   ['POST', '/api/accounts'],
+  ['GET', '/api/accounts/overview'],
   ['DELETE', '/api/accounts/:id'],
   ['GET', '/api/accounts/:id'],
   ['PATCH', '/api/accounts/:id'],
   ['PUT', '/api/accounts/:id/penny-challenge'],
   ['POST', '/api/accounts/:id/rollover'],
-  ['GET', '/api/accounts/overview'],
   ['GET', '/api/activity'],
   ['GET', '/api/audit'],
   ['GET', '/api/backup'],
@@ -221,9 +224,23 @@ const ENDPOINT_TUPLES: [string, string][] = [
   ['GET', '/api/agent-guide']
 ];
 export const API_ENDPOINTS: ApiEndpoint[] = ENDPOINT_TUPLES.map(([method, path]) => ({ method, path, resource: resourceForPath(path), action: actionForEndpoint(method, path) }));
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+function endpointSpecificity(path: string): number {
+  const parts = path.split('/').filter(Boolean);
+  const staticCount = parts.filter((part) => !part.startsWith(':')).length;
+  return staticCount * 100 - parts.length;
+}
+const SORTED_API_ENDPOINTS: ApiEndpoint[] = [...API_ENDPOINTS].sort((a, b) => endpointSpecificity(b.path) - endpointSpecificity(a.path));
+const ENDPOINT_MATCHERS = SORTED_API_ENDPOINTS.map((endpoint) => ({
+  endpoint,
+  pattern: new RegExp('^' + escapeRegex(endpoint.path).replace(/:[^/]+/g, '[^/]+') + '$'),
+}));
 export function matchEndpoint(method: string, path: string): ApiEndpoint | null {
   const clean = path.split('?')[0]!.replace(/\/$/, '') || '/';
-  return API_ENDPOINTS.find((e) => e.method === method.toUpperCase() && new RegExp('^' + e.path.replace(/:[^/]+/g, '[^/]+') + '$').test(clean)) ?? null;
+  const upper = method.toUpperCase();
+  return ENDPOINT_MATCHERS.find((m) => m.endpoint.method === upper && m.pattern.test(clean))?.endpoint ?? null;
 }
 
 export const apiTokenSummarySchema = z.object({

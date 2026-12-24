@@ -23,6 +23,12 @@ export function summarise(row: Row): ApiTokenSummary {
   });
 }
 
+function requireBrowserSession(c: { get: (key: 'apiToken') => unknown }) {
+  if (c.get('apiToken')) {
+    throw new HttpError(403, 'API tokens cannot create, edit, reveal, rotate or revoke tokens. Use a signed-in browser session in Settings → API tokens.');
+  }
+}
+
 export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bindings']) => AppDeps) {
   app.get('/api/tokens', async (c) => {
     const { db, userId } = actor(c);
@@ -30,6 +36,7 @@ export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bi
     return c.json({ tokens: rows.map(summarise) });
   });
   app.post('/api/tokens', async (c) => {
+    requireBrowserSession(c);
     const { db, userId } = actor(c);
     const input = parseInput(apiTokenCreateSchema, await readJson(c));
     const token = generateToken();
@@ -45,6 +52,7 @@ export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bi
     return c.json({ token: summarise(row!), plaintext: token }, 201);
   });
   app.patch('/api/tokens/:id', async (c) => {
+    requireBrowserSession(c);
     const { db, userId } = actor(c);
     const input = parseInput(apiTokenUpdateSchema, await readJson(c));
     const [row] = await db.update(apiTokens).set({
@@ -58,6 +66,7 @@ export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bi
     return c.json({ token: summarise(row) });
   });
   app.delete('/api/tokens/:id', async (c) => {
+    requireBrowserSession(c);
     const { db, userId } = actor(c);
     const [row] = await db.update(apiTokens).set({ revokedAt: new Date(), updatedAt: new Date() })
       .where(and(eq(apiTokens.userId, userId), eq(apiTokens.id, c.req.param('id')), isNull(apiTokens.revokedAt))).returning();
@@ -66,6 +75,7 @@ export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bi
     return c.json({ token: summarise(row) });
   });
   app.post('/api/tokens/:id/reveal', async (c) => {
+    requireBrowserSession(c);
     const { db, userId } = actor(c);
     const [row] = await db.select().from(apiTokens)
       .where(and(eq(apiTokens.userId, userId), eq(apiTokens.id, c.req.param('id')), isNull(apiTokens.revokedAt)));
@@ -75,6 +85,7 @@ export function registerTokenRoutes(app: Hono<ApiEnv>, getDeps: (env: ApiEnv['Bi
     return c.json({ plaintext });
   });
   app.post('/api/tokens/:id/rotate', async (c) => {
+    requireBrowserSession(c);
     const { db, userId } = actor(c);
     const token = generateToken();
     const [row] = await db.update(apiTokens).set({
