@@ -1,8 +1,10 @@
-import { auditListSchema, restoreRequestSchema, type AuditEvent } from '@finance/shared';
+import { AUDIT_ACTIONS, auditListSchema, restoreRequestSchema, type AuditEvent } from '@finance/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Download, ShieldCheck } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { ApiError, request } from '../sheet/api';
+
+const PAGE_SIZE = 50;
 
 const LABELS: Record<AuditEvent['action'], string> = {
   login: 'Login',
@@ -21,8 +23,19 @@ const LABELS: Record<AuditEvent['action'], string> = {
   api_token_rotated: 'API token rotated',
 };
 
+function formatDetail(detail: Record<string, unknown> | null): string {
+  if (!detail) return '';
+  const entries = Object.entries(detail).filter(([, v]) => v !== null && v !== undefined);
+  if (entries.length === 0) return '';
+  return entries.map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join(' · ');
+}
+
 export function AuditPage() {
   const [events, setEvents] = useState<AuditEvent[] | null>(null);
+  const [total, setTotal] = useState<number>(0);
+  const [hasMore, setHasMore] = useState<boolean>(false);
+  const [actionFilter, setActionFilter] = useState<string>('');
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -30,9 +43,15 @@ export function AuditPage() {
 
   useEffect(() => {
     let cancelled = false;
-    void load()
-      .then((rows) => {
-        if (!cancelled) setEvents(rows);
+    setEvents(null);
+    setError(null);
+    void load(0, actionFilter)
+      .then((res) => {
+        if (!cancelled) {
+          setEvents(res.events);
+          setTotal(res.total ?? res.events.length);
+          setHasMore(Boolean(res.hasMore));
+        }
       })
       .catch((reason: unknown) => {
         if (!cancelled)
@@ -41,7 +60,22 @@ export function AuditPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [actionFilter]);
+
+  async function loadMore() {
+    if (!events || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await load(events.length, actionFilter);
+      setEvents([...events, ...res.events]);
+      setTotal(res.total ?? events.length + res.events.length);
+      setHasMore(Boolean(res.hasMore));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not load more events');
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   async function restore(event: FormEvent) {
     event.preventDefault();
@@ -64,7 +98,10 @@ export function AuditPage() {
         body: JSON.stringify(parsed.data),
       })) as { accounts: number };
       setStatus(`Restored ${result.accounts} accounts.`);
-      setEvents(await load());
+      const res = await load(0, actionFilter);
+      setEvents(res.events);
+      setTotal(res.total ?? res.events.length);
+      setHasMore(Boolean(res.hasMore));
     } catch (reason) {
       setStatus(reason instanceof ApiError ? reason.message : 'Restore failed.');
     }
@@ -129,6 +166,18 @@ export function AuditPage() {
           </button>
           {status ? <p>{status}</p> : null}
         </form>
+        <div className="audit-filters" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            Filter by action
+            <select value={actionFilter} onChange={(e) => setActionFilter(e.target.value)} aria-label="Filter audit events by action">
+              <option value="">All actions</option>
+              {AUDIT_ACTIONS.map((a) => (
+                <option key={a} value={a}>{LABELS[a]}</option>
+              ))}
+            </select>
+          </label>
+          {events !== null ? <span className="hint">Showing {events.length} of {total}</span> : null}
+        </div>
         {error ? <p className="form-error">{error}</p> : null}
         <div className="audit-table-wrap">
           <table className="audit" data-testid="audit-log">
@@ -147,7 +196,7 @@ export function AuditPage() {
                 </tr>
               ) : events.length === 0 ? (
                 <tr>
-                  <td colSpan={4}>No events yet.</td>
+                  <td colSpan={4}>No events match.</td>
                 </tr>
               ) : (
                 events.map((row) => (
@@ -155,20 +204,29 @@ export function AuditPage() {
                     <td>{when(row.createdAt)}</td>
                     <td>{LABELS[row.action]}</td>
                     <td>{[row.entity, row.entityId].filter(Boolean).join(' ')}</td>
-                    <td>{row.detail ? JSON.stringify(row.detail) : ''}</td>
+                    <td>{formatDetail(row.detail)}</td>
                   </tr>
                 ))
               )}
             </tbody>
           </table>
         </div>
+        {hasMore ? (
+          <div style={{ marginTop: '0.75rem' }}>
+            <Button variant="outline" disabled={loadingMore} onClick={() => void loadMore()}>
+              {loadingMore ? 'Loading…' : 'Load more'}
+            </Button>
+          </div>
+        ) : null}
       </div>
     </div>
   );
 }
 
-async function load(): Promise<AuditEvent[]> {
-  return auditListSchema.parse(await request('/api/audit')).events;
+async function load(offset = 0, action = '') {
+  const params = new URLSearchParams({ limit: String(PAGE_SIZE), offset: String(offset) });
+  if (action) params.set('action', action);
+  return auditListSchema.parse(await request(`/api/audit?${params.toString()}`));
 }
 
 function when(iso: string): string {

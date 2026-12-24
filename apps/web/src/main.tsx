@@ -10,6 +10,7 @@ import './app.css';
 import { LoginPage } from './LoginPage';
 import { RequireAuth } from './RequireAuth';
 import { UpdateToast } from './components/update-toast';
+import { ErrorBoundary, NotFoundPage } from './components/error-boundary';
 import { registerServiceWorker } from './sw/register';
 
 registerServiceWorker();
@@ -47,14 +48,15 @@ createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <UpdateToast />
       <BrowserRouter>
-        <Suspense
-          fallback={
-            <main className="route-loading" role="status">
-              Opening your workspace…
-            </main>
-          }
-        >
-          <Routes>
+        <ErrorBoundary>
+          <Suspense
+            fallback={
+              <main className="route-loading" role="status">
+                Opening your workspace…
+              </main>
+            }
+          >
+            <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/activity" element={<RequireAuth><ActivityPage /></RequireAuth>} />
             <Route path="/cards" element={<RequireAuth><CreditPage /></RequireAuth>} />
@@ -91,8 +93,10 @@ createRoot(root).render(
                 </RequireAuth>
               }
             />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
-        </Suspense>
+          </Suspense>
+        </ErrorBoundary>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>

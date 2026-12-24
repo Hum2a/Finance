@@ -19,6 +19,10 @@ export type AuditEvent = z.infer<typeof auditEventSchema>;
 
 export const auditListSchema = z.object({
   events: z.array(auditEventSchema),
+  total: z.number().int().nonnegative().optional(),
+  limit: z.number().int().positive().optional(),
+  offset: z.number().int().nonnegative().optional(),
+  hasMore: z.boolean().optional(),
 });
 
 export type AuditList = z.infer<typeof auditListSchema>;

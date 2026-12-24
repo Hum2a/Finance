@@ -20,10 +20,14 @@ Useful starting points: GET /api/bills (payments/subscriptions with occurrences)
 The same Bearer token also works directly against every /api/* endpoint above.
 `;
 
+const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'] as const;
+const DEFAULT_MAX_CHARS = 60_000;
+const HARD_MAX_CHARS = 120_000;
+
 const TOOLS = [
   { name: 'finance_whoami', description: 'Token owner, token name and exact per-resource permissions.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
-  { name: 'finance_list_endpoints', description: 'Every Finance endpoint this token may call, grouped by resource, with required permission.', inputSchema: { type: 'object', properties: { resource: { type: 'string', description: 'Optional resource id filter, e.g. bills' } }, additionalProperties: false } },
-  { name: 'finance_call_endpoint', description: 'Call a Finance API endpoint (see finance_list_endpoints). Money is integer pence.', inputSchema: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string', description: 'e.g. /api/bills' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' } }, required: ['method', 'path'], additionalProperties: false } },
+  { name: 'finance_list_endpoints', description: 'Every Finance endpoint this token may call, grouped by resource, with required permission.', inputSchema: { type: 'object', properties: { resource: { type: 'string', description: 'Optional resource id filter, e.g. bills' }, limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Page size (default 100)' }, offset: { type: 'integer', minimum: 0, description: 'Pagination offset (default 0)' } }, additionalProperties: false } },
+  { name: 'finance_call_endpoint', description: 'Call a Finance API endpoint (see finance_list_endpoints). Money is integer pence.', inputSchema: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string', description: 'e.g. /api/bills' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' }, maxChars: { type: 'integer', minimum: 1000, maximum: HARD_MAX_CHARS, description: 'Optional response truncation limit (default 60000)' } }, required: ['method', 'path'], additionalProperties: false } },
   { name: 'finance_agent_guide', description: 'How to use Finance MCP, permissions and starting points.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
 ];
 
@@ -34,13 +38,22 @@ function textResult(value: unknown, isError = false) {
 export function registerMcpRoutes(app: Hono<ApiEnv>) {
   app.get('/api/agent-guide', (c) => c.text(AGENT_GUIDE, 200, { 'Content-Type': 'text/markdown; charset=utf-8' }));
   app.post('/api/mcp', async (c) => {
-    const rpc = (await c.req.json().catch(() => null)) as { id?: unknown; method?: string; params?: Record<string, unknown> } | null;
+    const rpc = (await c.req.json().catch(() => null)) as { jsonrpc?: unknown; id?: unknown; method?: string; params?: Record<string, unknown> } | null;
     if (!rpc || typeof rpc.method !== 'string') return c.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
+    if (rpc.jsonrpc !== undefined && rpc.jsonrpc !== '2.0') {
+      return c.json({ jsonrpc: '2.0', id: rpc.id ?? null, error: { code: -32600, message: 'Invalid Request' } }, 400);
+    }
+    const isNotification = rpc.id === undefined;
     const reply = (result: unknown) => c.json({ jsonrpc: '2.0', id: rpc.id ?? null, result });
     if (rpc.method === 'initialize') {
-      return reply({ protocolVersion: (rpc.params?.protocolVersion as string) ?? '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'finance', version: '1.0.0' }, instructions: AGENT_GUIDE });
+      const requested = typeof rpc.params?.protocolVersion === 'string' ? rpc.params.protocolVersion : '';
+      const protocolVersion = (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested) ? requested : SUPPORTED_PROTOCOL_VERSIONS[0];
+      return reply({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'finance', version: '1.0.0' }, instructions: AGENT_GUIDE });
     }
-    if (rpc.method === 'notifications/initialized' || rpc.method === 'ping') return reply({});
+    if (rpc.method === 'notifications/initialized' || rpc.method.startsWith('notifications/')) {
+      return isNotification ? c.body(null, 202) : reply({});
+    }
+    if (rpc.method === 'ping') return reply({});
     if (rpc.method === 'tools/list') return reply({ tools: TOOLS });
     if (rpc.method !== 'tools/call') return c.json({ jsonrpc: '2.0', id: rpc.id ?? null, error: { code: -32601, message: `Method not found: ${rpc.method}` } });
     const name = rpc.params?.name as string;
@@ -52,8 +65,11 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
       if (name === 'finance_whoami') return reply(textResult({ user: c.get('user'), token: token ? { id: token.id, name: token.name } : null, permissions }));
       if (name === 'finance_list_endpoints') {
         const resource = typeof args.resource === 'string' ? args.resource : null;
-        const endpoints = API_ENDPOINTS.filter((e) => (!resource || e.resource === resource) && hasPermission(permissions, e.resource, e.action));
-        return reply(textResult({ count: endpoints.length, totalEndpoints: API_ENDPOINTS.length, resources: API_RESOURCES, endpoints }));
+        const limit = Math.min(Math.max(Number(args.limit) || 100, 1), 200);
+        const offset = Math.max(Number(args.offset) || 0, 0);
+        const all = API_ENDPOINTS.filter((e) => (!resource || e.resource === resource) && hasPermission(permissions, e.resource, e.action));
+        const endpoints = all.slice(offset, offset + limit);
+        return reply(textResult({ count: endpoints.length, total: all.length, offset, limit, hasMore: offset + endpoints.length < all.length, totalEndpoints: API_ENDPOINTS.length, resources: API_RESOURCES, endpoints }));
       }
       if (name === 'finance_call_endpoint') {
         const method = String(args.method ?? 'GET').toUpperCase();
@@ -64,6 +80,7 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
         if (!hasPermission(permissions, endpoint.resource, endpoint.action)) {
           return reply(textResult({ error: `Token lacks ${endpoint.action} permission for ${endpoint.resource}. Ask the owner to enable it in Settings → API tokens.`, resource: endpoint.resource, action: endpoint.action }, true));
         }
+        const maxChars = Math.min(Math.max(Number(args.maxChars) || DEFAULT_MAX_CHARS, 1000), HARD_MAX_CHARS);
         const query = new URLSearchParams();
         if (args.query && typeof args.query === 'object') for (const [k, v] of Object.entries(args.query as Record<string, unknown>)) query.set(k, String(v));
         const url = `https://finance.humza.website${path}${query.size ? `?${query}` : ''}`;
@@ -76,13 +93,24 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
           body: method === 'GET' || method === 'DELETE' ? null : JSON.stringify(args.body ?? {}),
         }, c.env);
         const raw = await response.text();
+        if (raw.length > maxChars) {
+          return reply(textResult({
+            status: response.status,
+            ok: response.ok,
+            truncated: true,
+            totalChars: raw.length,
+            returnedChars: maxChars,
+            note: 'Response truncated to stay within MCP output limits. Narrow the query or use pagination/filters.',
+            bodyPreview: raw.slice(0, maxChars),
+          }, !response.ok));
+        }
         let parsed: unknown = raw;
         try { parsed = JSON.parse(raw); } catch { /* CSV/text stays text */ }
         return reply(textResult({ status: response.status, ok: response.ok, body: parsed }, !response.ok));
       }
       return reply(textResult({ error: `Unknown tool ${name}` }, true));
-    } catch (error) {
-      return reply(textResult({ error: error instanceof Error ? error.message : 'Tool failed' }, true));
+    } catch {
+      return c.json({ jsonrpc: '2.0', id: rpc.id ?? null, error: { code: -32603, message: 'Internal error' } }, 500);
     }
   });
 }

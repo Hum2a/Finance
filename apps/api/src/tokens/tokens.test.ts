@@ -134,6 +134,7 @@ describe('api tokens + MCP', () => {
   it('supports basic and deep health checks without leaking secrets', async () => {
     const basic = await app.request('/api/health');
     expect(basic.status).toBe(200);
+    expect(basic.headers.get('X-Request-Id')).toBeTruthy();
     expect(await basic.json()).toEqual({ ok: true });
 
     const deep = await app.request('/api/health?deep=1');
@@ -146,6 +147,57 @@ describe('api tokens + MCP', () => {
     expect(['ok', 'missing']).toContain(body.checks.kv);
     expect(JSON.stringify(body)).not.toContain('re_test');
     expect(JSON.stringify(body)).not.toContain(secret);
+  });
+
+  it('conforms to MCP version negotiation, WWW-Authenticate, notifications and pagination', async () => {
+    const unauth = await app.request('/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(unauth.status).toBe(401);
+    expect(unauth.headers.get('WWW-Authenticate')).toContain('Bearer');
+
+    const cookie = await signIn('mcp-conf@example.com');
+    const created = await app.request('/api/tokens', {
+      method: 'POST', headers: json(cookie),
+      body: JSON.stringify({ name: 'McpConf', permissions: presetPermissions('read') }),
+    });
+    const { plaintext } = await created.json() as { plaintext: string };
+
+    const init = await app.request('/api/mcp', {
+      method: 'POST', headers: bearer(plaintext),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } }),
+    });
+    expect(init.status).toBe(200);
+    expect((await init.json() as { result: { protocolVersion: string } }).result.protocolVersion).toBe('2024-11-05');
+
+    const notif = await app.request('/api/mcp', {
+      method: 'POST', headers: bearer(plaintext),
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+    });
+    expect(notif.status).toBe(202);
+
+    const paged = await app.request('/api/mcp', {
+      method: 'POST', headers: bearer(plaintext),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'finance_list_endpoints', arguments: { limit: 5, offset: 0 } } }),
+    });
+    const pagedBody = JSON.parse((await paged.json() as { result: { content: { text: string }[] } }).result.content[0]!.text) as { count: number; total: number; hasMore: boolean };
+    expect(pagedBody.count).toBe(5);
+    expect(pagedBody.total).toBeGreaterThan(5);
+    expect(pagedBody.hasMore).toBe(true);
+  });
+
+  it('paginates and filters audit events by action', async () => {
+    const cookie = await signIn('audit-page@example.com');
+    await app.request('/api/tokens', {
+      method: 'POST', headers: json(cookie),
+      body: JSON.stringify({ name: 'AuditTok', permissions: presetPermissions('read') }),
+    });
+    const filtered = await app.request('/api/audit?action=api_token_created&limit=10&offset=0', { headers: json(cookie) });
+    expect(filtered.status).toBe(200);
+    const body = await filtered.json() as { events: { action: string }[]; total: number; limit: number; offset: number; hasMore: boolean };
+    expect(body.events.length).toBeGreaterThan(0);
+    expect(body.events.every((e) => e.action === 'api_token_created')).toBe(true);
+    expect(body.limit).toBe(10);
+    expect(body.offset).toBe(0);
+    expect(body.total).toBeGreaterThanOrEqual(body.events.length);
   });
 
   it('prevents tokens:admin Bearer tokens from minting, editing, revealing, rotating or revoking tokens', async () => {
