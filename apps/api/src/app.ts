@@ -470,7 +470,7 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
           )
         : c.json({ error: 'Internal error', code, requestId }, 500);
     if (!(error instanceof HttpError))
-      console.error('request error', { requestId, name: error instanceof Error ? error.name : 'error' });
+      console.error(JSON.stringify({ level: 'error', event: 'request_error', requestId, name: error instanceof Error ? error.name : 'error' }));
     applySecurityHeaders(response.headers);
     if (requestId) response.headers.set('X-Request-Id', requestId);
     return response;
