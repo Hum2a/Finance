@@ -310,9 +310,14 @@ export function registerSpendingRoutes(app: Hono<ApiEnv>): void {
         : view === 'compact'
         ? TX_COMPACT_FIELDS
         : [];
-    const items = rows.map((r) =>
-      projectFields(transactionJson(r) as unknown as Record<string, unknown>, selectedFields)
-    );
+    const items = rows.map((r) => {
+      const json = transactionJson(r) as unknown as Record<string, unknown>;
+      const projected = projectFields(json, selectedFields);
+      if (view === 'compact' && fieldsRes.fields.length === 0) {
+        return { ...projected, date: r.postedOn };
+      }
+      return projected;
+    });
     if (!envelope) {
       return c.json(items);
     }

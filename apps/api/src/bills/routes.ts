@@ -63,20 +63,17 @@ export async function billsBackup(
   db: Pick<FinanceAuthDb, 'select'>,
   userId: string
 ) {
-  const [billRows, revisions, overrides, allocations, attention] =
-    await Promise.all([
-      db.select().from(bills).where(eq(bills.userId, userId)),
-      db.select().from(billRevisions).where(eq(billRevisions.userId, userId)),
-      db
-        .select()
-        .from(billOccurrencesTable)
-        .where(eq(billOccurrencesTable.userId, userId)),
-      db
-        .select()
-        .from(billAllocations)
-        .where(eq(billAllocations.userId, userId)),
-      db.select().from(billAttention).where(eq(billAttention.userId, userId)),
-    ]);
+  const billRows = await db.select().from(bills).where(eq(bills.userId, userId));
+  const revisions = await db.select().from(billRevisions).where(eq(billRevisions.userId, userId));
+  const overrides = await db
+    .select()
+    .from(billOccurrencesTable)
+    .where(eq(billOccurrencesTable.userId, userId));
+  const allocations = await db
+    .select()
+    .from(billAllocations)
+    .where(eq(billAllocations.userId, userId));
+  const attention = await db.select().from(billAttention).where(eq(billAttention.userId, userId));
   return {
     bills: billSchema.array().parse(billRows),
     billRevisions: billRevisionSchema.array().parse(revisions),
@@ -1430,20 +1427,28 @@ export function registerBillRoutes(app: Hono<ApiEnv>) {
   });
   app.put('/api/bills/occurrences/:id', async (c) => {
     const { db, userId } = actor(c),
-      input = parseInput(
-        billOverrideSchema.pick({
-          dueOn: true,
-          amountPence: true,
-          disposition: true,
-          settled: true,
-          note: true,
-        }),
+      rawInput = parseInput(
+        billOverrideSchema
+          .pick({
+            dueOn: true,
+            amountPence: true,
+            disposition: true,
+            settled: true,
+            note: true,
+          })
+          .extend({ skipped: z.boolean().optional() })
+          .strict(),
         await readJson(c)
       );
-    await write(() =>
+    const { skipped, ...rest } = rawInput;
+    const input =
+      skipped !== undefined && rest.disposition === undefined
+        ? { ...rest, disposition: (skipped ? 'skipped' : 'normal') as typeof rest.disposition }
+        : rest;
+    const updated = await write(() =>
       db.transaction(async (tx) => {
         const row = await occurrence(tx, userId, c.req.param('id'));
-        await tx
+        const [saved] = await tx
           .update(billOccurrencesTable)
           .set(input)
           .where(
@@ -1451,7 +1456,8 @@ export function registerBillRoutes(app: Hono<ApiEnv>) {
               eq(billOccurrencesTable.userId, userId),
               eq(billOccurrencesTable.id, row.id)
             )
-          );
+          )
+          .returning();
         await recordAudit(tx, {
           userId,
           action: 'bulk_update',
@@ -1459,9 +1465,20 @@ export function registerBillRoutes(app: Hono<ApiEnv>) {
           entityId: row.id,
           detail: { count: 1 },
         });
+        return saved ?? row;
       })
     );
-    return c.json({ saved: true });
+    return c.json({
+      saved: true,
+      occurrence: {
+        id: updated.id,
+        dueOn: updated.dueOn,
+        amountPence: updated.amountPence,
+        disposition: updated.disposition,
+        settled: updated.settled,
+        note: updated.note,
+      },
+    });
   });
   app.post('/api/bills/occurrences/:id/pay', async (c) => {
     const { db, userId } = actor(c),
