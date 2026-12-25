@@ -55,7 +55,7 @@ export function hasPermission(perms: ApiPermissions, resource: ApiResource, acti
 
 const RESOURCE_PREFIXES: [string, ApiResource][] = [
   ['/api/tokens', 'tokens'], ['/api/agent-guide', 'overview'],
-  ['/api/bills', 'bills'], ['/api/credit', 'credit'],
+  ['/api/bills', 'bills'], ['/api/cashflow', 'overview'], ['/api/credit', 'credit'],
   ['/api/categories', 'spending'], ['/api/category-rules', 'spending'], ['/api/transactions', 'spending'],
   ['/api/imports', 'spending'], ['/api/import-presets', 'spending'], ['/api/budgets', 'spending'], ['/api/export/transactions', 'spending'],
   ['/api/clients', 'income'], ['/api/invoices', 'income'], ['/api/business-expenses', 'income'],
@@ -121,6 +121,7 @@ const ENDPOINT_TUPLES: [string, string][] = [
   ['PUT', '/api/bills/occurrences/:id'],
   ['POST', '/api/bills/occurrences/:id/pay'],
   ['POST', '/api/bills/reconcile'],
+  ['GET', '/api/cashflow/upcoming'],
   ['GET', '/api/budgets'],
   ['PUT', '/api/budgets'],
   ['DELETE', '/api/budgets/:id'],
