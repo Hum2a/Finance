@@ -845,6 +845,11 @@ export function buildBillListResponse(
     count: number;
     monthlyEquivalentPence: number;
   };
+  excluded: {
+    archived: number;
+    templates: number;
+    noRevision: number;
+  };
 }> {
   const parsed = billListQuerySchema.safeParse(rawQuery);
   if (!parsed.success) {
@@ -894,13 +899,25 @@ export function buildBillListResponse(
   const tagSet = new Set<string>(parseMultiValue(q.tag).map((t) => t.toLowerCase()));
   const search = q.q?.toLowerCase() ?? null;
 
+  let excludedArchived = 0;
+  let excludedTemplates = 0;
+  let excludedNoRevision = 0;
   const built: { item: BillListItem; monthlyEquivalentPence: number | null; config: BillConfig }[] = [];
   for (const bill of data.bills) {
-    if (!includeArchived && bill.archivedAt != null) continue;
+    if (!includeArchived && bill.archivedAt != null) {
+      excludedArchived++;
+      continue;
+    }
     const rev = currentRevisionForBill(data.revisions, bill.id, asOf);
-    if (!rev) continue;
+    if (!rev) {
+      excludedNoRevision++;
+      continue;
+    }
     const cfg = rev.config;
-    if (!includeTemplates && cfg.template) continue;
+    if (!includeTemplates && cfg.template) {
+      excludedTemplates++;
+      continue;
+    }
     if (typeSet.size > 0 && !typeSet.has(bill.type)) continue;
     if (sourceKindSet.size > 0 && !sourceKindSet.has(cfg.source?.kind ?? 'none')) continue;
     if (sourceIdSet.size > 0 && (!cfg.source || !sourceIdSet.has(cfg.source.id))) continue;
@@ -994,6 +1011,11 @@ export function buildBillListResponse(
       summary: {
         count: built.length,
         monthlyEquivalentPence,
+      },
+      excluded: {
+        archived: excludedArchived,
+        templates: excludedTemplates,
+        noRevision: excludedNoRevision,
       },
     },
   };
