@@ -224,17 +224,38 @@ export type CreditBalanceSnapshot = z.infer<typeof creditBalanceSnapshotSchema>;
  * replaces that card's closing checkpoint for the day. Omitted source/note
  * keep the saved values on an upsert; a new row defaults to manual.
  */
-export const creditBalanceSnapshotBulkItemSchema = z.object({
-  card_id: z.string().min(1),
-  recorded_on: calendarDateSchema,
-  balance_pence: creditMoneySchema,
-  source: creditBalanceSnapshotSourceSchema.optional(),
-  note: z.string().trim().max(2000).nullable().optional(),
-});
+function normalizeCreditBalanceBulkItem(raw: unknown): unknown {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const obj = raw as Record<string, unknown>;
+  return {
+    card_id: obj.card_id ?? obj.cardId,
+    recorded_on: obj.recorded_on ?? obj.recordedOn,
+    balance_pence: obj.balance_pence ?? obj.balancePence,
+    ...(obj.source !== undefined ? { source: obj.source } : {}),
+    ...(obj.note !== undefined ? { note: obj.note } : {}),
+  };
+}
+
+export const creditBalanceSnapshotBulkItemSchema = z.preprocess(
+  normalizeCreditBalanceBulkItem,
+  z.object({
+    card_id: z.string().min(1),
+    recorded_on: calendarDateSchema,
+    balance_pence: creditMoneySchema,
+    source: creditBalanceSnapshotSourceSchema.optional(),
+    note: z.string().trim().max(2000).nullable().optional(),
+  })
+);
 export const creditBalanceSnapshotBulkSchema = z
   .array(creditBalanceSnapshotBulkItemSchema)
   .min(1)
   .max(50);
+export const cardBalanceSnapshotInputSchema = z.object({
+  recordedOn: calendarDateSchema,
+  balancePence: creditMoneySchema,
+  source: creditBalanceSnapshotSourceSchema.optional(),
+  note: z.string().trim().max(2000).nullable().optional(),
+});
 export type CreditBalanceSnapshotBulkItem = z.infer<typeof creditBalanceSnapshotBulkItemSchema>;
 export const creditTransferSchema = z
   .object({

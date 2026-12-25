@@ -27,3 +27,15 @@ MCP endpoint (`POST /api/mcp`, JSON-RPC) and for direct Bearer calls to any
   immediately. Tokens may expire; last-used is shown in Settings.
 - RLS: presenting a token sets `app.api_token_hash`, which unlocks only that
   token row (and its owner row); then `app.user_id` scopes all financial data.
+- Bulk & balance ergonomics:
+  - `POST /api/balances/bulk`, `POST /api/credit/balances/bulk`,
+    `POST /api/credit/entries/bulk`, and `POST /api/contributions/bulk` accept
+    either a raw JSON array `[...]` or an envelope object (`{ items: [...] }`,
+    or `{ entries: [...] }` for entries/contributions). Balance bulk items also
+    accept camelCase aliases (`accountId`, `cardId`, `recordedOn`, `balancePence`).
+  - `POST /api/accounts/:id/balance` and `POST /api/credit/cards/:id/balance`
+    upsert a single day's balance snapshot (`{ recordedOn, balancePence, source?, note? }`)
+    and return the saved snapshot with `previousBalancePence` and `created`.
+  - `POST /api/transactions/bulk` performs a JSON upsert spanning bank accounts
+    and credit cards with `dryRun`, `pending`, and `externalId` deduplication.
+

@@ -14,7 +14,7 @@ import type { CreditEntry } from './credit';
  * Amounts are integer pence; negative is money out.
  */
 
-export const TRANSACTION_SOURCES = ['emma_csv', 'monzo_csv', 'manual'] as const;
+export const TRANSACTION_SOURCES = ['emma_csv', 'monzo_csv', 'manual', 'emma'] as const;
 export const CATEGORY_KINDS = ['spending', 'income', 'transfer'] as const;
 export const RULE_MATCHES = ['contains', 'equals', 'regex'] as const;
 export const RULE_FIELDS = ['description', 'merchant'] as const;
@@ -71,15 +71,66 @@ export const transactionSchema = z.object({
   importId: id.nullable(),
   contributionId: id.nullable(),
   notes: z.string().nullable(),
+  pending: z.boolean().default(false),
 });
 export const transactionUpdateSchema = z
   .object({
     categoryId: id.nullable(),
     notes: z.string().max(2000).nullable(),
     contributionId: id.nullable(),
+    pending: z.boolean(),
   })
   .partial()
   .refine((value) => Object.values(value).some((item) => item !== undefined), { message: 'No fields to update' });
+
+/** Structured JSON transaction upsert item spanning bank accounts and credit cards. */
+export const transactionBulkItemSchema = z
+  .object({
+    externalId: z.string().trim().min(1).max(200).optional(),
+    accountId: id.optional(),
+    creditCardId: id.optional(),
+    postedOn: calendarDateSchema,
+    amountPence: z.number().int().min(-2_147_483_647).max(2_147_483_647),
+    description: z.string().trim().min(1).max(500),
+    merchant: z.string().trim().max(200).nullable().optional(),
+    categoryId: id.nullable().optional(),
+    pending: z.boolean().default(false),
+    notes: z.string().max(2000).nullable().optional(),
+  })
+  .refine((item) => Boolean(item.accountId) !== Boolean(item.creditCardId), {
+    message: 'Specify exactly one of accountId or creditCardId.',
+  });
+
+export const transactionBulkRequestSchema = z.object({
+  source: transactionSourceSchema.default('emma'),
+  dryRun: z.boolean().default(false),
+  overwriteCategory: z.boolean().default(false),
+  filename: z.string().trim().min(1).max(200).optional(),
+  items: z.array(transactionBulkItemSchema).min(1).max(IMPORT_BATCH_SIZE),
+});
+
+export const transactionBulkItemResultSchema = z.object({
+  index: z.number().int().min(0),
+  externalId: z.string().nullable(),
+  action: z.enum(['inserted', 'updated', 'unchanged', 'duplicate', 'rejected']),
+  id: id.optional(),
+  target: z.enum(['account', 'card']).optional(),
+  error: z.string().optional(),
+});
+
+export const transactionBulkResponseSchema = z.object({
+  dryRun: z.boolean(),
+  importId: id.nullable().optional(),
+  summary: z.object({
+    received: z.number().int(),
+    inserted: z.number().int(),
+    updated: z.number().int(),
+    unchanged: z.number().int(),
+    duplicates: z.number().int(),
+    rejected: z.number().int(),
+  }),
+  results: z.array(transactionBulkItemResultSchema),
+});
 
 /** One validated row sent to the API. */
 export const importRowSchema = z.object({

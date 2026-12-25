@@ -49,3 +49,26 @@ when changing user/site. Redirects and other remote origins are rejected.
 
 See [the command guide](../imports/README.md) and `--help` for usage. Command tests
 in `scripts/emma-import.test.ts` use invented data and mocked requests.
+
+## Structured JSON upsert (`POST /api/transactions/bulk`)
+
+API clients and agents can upsert mixed bank-account (`transactions`) and
+credit-card (`credit_entries`) records in one call (up to 500 items):
+
+- Accepts either `{ source, dryRun, overwriteCategory, filename, items }` or a
+  raw JSON array `[...]` (defaulting to `source: 'emma'`, `dryRun: false`).
+- Each item must specify exactly one of `accountId` or `creditCardId`.
+- Deduplicates and updates changed rows by `externalId` (`transactions.external_ref`
+  scoped by `(user_id, source, external_ref)`, and `credit_entries.external_ref`
+  scoped by `(user_id, external_ref)`). Existing user-set transaction categories
+  are preserved unless `overwriteCategory: true`.
+- `pending: true` stores `transactions.pending = true` for bank accounts and
+  `credit_entries.status = 'pending'` for cards, so later syncs can transition
+  rows from pending to posted.
+- Sign convention: bank-account amounts use negative for money out. In
+  `credit_entries`, purchases are positive; for `source: 'emma'`, negative card
+  amounts are automatically negated to positive purchases while positive amounts
+  stay positive purchases.
+- Returns `{ dryRun, importId, summary: { received, inserted, updated, unchanged, duplicates, rejected }, results }`.
+  Re-sending an identical payload reports `unchanged` for every keyed item.
+

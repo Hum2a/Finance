@@ -5,6 +5,8 @@ import {
   categories,
   categoryRules,
   contributions,
+  creditCards,
+  creditEntries,
   importPresets,
   imports,
   transactions,
@@ -29,6 +31,8 @@ import {
   parseMultiValue,
   projectFields,
   sortDirSchema,
+  transactionBulkRequestSchema,
+  transactionBulkResponseSchema,
   transactionSchema,
   transactionUpdateSchema,
   validateFieldsParam,
@@ -62,6 +66,7 @@ export const transactionJson = (row: typeof transactions.$inferSelect) =>
     importId: row.importId,
     contributionId: row.contributionId,
     notes: row.notes,
+    pending: row.pending,
   });
 export const importJson = (row: typeof imports.$inferSelect) =>
   importRecordSchema.parse({ ...row, createdAt: row.createdAt.toISOString() });
@@ -366,6 +371,374 @@ export function registerSpendingRoutes(app: Hono<ApiEnv>): void {
     if (!row) throw new HttpError(404, 'Transaction not found');
     await recordAudit(db, { userId, action: 'delete', entity: 'transaction', entityId: row.id, detail: { postedOn: row.postedOn }, ip: clientIp(c.req.raw.headers) });
     return c.json({ deleted: true });
+  });
+
+  /**
+   * Structured JSON upsert spanning bank accounts (`transactions`) and credit
+   * cards (`credit_entries`). Accepts either `{ source, dryRun, items }` or a
+   * raw array `[...]`. Deduplicates and updates changed rows by `externalId`.
+   */
+  app.post('/api/transactions/bulk', async (c) => {
+    const { db, userId } = actor(c);
+    const raw = await readJson(c);
+    const normalized = Array.isArray(raw) ? { items: raw } : raw;
+    const input = parseInput(transactionBulkRequestSchema, normalized);
+    const results: Array<{
+      index: number;
+      externalId: string | null;
+      action: 'inserted' | 'updated' | 'unchanged' | 'duplicate' | 'rejected';
+      id?: string;
+      target?: 'account' | 'card';
+      error?: string;
+    }> = [];
+    let inserted = 0;
+    let updated = 0;
+    let unchanged = 0;
+    let duplicates = 0;
+    let rejected = 0;
+
+    const response = await write(() =>
+      db.transaction(async (tx) => {
+        const ownedAccounts = new Set(
+          (
+            await tx
+              .select({ id: accounts.id })
+              .from(accounts)
+              .where(and(eq(accounts.userId, userId), isNull(accounts.archivedAt)))
+          ).map((row) => row.id)
+        );
+        const ownedCards = new Set(
+          (
+            await tx
+              .select({ id: creditCards.id })
+              .from(creditCards)
+              .where(and(eq(creditCards.userId, userId), isNull(creditCards.archivedAt)))
+          ).map((row) => row.id)
+        );
+        const ownedCategories = new Set(
+          (await tx.select({ id: categories.id }).from(categories).where(eq(categories.userId, userId))).map(
+            (row) => row.id
+          )
+        );
+
+        let importId: string | null = null;
+        if (!input.dryRun) {
+          importId = crypto.randomUUID();
+          await tx.insert(imports).values({
+            id: importId,
+            userId,
+            filename: input.filename ?? `json:${input.source}`,
+            source: input.source,
+            rowCount: input.items.length,
+            importedCount: 0,
+          });
+        }
+
+        const accountRefs = [
+          ...new Set(
+            input.items
+              .filter((item) => item.accountId && item.externalId)
+              .map((item) => item.externalId!)
+          ),
+        ];
+        const cardRefs = [
+          ...new Set(
+            input.items
+              .filter((item) => item.creditCardId && item.externalId)
+              .map((item) => item.externalId!)
+          ),
+        ];
+        const existingTxByRef = new Map<string, typeof transactions.$inferSelect>();
+        if (accountRefs.length > 0) {
+          const rows = await tx
+            .select()
+            .from(transactions)
+            .where(
+              and(
+                eq(transactions.userId, userId),
+                eq(transactions.source, input.source),
+                inArray(transactions.externalRef, accountRefs)
+              )
+            );
+          for (const row of rows) {
+            if (row.externalRef) existingTxByRef.set(row.externalRef, row);
+          }
+        }
+        const existingCardByRef = new Map<string, typeof creditEntries.$inferSelect>();
+        if (cardRefs.length > 0) {
+          const rows = await tx
+            .select()
+            .from(creditEntries)
+            .where(and(eq(creditEntries.userId, userId), inArray(creditEntries.externalRef, cardRefs)));
+          for (const row of rows) {
+            if (row.externalRef) existingCardByRef.set(row.externalRef, row);
+          }
+        }
+
+        for (let index = 0; index < input.items.length; index += 1) {
+          const item = input.items[index]!;
+          const externalId = item.externalId ?? null;
+
+          if (item.accountId) {
+            if (!ownedAccounts.has(item.accountId)) {
+              rejected += 1;
+              results.push({
+                index,
+                externalId,
+                action: 'rejected',
+                target: 'account',
+                error: 'Account not found or archived.',
+              });
+              continue;
+            }
+            const nextCategoryId =
+              item.categoryId && ownedCategories.has(item.categoryId) ? item.categoryId : null;
+            const nextMerchant = item.merchant ?? null;
+            const nextNotes = item.notes ?? null;
+            const nextPending = item.pending ?? false;
+
+            const existing = externalId ? existingTxByRef.get(externalId) : undefined;
+            if (existing) {
+              const resolvedCategory =
+                input.overwriteCategory || existing.categoryId === null
+                  ? nextCategoryId ?? existing.categoryId
+                  : existing.categoryId;
+              const changed =
+                existing.postedOn !== item.postedOn ||
+                existing.amountPence !== item.amountPence ||
+                existing.description !== item.description ||
+                existing.merchant !== nextMerchant ||
+                existing.pending !== nextPending ||
+                existing.notes !== nextNotes ||
+                existing.categoryId !== resolvedCategory;
+              if (!changed) {
+                unchanged += 1;
+                results.push({
+                  index,
+                  externalId,
+                  action: 'unchanged',
+                  id: existing.id,
+                  target: 'account',
+                });
+                continue;
+              }
+              if (!input.dryRun) {
+                await tx
+                  .update(transactions)
+                  .set({
+                    postedOn: item.postedOn,
+                    amountPence: item.amountPence,
+                    description: item.description,
+                    merchant: nextMerchant,
+                    categoryId: resolvedCategory,
+                    pending: nextPending,
+                    notes: nextNotes,
+                  })
+                  .where(and(eq(transactions.userId, userId), eq(transactions.id, existing.id)));
+              }
+              updated += 1;
+              results.push({
+                index,
+                externalId,
+                action: 'updated',
+                id: existing.id,
+                target: 'account',
+              });
+              continue;
+            }
+
+            if (!externalId) {
+              const [dup] = await tx
+                .select({ id: transactions.id })
+                .from(transactions)
+                .where(
+                  and(
+                    eq(transactions.userId, userId),
+                    eq(transactions.accountId, item.accountId),
+                    eq(transactions.postedOn, item.postedOn),
+                    eq(transactions.amountPence, item.amountPence),
+                    eq(transactions.description, item.description)
+                  )
+                )
+                .limit(1);
+              if (dup) {
+                duplicates += 1;
+                results.push({
+                  index,
+                  externalId: null,
+                  action: 'duplicate',
+                  id: dup.id,
+                  target: 'account',
+                });
+                continue;
+              }
+            }
+
+            const newId = crypto.randomUUID();
+            if (!input.dryRun) {
+              await tx.insert(transactions).values({
+                id: newId,
+                userId,
+                accountId: item.accountId,
+                postedOn: item.postedOn,
+                amountPence: item.amountPence,
+                description: item.description,
+                merchant: nextMerchant,
+                categoryId: nextCategoryId,
+                source: input.source,
+                externalRef: externalId,
+                importId,
+                notes: nextNotes,
+                pending: nextPending,
+              });
+            }
+            inserted += 1;
+            results.push({
+              index,
+              externalId,
+              action: 'inserted',
+              id: newId,
+              target: 'account',
+            });
+            continue;
+          }
+
+          if (item.creditCardId) {
+            if (!ownedCards.has(item.creditCardId)) {
+              rejected += 1;
+              results.push({
+                index,
+                externalId,
+                action: 'rejected',
+                target: 'card',
+                error: 'Credit card not found or archived.',
+              });
+              continue;
+            }
+            if (item.amountPence === 0) {
+              rejected += 1;
+              results.push({
+                index,
+                externalId,
+                action: 'rejected',
+                target: 'card',
+                error: 'Card entry amount cannot be zero.',
+              });
+              continue;
+            }
+            // In credit_entries, purchases are positive. For Emma JSON payloads, negative
+            // amounts are spending and convert to positive purchases; positive amounts stay
+            // as positive purchases (matching credit_entries convention).
+            const cardAmountPence =
+              input.source === 'emma' && item.amountPence < 0
+                ? -item.amountPence
+                : item.amountPence;
+            const kind = cardAmountPence > 0 ? 'purchase' : 'refund';
+            const status = item.pending ? 'pending' : 'posted';
+            const nextMerchant = item.merchant ?? item.description;
+            const nextNote = item.notes ?? null;
+
+            const existing = externalId ? existingCardByRef.get(externalId) : undefined;
+            if (existing) {
+              const changed =
+                existing.postedOn !== item.postedOn ||
+                existing.amountPence !== cardAmountPence ||
+                existing.kind !== kind ||
+                existing.status !== status ||
+                existing.merchant !== nextMerchant ||
+                existing.note !== nextNote;
+              if (!changed) {
+                unchanged += 1;
+                results.push({
+                  index,
+                  externalId,
+                  action: 'unchanged',
+                  id: existing.id,
+                  target: 'card',
+                });
+                continue;
+              }
+              if (!input.dryRun) {
+                await tx
+                  .update(creditEntries)
+                  .set({
+                    postedOn: item.postedOn,
+                    amountPence: cardAmountPence,
+                    kind,
+                    status,
+                    merchant: nextMerchant,
+                    note: nextNote,
+                  })
+                  .where(and(eq(creditEntries.userId, userId), eq(creditEntries.id, existing.id)));
+              }
+              updated += 1;
+              results.push({
+                index,
+                externalId,
+                action: 'updated',
+                id: existing.id,
+                target: 'card',
+              });
+              continue;
+            }
+
+            const newId = crypto.randomUUID();
+            if (!input.dryRun) {
+              await tx.insert(creditEntries).values({
+                id: newId,
+                userId,
+                cardId: item.creditCardId,
+                kind,
+                amountPence: cardAmountPence,
+                postedOn: item.postedOn,
+                status,
+                merchant: nextMerchant,
+                note: nextNote,
+                externalRef: externalId,
+              });
+            }
+            inserted += 1;
+            results.push({
+              index,
+              externalId,
+              action: 'inserted',
+              id: newId,
+              target: 'card',
+            });
+          }
+        }
+
+        if (!input.dryRun && importId) {
+          await tx
+            .update(imports)
+            .set({ importedCount: inserted + updated })
+            .where(and(eq(imports.userId, userId), eq(imports.id, importId)));
+          await recordAudit(tx, {
+            userId,
+            action: 'bulk_update',
+            entity: 'import',
+            entityId: importId,
+            detail: { source: input.source, inserted, updated, unchanged, duplicates, rejected },
+            ip: clientIp(c.req.raw.headers),
+          });
+        }
+
+        return {
+          dryRun: input.dryRun,
+          importId,
+          summary: {
+            received: input.items.length,
+            inserted,
+            updated,
+            unchanged,
+            duplicates,
+            rejected,
+          },
+          results,
+        };
+      })
+    );
+    return c.json(transactionBulkResponseSchema.parse(response), input.dryRun ? 200 : 201);
   });
 
   /**

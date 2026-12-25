@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  boolean,
   check,
   date,
   index,
@@ -94,6 +95,7 @@ export const transactions = pgTable(
     /** A savings movement this transfer matches. Linking never creates one. */
     contributionId: text('contribution_id').references(() => contributions.id, { onDelete: 'set null' }),
     notes: text('notes'),
+    pending: boolean('pending').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
@@ -103,7 +105,7 @@ export const transactions = pgTable(
     uniqueIndex('transactions_source_ref_uidx')
       .on(table.userId, table.source, table.externalRef)
       .where(sql`${table.externalRef} is not null`),
-    check('transactions_source_ck', sql`source in ('emma_csv', 'monzo_csv', 'manual')`),
+    check('transactions_source_ck', sql`source in ('emma_csv', 'monzo_csv', 'manual', 'emma')`),
   ],
 );
 

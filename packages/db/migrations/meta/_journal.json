@@ -204,6 +204,13 @@
       "when": 1798111936395,
       "tag": "0028_naive_pixie",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798235751993,
+      "tag": "0029_first_miss_america",
+      "breakpoints": true
     }
   ]
 }

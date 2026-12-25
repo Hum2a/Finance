@@ -13,6 +13,7 @@ import {
   booleanParam,
   buildListEnvelope,
   calendarDateSchema,
+  cardBalanceSnapshotInputSchema,
   compareNullableNumber,
   compareNullableString,
   creditBalanceSnapshotBulkSchema,
@@ -43,7 +44,7 @@ import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { ApiEnv } from '../app';
 import { recordAudit } from '../audit';
-import { actor, HttpError, parseInput, readJson, write } from '../savings/http';
+import { actor, HttpError, parseBulkItems, parseInput, readJson, write } from '../savings/http';
 import { accountJson, providerJson } from '../savings/rows';
 import {
   creditBalanceSnapshotJson,
@@ -604,7 +605,10 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
   });
   app.post('/api/credit/balances/bulk', async (c) => {
     const { db, userId } = actor(c);
-    const items = parseInput(creditBalanceSnapshotBulkSchema, await readJson(c));
+    const items = parseInput(
+      creditBalanceSnapshotBulkSchema,
+      parseBulkItems(await readJson(c), ['items'])
+    );
     const cardIds = [...new Set(items.map((item) => item.card_id))];
     const saved = await write(() =>
       db.transaction(async (tx) => {
@@ -664,6 +668,69 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
       })
     );
     return c.json(saved.map(creditBalanceSnapshotJson));
+  });
+  app.post('/api/credit/cards/:id/balance', async (c) => {
+    const { db, userId } = actor(c);
+    const cardId = c.req.param('id');
+    const input = parseInput(cardBalanceSnapshotInputSchema, await readJson(c));
+    const result = await write(() =>
+      db.transaction(async (tx) => {
+        const card = await ownedCard(tx, userId, cardId, true, true);
+        if (input.recordedOn > londonDate())
+          throw new HttpError(400, 'Balance dates cannot be in the future.');
+        if (input.recordedOn < card.openedOn)
+          throw new HttpError(400, 'The balance date is before the card opened.');
+        const [previous] = await tx
+          .select({ balancePence: creditBalanceSnapshots.balancePence })
+          .from(creditBalanceSnapshots)
+          .where(
+            and(
+              eq(creditBalanceSnapshots.userId, userId),
+              eq(creditBalanceSnapshots.cardId, cardId),
+              eq(creditBalanceSnapshots.recordedOn, input.recordedOn)
+            )
+          );
+        const [row] = await tx
+          .insert(creditBalanceSnapshots)
+          .values({
+            id: crypto.randomUUID(),
+            userId,
+            cardId,
+            recordedOn: input.recordedOn,
+            balancePence: input.balancePence,
+            source: input.source ?? 'manual',
+            note: input.note ?? null,
+          })
+          .onConflictDoUpdate({
+            target: [creditBalanceSnapshots.cardId, creditBalanceSnapshots.recordedOn],
+            set: {
+              balancePence: input.balancePence,
+              ...(input.source !== undefined ? { source: input.source } : {}),
+              ...(input.note !== undefined ? { note: input.note } : {}),
+            },
+          })
+          .returning();
+        if (!row) throw new Error('Balance snapshot was not saved');
+        await recordAudit(tx, {
+          userId,
+          action: 'bulk_update',
+          entity: 'credit_balance_snapshot',
+          entityId: row.id,
+          detail: {
+            operation: previous ? 'update' : 'create',
+            cardId,
+            recordedOn: input.recordedOn,
+            balancePence: input.balancePence,
+          },
+        });
+        return {
+          ...creditBalanceSnapshotJson(row),
+          previousBalancePence: previous?.balancePence ?? null,
+          created: !previous,
+        };
+      })
+    );
+    return c.json(result, result.created ? 201 : 200);
   });
   app.post('/api/credit/cards', async (c) => {
     const { db, userId } = actor(c);
@@ -826,7 +893,9 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
   });
   app.post('/api/credit/entries/bulk', async (c) => {
     const { db, userId } = actor(c);
-    const input = parseInput(creditEntryBulkSchema, await readJson(c));
+    const input = parseInput(creditEntryBulkSchema, {
+      entries: parseBulkItems(await readJson(c), ['entries', 'items']),
+    });
     if (new Set(input.entries.map((row) => row.id)).size !== input.entries.length)
       throw new HttpError(400, 'Duplicate movement identifiers.');
     const saved = await write(() =>
