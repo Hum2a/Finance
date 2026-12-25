@@ -10,20 +10,28 @@ Auth: Authorization: Bearer fin_live_… (create/copy tokens in Settings → API
 
 Tools:
 - finance_whoami — the token owner, token name and its exact permissions.
-- finance_list_endpoints {resource?} — every endpoint this token may call, with the permission each needs. ${API_ENDPOINTS.length} endpoints across ${API_RESOURCES.length} resources.
-- finance_call_endpoint {method, path, query?, body?, idempotencyKey?, dryRun?, confirm?} — call any listed endpoint. Path may include ids, e.g. /api/bills. Money is integer pence; dates are Europe/London YYYY-MM-DD. Pass dryRun: true to preview without mutating; destructive calls (DELETE, /api/backup/restore, confirm=true) require confirm: true. Pass idempotencyKey (<=200 chars) to safely retry writes.
-- finance_batch_call {calls, dryRun?, confirm?} — execute up to 10 calls with explicit per-item results.
+- finance_list_endpoints {resource?, limit?, offset?} — every endpoint this token may call, with the permission each needs. ${API_ENDPOINTS.length} endpoints across ${API_RESOURCES.length} resources.
+- finance_call_endpoint {method, path, query?, body?, idempotencyKey?, dryRun?, confirm?, maxChars?, format?, fields?, itemsPath?} — call any listed endpoint. \`body\` may be an object, an array (e.g. POST /api/credit/balances/bulk and POST /api/balances/bulk), or null. Money is integer pence; dates are Europe/London YYYY-MM-DD. Pass dryRun: true to preview without mutating; destructive calls (DELETE, /api/backup/restore, confirm=true) require confirm: true. Pass idempotencyKey (<=200 chars) to safely retry writes. Pass format: "compact" to drop JSON indentation, maxChars (1000..120000, default 60000), or fields/itemsPath to project JSON client-side.
+- finance_batch_call {calls, dryRun?, confirm?} — execute up to 10 calls with explicit per-item results (120,000 char batch cap).
 - finance_agent_guide — this guide.
 
 Permissions are per resource (overview, accounts, bills, credit, spending, income, planning, reports, reference, settings, data, tokens) at read / write / admin. Most GETs need read, creates/updates need write; DELETE, backup/export/audit/settings reads, backup restore, test emails and token management need admin. Token creation, edits, reveals, rotations and revocations require a signed-in browser session (even tokens:admin Bearer tokens cannot manage tokens). A 403 names the missing resource and action; ask the owner to tick it in Settings → API tokens rather than retrying.
 
-Useful starting points: GET /api/bills (payments/subscriptions with occurrences), GET /api/accounts/overview, GET /api/transactions, GET /api/credit, GET /api/income, GET /api/goals, GET /api/net-worth/history.
+Recommended filtered/compact endpoints:
+- Upcoming payments by source account & shortfalls: GET /api/cashflow/upcoming?from=YYYY-MM-DD&to=YYYY-MM-DD (requires overview, bills, accounts and credit read).
+- Bill occurrences (compact, filtered, sorted, paginated): GET /api/bills/occurrences?from=YYYY-MM-DD&to=YYYY-MM-DD&unpaidOnly=true.
+- Compact bill list: GET /api/bills/list; single bill: GET /api/bills/:id; full workspace without evidence: GET /api/bills?exclude=evidence.
+- Accounts & balances: GET /api/accounts?type=current_account&view=compact&includeBalance=true or GET /api/accounts/overview?view=compact.
+- Credit cards & due statements: GET /api/credit/cards, GET /api/credit/statements?dueFrom=YYYY-MM-DD&dueTo=YYYY-MM-DD&unpaidOnly=true, or GET /api/credit?sections=cards,statements.
+- Transactions: GET /api/transactions?from=YYYY-MM-DD&to=YYYY-MM-DD&view=compact&envelope=true.
+- Other starting points: GET /api/income, GET /api/goals, GET /api/net-worth/history.
 The same Bearer token also works directly against every /api/* endpoint above.
 `;
 
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'] as const;
 const DEFAULT_MAX_CHARS = 60_000;
 const HARD_MAX_CHARS = 120_000;
+const BATCH_MAX_TOTAL_CHARS = 120_000;
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 const IDEMPOTENCY_MAX_ENTRIES = 500;
 
@@ -62,7 +70,21 @@ const DOMAIN_TOOL_MAP = [
     action: 'read' as const,
     method: 'GET' as const,
     path: '/api/accounts/overview',
-    inputSchema: { type: 'object', properties: { include: { type: 'string', enum: ['active', 'matured'], description: 'Include matured history when set to matured' } }, additionalProperties: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        include: { type: 'string', enum: ['active', 'matured'] },
+        type: { type: 'string', description: 'Comma-separated account types' },
+        providerId: { type: 'string' },
+        q: { type: 'string' },
+        staleOnly: { type: 'boolean' },
+        view: { type: 'string', enum: ['compact', 'full'] },
+        fields: { type: 'string' },
+        sortBy: { type: 'string', enum: ['sortOrder', 'name', 'balancePence', 'staleness'] },
+        sortDir: { type: 'string', enum: ['asc', 'desc'] },
+      },
+      additionalProperties: false,
+    },
     outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
   },
   {
@@ -77,32 +99,245 @@ const DOMAIN_TOOL_MAP = [
   },
   {
     name: 'finance_list_bills',
-    description: 'List bills and subscriptions with schedules and occurrences (integer pence, Europe/London dates).',
+    description: 'Return the bills workspace (optionally excluding evidence via exclude=evidence). For upcoming payments prefer finance_list_bill_occurrences or finance_upcoming_payments.',
     resource: 'bills',
     action: 'read' as const,
     method: 'GET' as const,
     path: '/api/bills',
-    inputSchema: { type: 'object', properties: { includeArchived: { type: 'boolean' } }, additionalProperties: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: 'Evidence window lower bound (YYYY-MM-DD)' },
+        include: { type: 'string', description: 'Comma-separated sections: bills,revisions,overrides,allocations,attention,evidence' },
+        exclude: { type: 'string', description: 'Comma-separated sections to omit, e.g. evidence' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_list_bill_occurrences',
+    description: 'List computed, filtered, sorted and paginated bill occurrences (compact by default).',
+    resource: 'bills',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/bills/occurrences',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: 'YYYY-MM-DD' },
+        to: { type: 'string', description: 'YYYY-MM-DD' },
+        asOf: { type: 'string', description: 'YYYY-MM-DD' },
+        status: { type: 'string', description: 'Comma-separated occurrence statuses' },
+        unpaidOnly: { type: 'boolean' },
+        includeOverdue: { type: 'boolean' },
+        billId: { type: 'string' },
+        type: { type: 'string', description: 'bill,subscription,one_off' },
+        sourceKind: { type: 'string', description: 'account,card,none' },
+        sourceId: { type: 'string' },
+        method: { type: 'string' },
+        categoryId: { type: 'string' },
+        essential: { type: 'boolean' },
+        variable: { type: 'boolean' },
+        tag: { type: 'string' },
+        q: { type: 'string' },
+        includeArchived: { type: 'boolean' },
+        view: { type: 'string', enum: ['compact', 'full'] },
+        fields: { type: 'string' },
+        sortBy: { type: 'string', enum: ['dueOn', 'amountPence', 'remainingPence', 'name', 'status', 'paidPence'] },
+        sortDir: { type: 'string', enum: ['asc', 'desc'] },
+        limit: { type: 'integer', minimum: 1, maximum: 500 },
+        offset: { type: 'integer', minimum: 0 },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_list_bills_compact',
+    description: 'List compact bill/subscription/one-off definitions with next due date.',
+    resource: 'bills',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/bills/list',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        asOf: { type: 'string' },
+        type: { type: 'string' },
+        sourceKind: { type: 'string' },
+        sourceId: { type: 'string' },
+        q: { type: 'string' },
+        includeArchived: { type: 'boolean' },
+        sortBy: { type: 'string', enum: ['name', 'amountPence', 'nextDueOn', 'type'] },
+        sortDir: { type: 'string', enum: ['asc', 'desc'] },
+        limit: { type: 'integer', minimum: 1, maximum: 500 },
+        offset: { type: 'integer', minimum: 0 },
+        fields: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_upcoming_payments',
+    description: 'Upcoming bills, card repayments, regular-saver deposits, penny-challenge moves and loans grouped by source account with balances and shortfalls.',
+    resource: 'overview',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/cashflow/upcoming',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: 'YYYY-MM-DD' },
+        to: { type: 'string', description: 'YYYY-MM-DD' },
+        asOf: { type: 'string', description: 'YYYY-MM-DD' },
+        include: { type: 'string', description: 'bills,cards,regular_savers,penny_challenge,loans' },
+        includeOverdue: { type: 'boolean' },
+        includePaid: { type: 'boolean' },
+        sourceKind: { type: 'string' },
+        sourceId: { type: 'string' },
+        cardAmount: { type: 'string', enum: ['statement_remaining', 'minimum', 'direct_debit'] },
+        groupBy: { type: 'string', enum: ['source', 'date'] },
+        sortDir: { type: 'string', enum: ['asc', 'desc'] },
+        view: { type: 'string', enum: ['compact', 'full'] },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_list_accounts',
+    description: 'List accounts with optional type/status filtering, balance lookup, sorting, pagination and compact view.',
+    resource: 'accounts',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/accounts',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        include_archived: { type: 'boolean' },
+        type: { type: 'string' },
+        status: { type: 'string' },
+        providerId: { type: 'string' },
+        isIsa: { type: 'boolean' },
+        q: { type: 'string' },
+        includeBalance: { type: 'boolean' },
+        view: { type: 'string', enum: ['compact', 'full'] },
+        fields: { type: 'string' },
+        sortBy: { type: 'string', enum: ['sortOrder', 'name', 'type', 'balancePence', 'maturesOn', 'openedOn'] },
+        sortDir: { type: 'string', enum: ['asc', 'desc'] },
+        limit: { type: 'integer', minimum: 1, maximum: 500 },
+        offset: { type: 'integer', minimum: 0 },
+        envelope: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: {} }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_list_card_statements',
+    description: 'List credit-card statements with repayment progress, due dates and inferred funding account.',
+    resource: 'credit',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/credit/statements',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cardId: { type: 'string' },
+        dueFrom: { type: 'string' },
+        dueTo: { type: 'string' },
+        statementFrom: { type: 'string' },
+        statementTo: { type: 'string' },
+        paymentStatus: { type: 'string' },
+        unpaidOnly: { type: 'boolean' },
+        asOf: { type: 'string' },
+        sortBy: { type: 'string', enum: ['dueOn', 'statementOn', 'balancePence', 'remainingPence'] },
+        sortDir: { type: 'string', enum: ['asc', 'desc'] },
+        limit: { type: 'integer', minimum: 1, maximum: 500 },
+        offset: { type: 'integer', minimum: 0 },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+  },
+  {
+    name: 'finance_list_cards',
+    description: 'List compact credit-card summaries with current balance, debt, utilisation and latest statement.',
+    resource: 'credit',
+    action: 'read' as const,
+    method: 'GET' as const,
+    path: '/api/credit/cards',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string' },
+        includeArchived: { type: 'boolean' },
+        sortBy: { type: 'string', enum: ['issuer', 'name', 'balancePence', 'utilisationBps', 'dueOn'] },
+        sortDir: { type: 'string', enum: ['asc', 'desc'] },
+        limit: { type: 'integer', minimum: 1, maximum: 500 },
+        offset: { type: 'integer', minimum: 0 },
+        fields: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
     outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
   },
   {
     name: 'finance_list_transactions',
-    description: 'List spending transactions with cursor pagination (negative integer pence is money out).',
+    description: 'List spending transactions with cursor/offset pagination, filters, sorting and compact view (negative integer pence is money out).',
     resource: 'spending',
     action: 'read' as const,
     method: 'GET' as const,
     path: '/api/transactions',
-    inputSchema: { type: 'object', properties: { from: { type: 'string', description: 'YYYY-MM-DD' }, to: { type: 'string', description: 'YYYY-MM-DD' }, limit: { type: 'integer', minimum: 1, maximum: 500 }, cursor: { type: 'string' } }, additionalProperties: false },
-    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: 'YYYY-MM-DD' },
+        to: { type: 'string', description: 'YYYY-MM-DD' },
+        limit: { type: 'integer', minimum: 1, maximum: 5000 },
+        offset: { type: 'integer', minimum: 0 },
+        cursorDate: { type: 'string', description: 'Cursor date (YYYY-MM-DD)' },
+        cursorId: { type: 'string', description: 'Cursor transaction id' },
+        account: { type: 'string', description: 'Comma-separated account ids' },
+        category: { type: 'string', description: 'Category id or "none"' },
+        q: { type: 'string' },
+        sortBy: { type: 'string', enum: ['postedOn', 'amountPence', 'merchant', 'description'] },
+        sortDir: { type: 'string', enum: ['asc', 'desc'] },
+        direction: { type: 'string', enum: ['in', 'out'] },
+        minAmountPence: { type: 'integer' },
+        maxAmountPence: { type: 'integer' },
+        source: { type: 'string' },
+        view: { type: 'string', enum: ['compact', 'full'] },
+        fields: { type: 'string' },
+        envelope: { type: 'boolean' },
+      },
+      additionalProperties: false,
+    },
+    outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: {} }, required: ['status', 'ok', 'body'] },
   },
   {
     name: 'finance_get_credit',
-    description: 'Return credit cards, statements, balances and repayment plans (positive debt in integer pence).',
+    description: 'Return credit cards, statements, balances and repayment plans (positive debt in integer pence). Supports optional sections and filters.',
     resource: 'credit',
     action: 'read' as const,
     method: 'GET' as const,
     path: '/api/credit',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cardId: { type: 'string' },
+        status: { type: 'string' },
+        includeArchived: { type: 'boolean' },
+        sections: { type: 'string', description: 'cards,entries,statements,balanceSnapshots,accounts,providers' },
+        from: { type: 'string' },
+        to: { type: 'string' },
+        entryKind: { type: 'string' },
+        entryStatus: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
     outputSchema: { type: 'object', properties: { status: { type: 'integer' }, ok: { type: 'boolean' }, body: { type: 'object' } }, required: ['status', 'ok', 'body'] },
   },
   {
@@ -144,14 +379,87 @@ const DOMAIN_TOOL_BY_NAME = new Map<string, (typeof DOMAIN_TOOL_MAP)[number]>(
 const TOOLS = [
   { name: 'finance_whoami', description: 'Token owner, token name and exact per-resource permissions.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   { name: 'finance_list_endpoints', description: 'Every Finance endpoint this token may call, grouped by resource, with required permission.', inputSchema: { type: 'object', properties: { resource: { type: 'string', description: 'Optional resource id filter, e.g. bills' }, limit: { type: 'integer', minimum: 1, maximum: 200, description: 'Page size (default 100)' }, offset: { type: 'integer', minimum: 0, description: 'Pagination offset (default 0)' } }, additionalProperties: false } },
-  { name: 'finance_call_endpoint', description: 'Call a Finance API endpoint (see finance_list_endpoints). Money is integer pence. Supports dryRun, confirm (required for destructive calls), and idempotencyKey.', inputSchema: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string', description: 'e.g. /api/bills' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' }, idempotencyKey: { type: 'string', minLength: 1, maxLength: 200, description: 'Optional client key for safe write retries (scoped per user and token)' }, dryRun: { type: 'boolean', description: 'Validate path, permissions and destructive guard without executing the request' }, confirm: { type: 'boolean', description: 'Required true for destructive calls (DELETE, /api/backup/restore, confirm=true)' }, maxChars: { type: 'integer', minimum: 1000, maximum: HARD_MAX_CHARS, description: 'Optional response truncation limit (default 60000)' } }, required: ['method', 'path'], additionalProperties: false } },
-  { name: 'finance_batch_call', description: 'Execute up to 10 Finance API calls with explicit per-item partial-failure results. Supports dryRun and confirm for destructive items.', inputSchema: { type: 'object', properties: { dryRun: { type: 'boolean', description: 'Preview all items without executing them' }, confirm: { type: 'boolean', description: 'Allow destructive items in this batch' }, calls: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: 'object' }, idempotencyKey: { type: 'string', minLength: 1, maxLength: 200 }, confirm: { type: 'boolean' } }, required: ['method', 'path'], additionalProperties: false } } }, required: ['calls'], additionalProperties: false } },
+  { name: 'finance_call_endpoint', description: 'Call a Finance API endpoint (see finance_list_endpoints). body may be an object or an array; POST /api/credit/balances/bulk and POST /api/balances/bulk take an array. Money is integer pence. Supports dryRun, confirm (required for destructive calls), idempotencyKey, format ("compact"|"pretty"), fields and itemsPath.', inputSchema: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string', description: 'e.g. /api/bills/occurrences' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: ['object', 'array', 'null'] }, idempotencyKey: { type: 'string', minLength: 1, maxLength: 200, description: 'Optional client key for safe write retries (scoped per user and token)' }, dryRun: { type: 'boolean', description: 'Validate path, permissions and destructive guard without executing the request' }, confirm: { type: 'boolean', description: 'Required true for destructive calls (DELETE, /api/backup/restore, confirm=true)' }, maxChars: { type: 'integer', minimum: 1000, maximum: HARD_MAX_CHARS, description: 'Optional response truncation limit (default 60000)' }, format: { type: 'string', enum: ['pretty', 'compact'], description: 'Output JSON formatting (compact omits indentation)' }, fields: { type: 'array', items: { type: 'string' }, description: 'Optional client-side field projection for JSON objects/arrays' }, itemsPath: { type: 'string', description: 'Optional top-level array property to project when fields is set (e.g. items, entries)' } }, required: ['method', 'path'], additionalProperties: false } },
+  { name: 'finance_batch_call', description: 'Execute up to 10 Finance API calls with explicit per-item partial-failure results (120,000 char batch cap). body may be an object or an array (e.g. POST /api/credit/balances/bulk). Supports dryRun and confirm for destructive items.', inputSchema: { type: 'object', properties: { dryRun: { type: 'boolean', description: 'Preview all items without executing them' }, confirm: { type: 'boolean', description: 'Allow destructive items in this batch' }, calls: { type: 'array', minItems: 1, maxItems: 10, items: { type: 'object', properties: { method: { type: 'string', enum: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] }, path: { type: 'string' }, query: { type: 'object', additionalProperties: { type: ['string', 'number', 'boolean'] } }, body: { type: ['object', 'array', 'null'] }, idempotencyKey: { type: 'string', minLength: 1, maxLength: 200 }, confirm: { type: 'boolean' } }, required: ['method', 'path'], additionalProperties: false } } }, required: ['calls'], additionalProperties: false } },
   { name: 'finance_agent_guide', description: 'How to use Finance MCP, permissions and starting points.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
   ...DOMAIN_TOOL_MAP.map(({ name, description, inputSchema, outputSchema }) => ({ name, description, inputSchema, outputSchema })),
 ];
 
-function textResult(value: unknown, isError = false) {
-  return { content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }], structuredContent: typeof value === 'object' && value !== null ? value : undefined, isError };
+type TruncationSuggestion = {
+  description: string;
+  call: { method: string; path: string; query?: Record<string, string> };
+};
+
+const TRUNCATION_SUGGESTIONS: Record<string, TruncationSuggestion[]> = {
+  'GET /api/bills': [
+    { description: 'Compact computed bill occurrences in a date window', call: { method: 'GET', path: '/api/bills/occurrences', query: { unpaidOnly: 'true' } } },
+    { description: 'Bills workspace without transaction evidence', call: { method: 'GET', path: '/api/bills', query: { exclude: 'evidence' } } },
+    { description: 'Compact bill definitions list', call: { method: 'GET', path: '/api/bills/list' } },
+  ],
+  'GET /api/credit': [
+    { description: 'Credit cards and statements sections only', call: { method: 'GET', path: '/api/credit', query: { sections: 'cards,statements' } } },
+    { description: 'Compact credit cards list', call: { method: 'GET', path: '/api/credit/cards' } },
+    { description: 'Statement due dates and repayment progress', call: { method: 'GET', path: '/api/credit/statements', query: { unpaidOnly: 'true' } } },
+  ],
+  'GET /api/activity': [
+    { description: 'Filter activity sections and date range', call: { method: 'GET', path: '/api/activity', query: { sections: 'accounts,entries' } } },
+  ],
+  'GET /api/transactions': [
+    { description: 'Compact paginated transactions envelope', call: { method: 'GET', path: '/api/transactions', query: { view: 'compact', envelope: 'true', limit: '100' } } },
+  ],
+  'GET /api/accounts': [
+    { description: 'Compact accounts list with balances', call: { method: 'GET', path: '/api/accounts', query: { view: 'compact', includeBalance: 'true' } } },
+  ],
+};
+
+function buildTruncationHint(
+  method: string,
+  path: string,
+  permissions: ReturnType<typeof normalisePermissions>,
+) {
+  const key = `${method.toUpperCase()} ${path.split('?')[0]!.replace(/\/$/, '')}`;
+  const suggestions = (TRUNCATION_SUGGESTIONS[key] ?? []).filter((s) => {
+    const ep = matchEndpoint(s.call.method, s.call.path);
+    return ep != null && hasPermission(permissions, ep.resource, ep.action);
+  });
+  return {
+    endpoint: key,
+    suggestions,
+    maxCharsOption: 'Pass maxChars up to 120000 to receive more of this response.',
+  };
+}
+
+function projectJson(value: unknown, fields: readonly string[], itemsPath?: string): unknown {
+  if (fields.length === 0 || value == null || typeof value !== 'object') return value;
+  const pick = (item: unknown) => {
+    if (item == null || typeof item !== 'object' || Array.isArray(item)) return item;
+    const src = item as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const f of fields) {
+      if (f in src) out[f] = src[f];
+    }
+    return out;
+  };
+  if (Array.isArray(value)) return value.map(pick);
+  const obj = value as Record<string, unknown>;
+  if (itemsPath && Array.isArray(obj[itemsPath])) {
+    return { ...obj, [itemsPath]: (obj[itemsPath] as unknown[]).map(pick) };
+  }
+  return pick(obj);
+}
+
+function textResult(value: unknown, isError = false, format: 'pretty' | 'compact' = 'pretty') {
+  const text =
+    typeof value === 'string'
+      ? value
+      : format === 'compact'
+      ? JSON.stringify(value)
+      : JSON.stringify(value, null, 2);
+  return {
+    content: [{ type: 'text', text }],
+    structuredContent: typeof value === 'object' && value !== null ? value : undefined,
+    isError,
+  };
 }
 
 const MCP_PROMPTS = [
@@ -175,10 +483,10 @@ const MCP_PROMPTS = [
 function buildPromptMessages(name: string, args: Record<string, unknown>) {
   if (name === 'monthly-review') {
     const month = typeof args.month === 'string' && args.month ? args.month : 'the current Europe/London month';
-    return [{ role: 'user', content: { type: 'text', text: `Run a monthly Finance review for ${month}. Call GET /api/accounts/overview, GET /api/net-worth/history, GET /api/bills, GET /api/credit, and GET /api/transactions. Summarise net worth, cashflow, credit balances, upcoming commitments and anomalies. Quote exact figures in GBP from integer pence and note any missing/stale balances.` } }];
+    return [{ role: 'user', content: { type: 'text', text: `Run a monthly Finance review for ${month}. Call GET /api/accounts/overview?view=compact, GET /api/net-worth/history, GET /api/cashflow/upcoming, GET /api/credit/cards, GET /api/credit/statements, and GET /api/transactions?view=compact&envelope=true&limit=100. Summarise net worth, cashflow, credit balances, upcoming commitments and anomalies. Quote exact figures in GBP from integer pence and note any missing/stale balances.` } }];
   }
   if (name === 'payments-due-this-week') {
-    return [{ role: 'user', content: { type: 'text', text: 'Call GET /api/bills and GET /api/credit. List every bill, subscription and credit-card payment due or overdue in the next 7 Europe/London days, with funding source, amount (integer pence converted to GBP), and whether it is confirmed or estimated.' } }];
+    return [{ role: 'user', content: { type: 'text', text: 'Call GET /api/cashflow/upcoming (or GET /api/bills/occurrences?unpaidOnly=true and GET /api/credit/statements?unpaidOnly=true). List every bill, subscription and credit-card payment due or overdue in the next 7 Europe/London days, with funding source, balance/shortfall, amount (integer pence converted to GBP), and whether it is confirmed or estimated.' } }];
   }
   if (name === 'stale-balance-sweep') {
     const days = typeof args.days === 'string' || typeof args.days === 'number' ? String(args.days) : '30';
@@ -320,43 +628,66 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
           body: method === 'GET' || method === 'DELETE' ? null : JSON.stringify(args.body ?? {}),
         }, c.env);
         const raw = await response.text();
-        if (raw.length > maxChars) {
+        const format: 'pretty' | 'compact' = args.format === 'compact' ? 'compact' : 'pretty';
+        const contentType = response.headers.get('content-type');
+        let parsed: unknown = raw;
+        let isJson = false;
+        try {
+          parsed = JSON.parse(raw);
+          isJson = true;
+        } catch { /* CSV/text stays text */ }
+        if (isJson && Array.isArray(args.fields) && args.fields.length > 0) {
+          const fields = args.fields.filter((f): f is string => typeof f === 'string');
+          const itemsPath = typeof args.itemsPath === 'string' ? args.itemsPath : undefined;
+          parsed = projectJson(parsed, fields, itemsPath);
+        }
+        const serialized = isJson
+          ? format === 'compact'
+            ? JSON.stringify(parsed)
+            : JSON.stringify(parsed, null, 2)
+          : raw;
+        if (serialized.length > maxChars) {
           const payload = {
             status: response.status,
             ok: response.ok,
             truncated: true,
-            totalChars: raw.length,
+            totalChars: serialized.length,
             returnedChars: maxChars,
+            contentType,
             note: 'Response truncated to stay within MCP output limits. Narrow the query or use pagination/filters.',
-            bodyPreview: raw.slice(0, maxChars),
+            hint: buildTruncationHint(method, path, permissions),
+            bodyPreview: serialized.slice(0, maxChars),
           };
           if (scopedKey) {
             pruneIdempotency(Date.now());
             idempotencyStore.set(scopedKey, { fingerprint, expiresAt: Date.now() + IDEMPOTENCY_TTL_MS, payload, isError: !response.ok });
           }
-          return reply(textResult(payload, !response.ok));
+          return reply(textResult(payload, !response.ok, format));
         }
-        let parsed: unknown = raw;
-        try { parsed = JSON.parse(raw); } catch { /* CSV/text stays text */ }
         const payload = { status: response.status, ok: response.ok, body: parsed };
         if (scopedKey) {
           pruneIdempotency(Date.now());
           idempotencyStore.set(scopedKey, { fingerprint, expiresAt: Date.now() + IDEMPOTENCY_TTL_MS, payload, isError: !response.ok });
         }
-        return reply(textResult(payload, !response.ok));
+        return reply(textResult(payload, !response.ok, format));
       }
       if (name === 'finance_batch_call') {
         const calls = Array.isArray(args.calls) ? args.calls.slice(0, 10) : [];
         if (calls.length === 0) return reply(textResult({ error: 'calls must be a non-empty array (max 10).' }, true));
         const batchDryRun = args.dryRun === true;
         const batchConfirm = args.confirm === true;
-        const results: { index: number; method: string; path: string; ok: boolean; status: number; body: unknown; dryRun?: boolean; destructive?: boolean }[] = [];
+        const results: { index: number; method: string; path: string; ok: boolean; status: number; body: unknown; dryRun?: boolean; destructive?: boolean; truncated?: boolean; omitted?: boolean }[] = [];
         let succeeded = 0;
         let failed = 0;
+        let totalChars = 0;
         for (let i = 0; i < calls.length; i += 1) {
           const item = (calls[i] ?? {}) as Record<string, unknown>;
           const method = String(item.method ?? 'GET').toUpperCase();
           const path = String(item.path ?? '');
+          if (totalChars >= BATCH_MAX_TOTAL_CHARS) {
+            results.push({ index: i, method, path, ok: false, status: 0, omitted: true, body: { error: 'BATCH_SIZE_LIMIT', message: 'Omitted to stay within 120,000 char batch output cap.' } });
+            continue;
+          }
           if (!path.startsWith('/api/') || path.startsWith('/api/mcp') || path.startsWith('/api/auth')) {
             results.push({ index: i, method, path, ok: false, status: 400, body: { error: 'Invalid path' } });
             failed += 1;
@@ -393,9 +724,29 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
           headers.delete('content-length');
           const res = await app.request(url, { method, headers, body: method === 'GET' || method === 'DELETE' ? null : JSON.stringify(item.body ?? {}) }, c.env);
           const raw = await res.text();
-          let parsed: unknown = raw;
-          try { parsed = JSON.parse(raw); } catch { /* text stays text */ }
-          results.push({ index: i, method, path, ok: res.ok, status: res.status, body: parsed });
+          if (raw.length > DEFAULT_MAX_CHARS) {
+            results.push({
+              index: i,
+              method,
+              path,
+              ok: res.ok,
+              status: res.status,
+              truncated: true,
+              body: {
+                truncated: true,
+                totalChars: raw.length,
+                returnedChars: DEFAULT_MAX_CHARS,
+                hint: buildTruncationHint(method, path, permissions),
+                bodyPreview: raw.slice(0, DEFAULT_MAX_CHARS),
+              },
+            });
+            totalChars += DEFAULT_MAX_CHARS;
+          } else {
+            let parsed: unknown = raw;
+            try { parsed = JSON.parse(raw); } catch { /* text stays text */ }
+            results.push({ index: i, method, path, ok: res.ok, status: res.status, body: parsed });
+            totalChars += raw.length;
+          }
           if (res.ok) succeeded += 1; else failed += 1;
         }
         return reply(textResult({ dryRun: batchDryRun, succeeded, failed, total: results.length, results }, failed > 0 && succeeded === 0));
@@ -416,6 +767,19 @@ export function registerMcpRoutes(app: Hono<ApiEnv>) {
         headers.delete('content-length');
         const response = await app.request(url, { method: domainTool.method, headers }, c.env);
         const raw = await response.text();
+        if (raw.length > DEFAULT_MAX_CHARS) {
+          return reply(textResult({
+            status: response.status,
+            ok: response.ok,
+            truncated: true,
+            totalChars: raw.length,
+            returnedChars: DEFAULT_MAX_CHARS,
+            contentType: response.headers.get('content-type'),
+            note: 'Response truncated to stay within MCP output limits. Narrow the query or use pagination/filters.',
+            hint: buildTruncationHint(domainTool.method, domainTool.path, permissions),
+            bodyPreview: raw.slice(0, DEFAULT_MAX_CHARS),
+          }, !response.ok));
+        }
         let parsed: unknown = raw;
         try { parsed = JSON.parse(raw); } catch { /* text stays text */ }
         return reply(textResult({ status: response.status, ok: response.ok, body: parsed }, !response.ok));
