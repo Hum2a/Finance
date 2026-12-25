@@ -148,6 +148,8 @@ const ENDPOINT_TUPLES: [string, string][] = [
   ['PATCH', '/api/contributions/:id'],
   ['POST', '/api/contributions/bulk'],
   ['GET', '/api/credit'],
+  ['GET', '/api/credit/cards'],
+  ['GET', '/api/credit/statements'],
   ['POST', '/api/credit/balances/bulk'],
   ['POST', '/api/credit/cards'],
   ['DELETE', '/api/credit/cards/:id'],

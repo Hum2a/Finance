@@ -12,6 +12,7 @@ import {
 } from '@finance/db';
 import {
   DEFAULT_CATEGORIES,
+  booleanParam,
   budgetInputSchema,
   budgetSchema,
   categoryInputSchema,
@@ -19,13 +20,19 @@ import {
   categoryRuleSchema,
   categorySchema,
   duplicateKey,
+  hasAnyParam,
   importPresetInputSchema,
   importPresetSchema,
   importRecordSchema,
   importRequestSchema,
   importResponseSchema,
+  parseMultiValue,
+  projectFields,
+  sortDirSchema,
   transactionSchema,
   transactionUpdateSchema,
+  validateFieldsParam,
+  viewModeSchema,
 } from '@finance/shared';
 import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
@@ -173,27 +180,152 @@ export function registerSpendingRoutes(app: Hono<ApiEnv>): void {
     return c.json({ deleted: true });
   });
 
+  const TX_COMPACT_FIELDS = [
+    'id',
+    'accountId',
+    'postedOn',
+    'amountPence',
+    'merchant',
+    'description',
+    'categoryId',
+  ] as const;
+
   app.get('/api/transactions', async (c) => {
     const { db, userId } = actor(c);
     const query = parseInput(transactionQuerySchema, c.req.query());
+    const hasNew = hasAnyParam((k) => c.req.queries(k) ?? [], [
+      'sortBy',
+      'sortDir',
+      'direction',
+      'minAmountPence',
+      'maxAmountPence',
+      'source',
+      'view',
+      'fields',
+      'envelope',
+    ]);
+    const accountIds = parseMultiValue(c.req.queries('account'));
     const filters = [eq(transactions.userId, userId)];
     if (query.cursorDate && query.cursorId) filters.push(or(lt(transactions.postedOn, query.cursorDate), and(eq(transactions.postedOn, query.cursorDate), gt(transactions.id, query.cursorId)))!);
     if (query.from) filters.push(gte(transactions.postedOn, query.from));
     if (query.to) filters.push(lte(transactions.postedOn, query.to));
-    if (query.account) filters.push(eq(transactions.accountId, query.account));
+    if (accountIds.length === 1) filters.push(eq(transactions.accountId, accountIds[0]!));
+    else if (accountIds.length > 1) filters.push(inArray(transactions.accountId, accountIds));
     if (query.category === 'none') filters.push(isNull(transactions.categoryId));
     else if (query.category) filters.push(eq(transactions.categoryId, query.category));
     if (query.q) {
       const like = `%${query.q.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
       filters.push(or(ilike(transactions.description, like), ilike(transactions.merchant, like))!);
     }
-    const rows = await db
-      .select()
-      .from(transactions)
-      .where(and(...filters))
-      .orderBy(desc(transactions.postedOn), asc(transactions.id))
-      .limit(query.limit).offset(query.offset);
-    return c.json(rows.map(transactionJson));
+
+    if (!hasNew) {
+      const rows = await db
+        .select()
+        .from(transactions)
+        .where(and(...filters))
+        .orderBy(desc(transactions.postedOn), asc(transactions.id))
+        .limit(query.limit).offset(query.offset);
+      return c.json(rows.map(transactionJson));
+    }
+
+    const sortBy = parseInput(
+      z.enum(['postedOn', 'amountPence', 'merchant', 'description']).default('postedOn'),
+      c.req.query('sortBy')
+    );
+    if ((query.cursorDate || query.cursorId) && sortBy !== 'postedOn') {
+      throw new HttpError(400, 'Invalid input', {
+        formErrors: ['Cursor pagination is only supported when sortBy is postedOn.'],
+        fieldErrors: {},
+      });
+    }
+    const sortDir = parseInput(sortDirSchema.default('desc'), c.req.query('sortDir'));
+    const direction = parseInput(z.enum(['in', 'out']).optional(), c.req.query('direction'));
+    if (direction === 'in') filters.push(gt(transactions.amountPence, 0));
+    if (direction === 'out') filters.push(lt(transactions.amountPence, 0));
+    const minAmountPence =
+      c.req.query('minAmountPence') !== undefined
+        ? parseInput(z.coerce.number().int(), c.req.query('minAmountPence'))
+        : undefined;
+    const maxAmountPence =
+      c.req.query('maxAmountPence') !== undefined
+        ? parseInput(z.coerce.number().int(), c.req.query('maxAmountPence'))
+        : undefined;
+    if (minAmountPence !== undefined) filters.push(gte(transactions.amountPence, minAmountPence));
+    if (maxAmountPence !== undefined) filters.push(lte(transactions.amountPence, maxAmountPence));
+    const source = c.req.query('source')?.trim();
+    if (source) filters.push(eq(transactions.source, source));
+
+    const view = parseInput(viewModeSchema.default('full'), c.req.query('view'));
+    const envelope =
+      c.req.query('envelope') !== undefined
+        ? parseInput(booleanParam, c.req.query('envelope'))
+        : false;
+    const fieldsRes = validateFieldsParam(
+      c.req.queries('fields'),
+      view === 'compact'
+        ? TX_COMPACT_FIELDS
+        : [...TX_COMPACT_FIELDS, 'currency', 'source', 'reference', 'contributionId', 'createdAt']
+    );
+    if (!fieldsRes.ok) {
+      throw new HttpError(400, 'Invalid input', { formErrors: [fieldsRes.error], fieldErrors: {} });
+    }
+
+    const orderExpr =
+      sortBy === 'amountPence'
+        ? sortDir === 'asc'
+          ? asc(transactions.amountPence)
+          : desc(transactions.amountPence)
+        : sortBy === 'merchant'
+        ? sortDir === 'asc'
+          ? sql`${transactions.merchant} ASC NULLS LAST`
+          : sql`${transactions.merchant} DESC NULLS LAST`
+        : sortBy === 'description'
+        ? sortDir === 'asc'
+          ? asc(transactions.description)
+          : desc(transactions.description)
+        : sortDir === 'asc'
+        ? asc(transactions.postedOn)
+        : desc(transactions.postedOn);
+
+    const effectiveLimit = envelope && c.req.query('limit') === undefined ? 100 : query.limit;
+    const [rows, countRows] = await Promise.all([
+      db
+        .select()
+        .from(transactions)
+        .where(and(...filters))
+        .orderBy(orderExpr, asc(transactions.id))
+        .limit(effectiveLimit)
+        .offset(query.offset),
+      envelope
+        ? db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(transactions)
+            .where(and(...filters))
+        : Promise.resolve([]),
+    ]);
+
+    const selectedFields =
+      fieldsRes.fields.length > 0
+        ? fieldsRes.fields
+        : view === 'compact'
+        ? TX_COMPACT_FIELDS
+        : [];
+    const items = rows.map((r) =>
+      projectFields(transactionJson(r) as unknown as Record<string, unknown>, selectedFields)
+    );
+    if (!envelope) {
+      return c.json(items);
+    }
+    const total = countRows[0]?.count ?? items.length;
+    const hasMore = query.offset + items.length < total;
+    return c.json({
+      items,
+      total,
+      limit: effectiveLimit,
+      offset: query.offset,
+      hasMore,
+      nextOffset: hasMore ? query.offset + items.length : null,
+    });
   });
 
   app.patch('/api/transactions/:id', async (c) => {
