@@ -1341,4 +1341,45 @@ describe('bills ownership, payment evidence and backups', () => {
       ).status
     ).toBe(400);
   });
+
+  it('serves filtered bill occurrences, compact list, single-bill detail, and section selection', async () => {
+    const { bill } = await add({ amountPence: 1500, tags: ['home'] });
+    const occRes = await app.request(
+      `/api/bills/occurrences?from=${today}&to=${today}&asOf=${today}&unpaidOnly=true`
+    );
+    expect(occRes.status).toBe(200);
+    const occJson = (await occRes.json()) as {
+      items: { billId: string; status: string; source: { name: string | null } | null }[];
+      total: number;
+      hasMore: boolean;
+      nextOffset: number | null;
+      summary: { remainingPence: number };
+    };
+    expect(occJson.total).toBeGreaterThanOrEqual(1);
+    expect(occJson.items.some((i) => i.billId === bill.id)).toBe(true);
+    expect(occJson.hasMore).toBe(false);
+    expect(occJson.nextOffset).toBeNull();
+
+    expect((await app.request('/api/bills/occurrences?bogus=1')).status).toBe(400);
+    expect((await app.request('/api/bills/occurrences?limit=501')).status).toBe(400);
+
+    const listRes = await app.request('/api/bills/list?tag=home');
+    expect(listRes.status).toBe(200);
+    const listJson = (await listRes.json()) as { items: { id: string }[]; total: number };
+    expect(listJson.items.some((i) => i.id === bill.id)).toBe(true);
+
+    const detailRes = await app.request(`/api/bills/${encodeURIComponent(bill.id)}?from=${today}&to=${today}&asOf=${today}`);
+    expect(detailRes.status).toBe(200);
+    const detailJson = (await detailRes.json()) as { bill: { id: string }; occurrences: unknown[] };
+    expect(detailJson.bill.id).toBe(bill.id);
+    expect(detailJson.occurrences.length).toBeGreaterThanOrEqual(1);
+    expect((await app.request('/api/bills/does-not-exist')).status).toBe(404);
+
+    const exclRes = await app.request('/api/bills?exclude=evidence');
+    expect(exclRes.status).toBe(200);
+    const exclJson = (await exclRes.json()) as Record<string, unknown>;
+    expect(exclJson.sections).toEqual(['bills', 'revisions', 'overrides', 'allocations', 'attention']);
+    expect('evidence' in exclJson).toBe(false);
+    expect((await app.request('/api/bills?include=bills&exclude=evidence')).status).toBe(400);
+  });
 });
