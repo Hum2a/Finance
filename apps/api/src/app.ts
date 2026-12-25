@@ -54,6 +54,7 @@ import { registerPlanningRoutes } from './planning/routes';
 import { registerRolloverRoutes } from './rollover/routes';
 import { registerSpendingRoutes } from './spending/routes';
 import { registerBillRoutes } from './bills/routes';
+import { registerCashflowRoutes } from './cashflow/routes';
 import { registerNetWorthRoutes } from './net-worth/routes';
 import { registerNotificationRoutes } from './notifications/routes';
 import { registerTokenRoutes } from './tokens/routes';
@@ -461,6 +462,7 @@ export function createApp(getDeps: (env: ApiBindings) => AppDeps) {
   registerRolloverRoutes(app);
   registerSpendingRoutes(app);
   registerBillRoutes(app);
+  registerCashflowRoutes(app);
   registerNetWorthRoutes(app);
   registerDataRoutes(app);
   registerIncomeRoutes(app);
