@@ -217,7 +217,7 @@ export const billOverrideSchema = z.object({
   dueOn: calendarDateSchema,
   amountPence: money.nullable(),
   disposition: z
-    .enum(['normal', 'skipped', 'waived', 'failed', 'unpaid'])
+    .enum(['normal', 'skipped', 'waived', 'failed', 'unpaid', 'superseded'])
     .default('normal'),
   settled: z.boolean().default(false),
   note: z.string().max(1000).nullable().default(null),
@@ -229,11 +229,15 @@ export const billAllocationSchema = z
     occurrenceId: id,
     transactionId: id.nullable(),
     creditEntryId: id.nullable(),
+    reconciledOnly: z.boolean().default(false),
     amountPence: money.positive(),
     kind: z.enum(['payment', 'refund', 'reimbursement']),
   })
   .refine(
-    (a) => !!a.transactionId !== !!a.creditEntryId,
+    (a) =>
+      a.reconciledOnly
+        ? a.transactionId === null && a.creditEntryId === null
+        : !!a.transactionId !== !!a.creditEntryId,
     'Choose one payment source.'
   );
 export const billAttentionSchema = z.object({
@@ -292,7 +296,8 @@ export type BillOccurrence = {
     | 'skipped'
     | 'waived'
     | 'failed'
-    | 'unpaid';
+    | 'unpaid'
+    | 'superseded';
 };
 
 /** Generate from the original anchor, never from the last clamped date. */
@@ -489,9 +494,11 @@ export function billOccurrences(
       ? 'due'
       : 'upcoming';
   }
-  return [...results.values()].sort(
-    (a, b) => a.dueOn.localeCompare(b.dueOn) || a.id.localeCompare(b.id)
-  );
+  return [...results.values()]
+    .filter((row) => row.status !== 'superseded')
+    .sort(
+      (a, b) => a.dueOn.localeCompare(b.dueOn) || a.id.localeCompare(b.id)
+    );
 }
 
 export function billSummary(rows: readonly BillOccurrence[]) {

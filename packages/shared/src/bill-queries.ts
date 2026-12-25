@@ -26,6 +26,7 @@ export const billOccurrenceStatusValues = [
   'waived',
   'failed',
   'unpaid',
+  'superseded',
 ] as const;
 export type BillOccurrenceStatus = (typeof billOccurrenceStatusValues)[number];
 

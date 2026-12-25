@@ -120,6 +120,7 @@ export function assertBillsBackup(backup: Backup) {
   for (const a of backup.billAllocations!) {
     if (!occurrences.has(a.occurrenceId))
       throw new HttpError(400, 'Bill payment occurrence is missing.');
+    if (a.reconciledOnly) continue;
     const cash = a.transactionId
         ? backup.transactions?.find((t) => t.id === a.transactionId)
         : null,
