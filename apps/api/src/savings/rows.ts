@@ -87,6 +87,7 @@ export function snapshotJson(row: SnapshotRow) {
     accountId: row.accountId,
     balancePence: row.balancePence,
     recordedOn: row.recordedOn,
+    source: row.source,
     note: row.note,
     createdAt: row.createdAt.toISOString(),
   };

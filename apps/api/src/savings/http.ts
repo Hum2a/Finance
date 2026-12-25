@@ -1,4 +1,5 @@
 import type { FinanceAuthDb } from '@finance/db';
+import { unwrapBulkBody } from '@finance/shared';
 import type { Context } from 'hono';
 import type { ZodType, ZodTypeDef } from 'zod';
 import type { ApiEnv } from '../app';
@@ -51,6 +52,14 @@ export function parseInput<T>(schema: ZodType<T, ZodTypeDef, unknown>, value: un
     throw new HttpError(400, 'Invalid input', parsed.error.flatten());
   }
   return parsed.data;
+}
+
+export function parseBulkItems(value: unknown, keys: readonly string[] = ['items']): unknown[] {
+  try {
+    return unwrapBulkBody(value, keys);
+  } catch (error) {
+    throw new HttpError(400, error instanceof Error ? error.message : 'Invalid bulk body');
+  }
 }
 
 export function defined<T extends object>(value: T): Partial<T> {

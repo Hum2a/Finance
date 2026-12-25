@@ -154,12 +154,14 @@ export const balanceSnapshots = pgTable(
       .references(() => accounts.id, { onDelete: 'cascade' }),
     balancePence: integer('balance_pence').notNull(),
     recordedOn: date('recorded_on', { mode: 'string' }).notNull(),
+    source: text('source').notNull().default('manual'),
     note: text('note'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex('balance_snapshots_account_day_uidx').on(table.accountId, table.recordedOn),
     index('balance_snapshots_user_id_idx').on(table.userId),
+    check('balance_snapshots_source_ck', sql`source in ('manual','emma','api')`),
   ],
 );
 

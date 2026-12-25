@@ -58,11 +58,13 @@ export type { AerCandidate, AllocationSlice, BonusWatch, MaturingAccount } from 
 export { balanceHistoryResponseSchema, isaAllowanceResponseSchema } from './dashboard-schema';
 export type { BalanceHistoryResponse, CarriedBalancePoint, IsaAllowanceResponse } from './dashboard-schema';
 export {
+  accountBalanceSnapshotInputSchema,
   balanceBulkItemSchema,
   balanceBulkSchema,
   balanceHistoryQuerySchema,
   isaAllowanceQuerySchema,
   savingsListQuerySchema,
+  unwrapBulkBody,
 } from './requests';
 export type { BalanceBulkItem, BalanceHistoryQuery } from './requests';
 export {

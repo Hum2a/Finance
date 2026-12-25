@@ -43,6 +43,7 @@ export type BalanceSnapshotWrite = {
   accountId: string;
   balancePence: number;
   recordedOn: string;
+  source?: 'manual' | 'emma' | 'api';
   note: string | null;
 };
 
@@ -63,11 +64,14 @@ export function upsertBalanceSnapshot<
 
   return db
     .insert(balanceSnapshots)
-    .values(values)
+    .values({ ...values, source: values.source ?? 'manual' })
     .onConflictDoUpdate({
       target: [balanceSnapshots.accountId, balanceSnapshots.recordedOn],
-      set: options?.keepNote
-        ? { userId: values.userId, balancePence: values.balancePence }
-        : { userId: values.userId, balancePence: values.balancePence, note: values.note },
+      set: {
+        userId: values.userId,
+        balancePence: values.balancePence,
+        ...(values.source !== undefined ? { source: values.source } : {}),
+        ...(options?.keepNote ? {} : { note: values.note }),
+      },
     });
 }

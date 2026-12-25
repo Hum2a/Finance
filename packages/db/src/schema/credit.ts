@@ -139,12 +139,16 @@ export const creditEntries = pgTable(
       onDelete: 'restrict',
     }),
     transferId: text('transfer_id'),
+    externalRef: text('external_ref'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
     index('credit_entries_user_card_day_idx').on(table.userId, table.cardId, table.postedOn),
     uniqueIndex('credit_entries_owner_id_uidx').on(table.userId, table.id),
     index('credit_entries_transfer_idx').on(table.userId, table.transferId),
+    uniqueIndex('credit_entries_user_ref_uidx')
+      .on(table.userId, table.externalRef)
+      .where(sql`${table.externalRef} is not null`),
     uniqueIndex('credit_entries_contribution_uidx')
       .on(table.contributionId)
       .where(sql`${table.contributionId} is not null`),

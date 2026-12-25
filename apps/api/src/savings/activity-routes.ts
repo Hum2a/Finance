@@ -34,7 +34,7 @@ import type { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { ApiEnv } from '../app';
 import { recordAudit } from '../audit';
-import { HttpError, actor, parseInput, readJson, write } from './http';
+import { HttpError, actor, parseBulkItems, parseInput, readJson, write } from './http';
 import { accountJson, contributionJson, providerJson, rateJson, snapshotJson } from './rows';
 
 export async function validateActivityAccount(
@@ -167,7 +167,9 @@ export function registerActivityRoutes(app: Hono<ApiEnv>) {
 
   app.post('/api/contributions/bulk', async (c) => {
     const { db, userId } = actor(c);
-    const input = parseInput(activityBulkSchema, await readJson(c));
+    const input = parseInput(activityBulkSchema, {
+      entries: parseBulkItems(await readJson(c), ['entries', 'items']),
+    });
     if (new Set(input.entries.map((item) => item.id)).size !== input.entries.length)
       throw new HttpError(400, 'Duplicate entry identifiers.');
     const result = await write(() =>

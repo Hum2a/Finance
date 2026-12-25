@@ -11,6 +11,7 @@ import {
 } from '@finance/db';
 import {
   limitsForTaxYear,
+  accountBalanceSnapshotInputSchema,
   accountCreateSchema,
   accountSchema,
   accountOverviewFigures,
@@ -59,7 +60,7 @@ import type { Hono } from 'hono';
 import type { ApiEnv } from '../app';
 import { recordAudit } from '../audit';
 import { clientIp } from '../auth/rate-limit';
-import { HttpError, actor, defined, parseInput, readJson, requireFreshSession, write } from './http';
+import { HttpError, actor, defined, parseBulkItems, parseInput, readJson, requireFreshSession, write } from './http';
 import { validateActivityAccount } from './activity-routes';
 import {
   accountJson,
@@ -708,7 +709,10 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
 
   app.post('/api/balances/bulk', async (c) => {
     const { db, userId } = actor(c);
-    const items = parseInput(balanceBulkSchema, await readJson(c));
+    const items = parseInput(
+      balanceBulkSchema,
+      parseBulkItems(await readJson(c), ['items'])
+    );
     const accountIds = [...new Set(items.map((item) => item.account_id))];
     const saved = await db.transaction(async (tx) => {
       const owned = await tx
@@ -743,9 +747,10 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
             accountId: item.account_id,
             balancePence: item.balance_pence,
             recordedOn: item.recorded_on,
-            note: null,
+            ...(item.source !== undefined ? { source: item.source } : {}),
+            note: item.note ?? null,
           },
-          { keepNote: true }
+          { keepNote: item.note === undefined }
         ).returning();
         if (!row) throw new Error('Insert returned no row');
         rows.push(row);
@@ -762,6 +767,78 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       return rows;
     });
     return c.json(saved.map(snapshotJson));
+  });
+
+  app.post('/api/accounts/:id/balance', async (c) => {
+    const { db, userId } = actor(c);
+    const accountId = c.req.param('id');
+    const input = parseInput(accountBalanceSnapshotInputSchema, await readJson(c));
+    const result = await db.transaction(async (tx) => {
+      const [account] = await tx
+        .select({ id: accounts.id, openedOn: accounts.openedOn, archivedAt: accounts.archivedAt })
+        .from(accounts)
+        .where(and(eq(accounts.userId, userId), eq(accounts.id, accountId)))
+        .for('update');
+      if (!account) throw new HttpError(404, 'Account not found');
+      if (account.archivedAt)
+        throw new HttpError(400, 'Restore this account before changing its activity.');
+      if (
+        input.recordedOn > londonDate() ||
+        input.recordedOn < addCalendarDays(account.openedOn, -1)
+      )
+        throw new HttpError(
+          400,
+          'Choose a statement date from the day before opening through today.'
+        );
+      if (
+        !Number.isSafeInteger(input.balancePence) ||
+        Math.abs(input.balancePence) > 2_147_483_647
+      )
+        throw new HttpError(400, 'Balance is outside the supported range.');
+      const [previous] = await tx
+        .select({ balancePence: balanceSnapshots.balancePence })
+        .from(balanceSnapshots)
+        .where(
+          and(
+            eq(balanceSnapshots.userId, userId),
+            eq(balanceSnapshots.accountId, accountId),
+            eq(balanceSnapshots.recordedOn, input.recordedOn)
+          )
+        );
+      const [row] = await upsertBalanceSnapshot(
+        tx,
+        {
+          id: crypto.randomUUID(),
+          userId,
+          accountId,
+          balancePence: input.balancePence,
+          recordedOn: input.recordedOn,
+          ...(input.source !== undefined ? { source: input.source } : {}),
+          note: input.note ?? null,
+        },
+        { keepNote: input.note === undefined }
+      ).returning();
+      if (!row) throw new Error('Insert returned no row');
+      await recordAudit(tx as unknown as FinanceAuthDb, {
+        userId,
+        action: 'bulk_update',
+        entity: 'balance_snapshot',
+        entityId: row.id,
+        detail: {
+          operation: previous ? 'update' : 'create',
+          accountId,
+          recordedOn: input.recordedOn,
+          balancePence: input.balancePence,
+        },
+        ip: clientIp(c.req.raw.headers),
+      });
+      return {
+        ...snapshotJson(row),
+        previousBalancePence: previous?.balancePence ?? null,
+        created: !previous,
+      };
+    });
+    return c.json(result, result.created ? 201 : 200);
   });
 
   app.get('/api/balances/history', async (c) => {
