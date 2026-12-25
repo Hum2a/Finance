@@ -80,7 +80,7 @@ export const billOccurrencesTable = pgTable(
     check('bill_occurrences_amount_ck', sql`amount_pence is null or amount_pence >= 0`),
     check(
       'bill_occurrences_status_ck',
-      sql`disposition in ('normal','skipped','waived','failed','unpaid')`,
+      sql`disposition in ('normal','skipped','waived','failed','unpaid','superseded')`,
     ),
   ],
 );
@@ -92,6 +92,7 @@ export const billAllocations = pgTable(
     occurrenceId: text('occurrence_id').notNull(),
     transactionId: text('transaction_id'),
     creditEntryId: text('credit_entry_id'),
+    reconciledOnly: boolean('reconciled_only').notNull().default(false),
     amountPence: integer('amount_pence').notNull(),
     kind: text('kind').notNull(),
   },
@@ -111,7 +112,7 @@ export const billAllocations = pgTable(
     check('bill_allocations_amount_ck', sql`amount_pence > 0`),
     check(
       'bill_allocations_source_ck',
-      sql`(transaction_id is not null)::int + (credit_entry_id is not null)::int = 1`,
+      sql`(reconciled_only = true and transaction_id is null and credit_entry_id is null) or (reconciled_only = false and (transaction_id is not null)::int + (credit_entry_id is not null)::int = 1)`,
     ),
     check('bill_allocations_kind_ck', sql`kind in ('payment','refund','reimbursement')`),
   ],

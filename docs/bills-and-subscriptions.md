@@ -90,3 +90,20 @@ JSON export version 5 and CSV include definitions, revisions, occurrence excepti
 Reminder switches/custom dates/lead times, inclusive end dates, explicit instalment amounts, price stages, collection days, management state and template flags are retained in revision JSON and `bill_revisions.csv`. Older configurations default to enabled deadline switches, inherited lead time, no stages/collection-day override, inactive reviews, unknown exit fees and ordinary commitments. No additional migration or backup version is needed. Restore rejects template occurrences and mixed template/commitment revisions.
 
 The five tables use user-scoped queries, forced RLS and composite ownership foreign keys. Migrations 0023–0025 create them and protect correction/deletion integrity. The usual migration/build/release workflow is required before this feature is available on the production Worker.
+
+## Reconciliation-only payments, bulk confirmation, metadata patch & cleanup
+
+- **Reconciliation-only payments (`POST /api/bills/occurrences/:id/pay`)**:
+  - Accepts optional `reconcileOnly` (alias `skipLedgerEntry`). When set with `evidenceId: null` — or when omitted and `paidOn` is on or before the source's latest balance snapshot / statement checkpoint (`reason: 'covered_by_snapshot'`) — no `transactions` or `credit_entries` row is created; the allocation is recorded with `reconciled_only = true` so historical confirmations never double-count against newer snapshots.
+  - Responses include `{ saved: true, occurrence, ledgerEntryCreated, reason?, balanceBeforePence, balanceAfterPence }`.
+- **Bulk occurrence confirmation (`POST /api/bills/occurrences/pay/bulk`)**:
+  - Accepts a raw array `[...]` or `{ dryRun?, atomic?, reconcileOnly?, items }` (max 200 items), with `action: 'pay' | 'skip' | 'unskip' | 'waive'`.
+  - Returns per-item `{ occurrenceId, ok, status, error?, ledgerEntryCreated? }` plus `summary: { ok, failed }`.
+- **In-place metadata patch (`PATCH /api/bills/:id/metadata`)**:
+  - Updates non-schedule fields (`name`, `aliases`, `notes`, `source`, `method`, `categoryId`, `tags`, `essential`) in place across `all_revisions` (default) or `current_and_future` with optimistic concurrency (`version`). Schedule and amount fields are rejected with `400` pointing to `PATCH /api/bills/:id`.
+- **Revisions & duplicate cleanup**:
+  - `GET /api/bills/:id/revisions` lists revisions with config summaries and materialised occurrence counts.
+  - `DELETE /api/bills/:id/revisions/:revisionId` deletes an unallocated revision (refusing the only revision or revisions with allocations with `409`).
+  - `GET /api/bills/occurrences/duplicates?from&to&windowDays` lists same-bill occurrences from different revisions within `windowDays`.
+  - `POST /api/bills/occurrences/duplicates/resolve` moves allocations to `keepId` and marks `removeIds` as `disposition: 'superseded'` so they are excluded from `/api/bills/occurrences` and `/api/cashflow/upcoming`.
+
