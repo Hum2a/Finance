@@ -15,6 +15,7 @@ export * from './spending';
 export * from './api-tokens';
 export * from './bill-queries';
 export * from './upcoming-cashflow';
+export * from './list-queries';
 export * from './net-worth';
 export * from './quick-update';
 

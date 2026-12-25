@@ -21,23 +21,39 @@ import {
   addCalendarDays,
   balanceBulkSchema,
   balanceHistoryQuerySchema,
+  booleanParam,
+  buildListEnvelope,
+  calendarDateSchema,
+  compareNullableNumber,
+  compareNullableString,
   contributionCreateSchema,
   summariseLifetimeIsa,
   contributionUpdateSchema,
   countsAsSavings,
+  hasAnyParam,
+  isBalanceStale,
   isaAllowanceQuerySchema,
+  listLimitSchema,
+  listOffsetSchema,
   londonDate,
+  parseMultiValue,
   pennyChallengeEligible,
   pennyChallengeSchema,
+  projectFields,
   providerCreateSchema,
   providerUpdateSchema,
   rateHistoryCreateSchema,
   rateHistoryUpdateSchema,
   savingsListQuerySchema,
+  sortDirSchema,
   summariseIsaAllowance,
   taxYearEndDate,
   ukTaxYear,
+  validateEnumFilter,
+  validateFieldsParam,
+  viewModeSchema,
 } from '@finance/shared';
+import { z } from 'zod';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import type { ApiEnv } from '../app';
@@ -253,49 +269,333 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
       accountIds,
     });
 
+    const hasOverviewFilters = hasAnyParam((k) => c.req.queries(k) ?? [], [
+      'type',
+      'providerId',
+      'q',
+      'staleOnly',
+      'view',
+      'fields',
+      'sortBy',
+      'sortDir',
+    ]);
+    const overviewAccounts = rows.map((row) => {
+      const figures = accountOverviewFigures({
+        today,
+        type: row.account.type,
+        maturesOn: row.account.maturesOn,
+        depositDay: row.account.depositDay,
+        snapshots: snapshots.filter((item) => item.accountId === row.account.id),
+        rates: rates.filter((item) => item.accountId === row.account.id),
+        contributionDates: monthContributions
+          .filter(
+            (item) =>
+              item.accountId === row.account.id &&
+              !item.isPlanned &&
+              item.amountPence > 0 &&
+              (item.kind === 'deposit' || item.kind === 'transfer_in')
+          )
+          .map((item) => item.contributedOn),
+      });
+      const latestBalancePence = calculated.byAccount[row.account.id]?.[0]?.balancePence ?? null;
+      return {
+        account: accountJson(row.account),
+        provider: providerJson(row.provider),
+        ...figures,
+        latestBalancePence,
+        deltaPence:
+          latestBalancePence != null && figures.previousBalancePence != null
+            ? latestBalancePence - figures.previousBalancePence
+            : null,
+      };
+    });
+
+    if (!hasOverviewFilters) {
+      return c.json({
+        asOf: today,
+        accounts: overviewAccounts,
+      });
+    }
+
+    const types = new Set(parseMultiValue(c.req.queries('type')));
+    const providerIds = new Set(parseMultiValue(c.req.queries('providerId')));
+    const search = c.req.query('q')?.trim().toLowerCase() ?? '';
+    const staleOnly =
+      c.req.query('staleOnly') !== undefined
+        ? parseInput(booleanParam, c.req.query('staleOnly'))
+        : false;
+    const view = parseInput(viewModeSchema.default('full'), c.req.query('view'));
+    const sortBy = parseInput(
+      z.enum(['sortOrder', 'name', 'balancePence', 'staleness']).default('sortOrder'),
+      c.req.query('sortBy')
+    );
+    const sortDir = parseInput(sortDirSchema.default('asc'), c.req.query('sortDir'));
+    const OVERVIEW_COMPACT_FIELDS = [
+      'id',
+      'name',
+      'providerName',
+      'type',
+      'latestBalancePence',
+      'stale',
+    ] as const;
+    const fieldsRes = validateFieldsParam(
+      c.req.queries('fields'),
+      view === 'compact'
+        ? OVERVIEW_COMPACT_FIELDS
+        : [...OVERVIEW_COMPACT_FIELDS, 'status', 'latestRecordedOn', 'deltaPence']
+    );
+    if (!fieldsRes.ok) {
+      throw new HttpError(400, 'Invalid input', { formErrors: [fieldsRes.error], fieldErrors: {} });
+    }
+
+    const filtered = overviewAccounts
+      .map((item) => ({
+        ...item,
+        stale: isBalanceStale(item.latestRecordedOn, today),
+      }))
+      .filter((item) => {
+      if (types.size > 0 && !types.has(item.account.type)) return false;
+      if (providerIds.size > 0 && !providerIds.has(item.account.providerId)) return false;
+      if (search && !item.account.name.toLowerCase().includes(search)) return false;
+      if (staleOnly && !item.stale) return false;
+      return true;
+    });
+    filtered.sort((a, b) => {
+      let cmp = 0;
+      switch (sortBy) {
+        case 'sortOrder':
+          cmp = compareNullableNumber(a.account.sortOrder, b.account.sortOrder, sortDir);
+          break;
+        case 'name':
+          cmp = compareNullableString(a.account.name, b.account.name, sortDir, true);
+          break;
+        case 'balancePence':
+          cmp = compareNullableNumber(a.latestBalancePence, b.latestBalancePence, sortDir);
+          break;
+        case 'staleness':
+          cmp = compareNullableNumber(a.stale ? 1 : 0, b.stale ? 1 : 0, sortDir);
+          break;
+      }
+      return cmp || a.account.id.localeCompare(b.account.id);
+    });
+    const outAccounts =
+      view === 'compact' || fieldsRes.fields.length > 0
+        ? filtered.map((item) => {
+            const compact = {
+              id: item.account.id,
+              name: item.account.name,
+              providerName: item.provider.name,
+              type: item.account.type,
+              latestBalancePence: item.latestBalancePence,
+              stale: item.stale,
+              ...(view === 'compact'
+                ? {}
+                : {
+                    status: item.account.status,
+                    latestRecordedOn: item.latestRecordedOn,
+                    deltaPence: item.deltaPence,
+                  }),
+            };
+            return projectFields(compact as Record<string, unknown>, fieldsRes.fields);
+          })
+        : filtered;
+
+    const totalBalancePence = filtered.reduce((s, x) => s + (x.latestBalancePence ?? 0), 0);
     return c.json({
       asOf: today,
-      accounts: rows.map((row) => {
-        const figures = accountOverviewFigures({
-          today,
-          type: row.account.type,
-          maturesOn: row.account.maturesOn,
-          depositDay: row.account.depositDay,
-          snapshots: snapshots.filter((item) => item.accountId === row.account.id),
-          rates: rates.filter((item) => item.accountId === row.account.id),
-          contributionDates: monthContributions
-            .filter(
-              (item) =>
-                item.accountId === row.account.id &&
-                !item.isPlanned &&
-                item.amountPence > 0 &&
-                (item.kind === 'deposit' || item.kind === 'transfer_in')
-            )
-            .map((item) => item.contributedOn),
-        });
-        const latestBalancePence = calculated.byAccount[row.account.id]?.[0]?.balancePence ?? null;
-        return {
-          account: accountJson(row.account),
-          provider: providerJson(row.provider),
-          ...figures,
-          latestBalancePence,
-          deltaPence:
-            latestBalancePence != null && figures.previousBalancePence != null
-              ? latestBalancePence - figures.previousBalancePence
-              : null,
-        };
-      }),
+      accounts: outAccounts,
+      filteredTotals: {
+        count: filtered.length,
+        balancePence: totalBalancePence,
+        staleCount: filtered.filter((x) => x.stale).length,
+      },
     });
   });
 
+  const ACCOUNT_COMPACT_FIELDS = [
+    'id',
+    'name',
+    'providerName',
+    'type',
+    'status',
+    'latestBalancePence',
+    'balanceRecordedOn',
+    'depositDay',
+    'monthlyLimitPence',
+    'maturesOn',
+    'archived',
+  ] as const;
+
   app.get('/api/accounts', async (c) => {
     const { db, userId } = actor(c);
+    const hasNew = hasAnyParam((k) => c.req.queries(k) ?? [], [
+      'type',
+      'status',
+      'providerId',
+      'isIsa',
+      'q',
+      'includeBalance',
+      'view',
+      'fields',
+      'sortBy',
+      'sortDir',
+      'limit',
+      'offset',
+      'envelope',
+    ]);
     const rows = await db
       .select()
       .from(accounts)
       .where(accountScope(userId, c.req.query('include_archived') === 'true'))
       .orderBy(asc(accounts.sortOrder), asc(accounts.name));
-    return c.json(rows.map(accountJson));
+    if (!hasNew) {
+      return c.json(rows.map(accountJson));
+    }
+
+    const types = new Set(parseMultiValue(c.req.queries('type')));
+    const statuses = new Set(parseMultiValue(c.req.queries('status')));
+    const providerIds = new Set(parseMultiValue(c.req.queries('providerId')));
+    const isIsa =
+      c.req.query('isIsa') !== undefined
+        ? parseInput(booleanParam, c.req.query('isIsa'))
+        : undefined;
+    const search = c.req.query('q')?.trim().toLowerCase() ?? '';
+    const includeBalance =
+      c.req.query('includeBalance') !== undefined
+        ? parseInput(booleanParam, c.req.query('includeBalance'))
+        : false;
+    const view = parseInput(viewModeSchema.default('full'), c.req.query('view'));
+    const sortBy = parseInput(
+      z.enum(['sortOrder', 'name', 'type', 'balancePence', 'maturesOn', 'openedOn']).default('sortOrder'),
+      c.req.query('sortBy')
+    );
+    const sortDir = parseInput(sortDirSchema.default('asc'), c.req.query('sortDir'));
+    const useEnvelope = hasAnyParam((k) => c.req.queries(k) ?? [], [
+      'limit',
+      'offset',
+      'sortBy',
+      'sortDir',
+      'view',
+      'fields',
+      'envelope',
+    ]);
+    const limit = parseInput(listLimitSchema.default(100), c.req.query('limit'));
+    const offset = parseInput(listOffsetSchema.default(0), c.req.query('offset'));
+    const fieldsRes = validateFieldsParam(
+      c.req.queries('fields'),
+      view === 'compact'
+        ? ACCOUNT_COMPACT_FIELDS
+        : [
+            ...ACCOUNT_COMPACT_FIELDS,
+            'providerId',
+            'isIsa',
+            'isaType',
+            'openedOn',
+            'endsOn',
+            'monthlyPaymentPence',
+            'sortOrder',
+            'archivedAt',
+          ]
+    );
+    if (!fieldsRes.ok) throw new HttpError(400, 'Invalid input', { formErrors: [fieldsRes.error], fieldErrors: {} });
+
+    const today = londonDate();
+    const needBalances = includeBalance || view === 'compact' || sortBy === 'balancePence';
+    const [latest, providerRows] = await Promise.all([
+      needBalances ? latestBalancesForUser(db, userId, today) : Promise.resolve([]),
+      view === 'compact'
+        ? db.select({ id: providers.id, name: providers.name }).from(providers).where(eq(providers.userId, userId))
+        : Promise.resolve([]),
+    ]);
+    const latestByAccount = new Map(latest.map((r) => [r.accountId, r]));
+    const providerNameById = new Map(providerRows.map((p) => [p.id, p.name]));
+
+    const mapped = rows
+      .filter((row) => {
+        if (types.size > 0 && !types.has(row.type)) return false;
+        if (statuses.size > 0 && !statuses.has(row.status)) return false;
+        if (providerIds.size > 0 && !providerIds.has(row.providerId)) return false;
+        if (isIsa !== undefined && row.isIsa !== isIsa) return false;
+        if (search && !row.name.toLowerCase().includes(search)) return false;
+        return true;
+      })
+      .map((row) => {
+        const json = accountJson(row);
+        const bal = latestByAccount.get(row.id);
+        const latestBalancePence = bal?.balancePence ?? null;
+        const balanceRecordedOn = bal?.recordedOn ?? null;
+        if (view === 'compact') {
+          return {
+            _sortOrder: row.sortOrder,
+            _openedOn: row.openedOn,
+            row: {
+              id: row.id,
+              name: row.name,
+              providerName: providerNameById.get(row.providerId) ?? null,
+              type: row.type,
+              status: row.status,
+              latestBalancePence,
+              balanceRecordedOn,
+              depositDay: row.depositDay,
+              monthlyLimitPence: row.monthlyLimitPence,
+              maturesOn: row.maturesOn,
+              archived: row.archivedAt != null,
+            } as Record<string, unknown>,
+            balancePence: latestBalancePence,
+            maturesOn: row.maturesOn,
+            name: row.name,
+            type: row.type,
+            id: row.id,
+          };
+        }
+        return {
+          _sortOrder: row.sortOrder,
+          _openedOn: row.openedOn,
+          row: {
+            ...json,
+            ...(needBalances ? { latestBalancePence, balanceRecordedOn } : {}),
+          } as Record<string, unknown>,
+          balancePence: latestBalancePence,
+          maturesOn: row.maturesOn,
+          name: row.name,
+          type: row.type,
+          id: row.id,
+        };
+      });
+
+    mapped.sort((a, b) => {
+      let cmp = 0;
+      switch (sortBy) {
+        case 'sortOrder':
+          cmp = compareNullableNumber(a._sortOrder, b._sortOrder, sortDir);
+          break;
+        case 'name':
+          cmp = compareNullableString(a.name, b.name, sortDir, true);
+          break;
+        case 'type':
+          cmp = compareNullableString(a.type, b.type, sortDir);
+          break;
+        case 'balancePence':
+          cmp = compareNullableNumber(a.balancePence, b.balancePence, sortDir);
+          break;
+        case 'maturesOn':
+          cmp = compareNullableString(a.maturesOn, b.maturesOn, sortDir);
+          break;
+        case 'openedOn':
+          cmp = compareNullableString(a._openedOn, b._openedOn, sortDir);
+          break;
+      }
+      return cmp || a.id.localeCompare(b.id);
+    });
+
+    if (!useEnvelope) {
+      return c.json(mapped.map((m) => m.row));
+    }
+    const paged = buildListEnvelope(mapped, { limit, offset });
+    return c.json({
+      ...paged,
+      items: paged.items.map((m) => projectFields(m.row, fieldsRes.fields)),
+    });
   });
 
   app.post('/api/accounts', async (c) => {
@@ -630,9 +930,33 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
     return c.body(null, 204);
   });
 
+  const CONTRIBUTION_COMPACT_FIELDS = [
+    'id',
+    'accountId',
+    'contributedOn',
+    'kind',
+    'amountPence',
+    'isPlanned',
+    'taxYear',
+    'notes',
+  ] as const;
+
   app.get('/api/contributions', async (c) => {
     const { db, userId } = actor(c);
     const query = listQuery(c);
+    const hasNew = hasAnyParam((k) => c.req.queries(k) ?? [], [
+      'from',
+      'to',
+      'kind',
+      'planned',
+      'sortBy',
+      'sortDir',
+      'limit',
+      'offset',
+      'view',
+      'fields',
+      'envelope',
+    ]);
     const rows = await db
       .select()
       .from(contributions)
@@ -644,7 +968,65 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
         )
       )
       .orderBy(desc(contributions.contributedOn));
-    return c.json(rows.map(contributionJson));
+    if (!hasNew) {
+      return c.json(rows.map(contributionJson));
+    }
+    const from = c.req.query('from') ? parseInput(calendarDateSchema, c.req.query('from')) : undefined;
+    const to = c.req.query('to') ? parseInput(calendarDateSchema, c.req.query('to')) : undefined;
+    const kinds = new Set(parseMultiValue(c.req.queries('kind')));
+    const planned =
+      c.req.query('planned') !== undefined
+        ? parseInput(booleanParam, c.req.query('planned'))
+        : undefined;
+    const sortBy = parseInput(
+      z.enum(['contributedOn', 'amountPence']).default('contributedOn'),
+      c.req.query('sortBy')
+    );
+    const sortDir = parseInput(sortDirSchema.default('desc'), c.req.query('sortDir'));
+    const view = parseInput(viewModeSchema.default('full'), c.req.query('view'));
+    const limit = parseInput(listLimitSchema.default(100), c.req.query('limit'));
+    const offset = parseInput(listOffsetSchema.default(0), c.req.query('offset'));
+    const fieldsRes = validateFieldsParam(c.req.queries('fields'), CONTRIBUTION_COMPACT_FIELDS);
+    if (!fieldsRes.ok) throw new HttpError(400, 'Invalid input', { formErrors: [fieldsRes.error], fieldErrors: {} });
+
+    const filtered = rows.map(contributionJson).filter((r) => {
+      if (from && r.contributedOn < from) return false;
+      if (to && r.contributedOn > to) return false;
+      if (kinds.size > 0 && !kinds.has(r.kind)) return false;
+      if (planned !== undefined && r.isPlanned !== planned) return false;
+      return true;
+    });
+    filtered.sort((a, b) => {
+      const cmp =
+        sortBy === 'amountPence'
+          ? compareNullableNumber(a.amountPence, b.amountPence, sortDir)
+          : compareNullableString(a.contributedOn, b.contributedOn, sortDir);
+      return cmp || a.id.localeCompare(b.id);
+    });
+    const useEnvelope = hasAnyParam((k) => c.req.queries(k) ?? [], [
+      'limit',
+      'offset',
+      'sortBy',
+      'sortDir',
+      'view',
+      'fields',
+      'envelope',
+    ]);
+    if (!useEnvelope) return c.json(filtered);
+    const paged = buildListEnvelope(filtered, { limit, offset });
+    return c.json({
+      ...paged,
+      items: paged.items.map((item) =>
+        projectFields(
+          item as unknown as Record<string, unknown>,
+          fieldsRes.fields.length > 0
+            ? fieldsRes.fields
+            : view === 'compact'
+            ? CONTRIBUTION_COMPACT_FIELDS
+            : []
+        )
+      ),
+    });
   });
 
   app.post('/api/contributions', async (c) => {

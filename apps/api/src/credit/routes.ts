@@ -10,16 +10,31 @@ import {
   type FinanceAuthDb,
 } from '@finance/db';
 import {
+  booleanParam,
+  buildListEnvelope,
+  calendarDateSchema,
+  compareNullableNumber,
+  compareNullableString,
   creditBalanceSnapshotBulkSchema,
   creditCardCreateSchema,
+  creditCardFigures,
   creditEntryBulkSchema,
   creditEntryInputSchema,
   creditEntrySaveSchema,
   creditStatementInputSchema,
+  creditStatementProgress,
   creditTransferSchema,
   creditPlanningSaveSchema,
+  hasAnyParam,
+  listLimitSchema,
+  listOffsetSchema,
   londonDate,
+  parseMultiValue,
+  projectFields,
+  sortDirSchema,
   ukTaxYear,
+  validateEnumFilter,
+  validateFieldsParam,
   type CreditEntryInput,
   type CreditRepaymentPlanning,
 } from '@finance/shared';
@@ -190,8 +205,310 @@ async function saveEntry(
 }
 
 export function registerCreditRoutes(app: Hono<ApiEnv>) {
+  const CREDIT_SECTIONS = [
+    'cards',
+    'entries',
+    'statements',
+    'balanceSnapshots',
+    'accounts',
+    'providers',
+  ] as const;
+  const CARD_FIELDS = [
+    'id',
+    'name',
+    'issuer',
+    'lastFour',
+    'status',
+    'archived',
+    'creditLimitPence',
+    'balancePence',
+    'debtPence',
+    'availablePence',
+    'utilisationBps',
+    'statementDay',
+    'paymentDueDays',
+    'directDebit',
+    'directDebitAmountPence',
+    'latestStatement',
+    'payment',
+    'latestSnapshot',
+  ] as const;
+
+  app.get('/api/credit/cards', async (c) => {
+    const { db, userId } = actor(c);
+    const asOfParam = c.req.query('asOf');
+    const asOf = asOfParam ? parseInput(calendarDateSchema, asOfParam) : londonDate();
+    const statusRes = validateEnumFilter('status', c.req.queries('status'), ['active', 'frozen', 'closed'] as const);
+    if (!statusRes.ok) throw new HttpError(400, 'Invalid input', { formErrors: [statusRes.error], fieldErrors: {} });
+    const includeArchived =
+      c.req.query('includeArchived') !== undefined
+        ? parseInput(booleanParam, c.req.query('includeArchived'))
+        : false;
+    const sortBy = parseInput(
+      z.enum(['issuer', 'name', 'balancePence', 'utilisationBps', 'dueOn']).default('issuer'),
+      c.req.query('sortBy')
+    );
+    const sortDir = parseInput(sortDirSchema.default('asc'), c.req.query('sortDir'));
+    const limit = parseInput(listLimitSchema.default(100), c.req.query('limit'));
+    const offset = parseInput(listOffsetSchema.default(0), c.req.query('offset'));
+    const fieldsRes = validateFieldsParam(c.req.queries('fields'), CARD_FIELDS);
+    if (!fieldsRes.ok) throw new HttpError(400, 'Invalid input', { formErrors: [fieldsRes.error], fieldErrors: {} });
+
+    const [cardRows, entryRows, stmtRows, snapRows] = await Promise.all([
+      db.select().from(creditCards).where(eq(creditCards.userId, userId)),
+      db.select().from(creditEntries).where(eq(creditEntries.userId, userId)),
+      db.select().from(creditStatements).where(eq(creditStatements.userId, userId)),
+      db.select().from(creditBalanceSnapshots).where(eq(creditBalanceSnapshots.userId, userId)),
+    ]);
+    const parsedCards = cardRows.map(creditCardJson);
+    const parsedEntries = entryRows.map(creditEntryJson);
+    const parsedStmts = stmtRows.map(creditStatementJson);
+    const parsedSnaps = snapRows.map(creditBalanceSnapshotJson);
+    const statusSet = new Set(statusRes.values);
+
+    const rows = parsedCards
+      .filter((card) => {
+        if (!includeArchived && card.archivedAt != null) return false;
+        if (statusSet.size > 0 && !statusSet.has(card.status)) return false;
+        return true;
+      })
+      .map((card) => {
+        const figs = creditCardFigures(card, parsedEntries, parsedStmts, asOf, parsedSnaps);
+        const latestStmt = figs.latestStatement;
+        const progress = latestStmt
+          ? creditStatementProgress(latestStmt, parsedEntries, parsedStmts, asOf)
+          : null;
+        const latestSnapshot =
+          parsedSnaps
+            .filter((s) => s.cardId === card.id)
+            .sort((a, b) => b.recordedOn.localeCompare(a.recordedOn) || b.id.localeCompare(a.id))[0] ??
+          null;
+        return {
+          id: card.id,
+          name: card.name,
+          issuer: card.issuer,
+          lastFour: card.lastFour,
+          status: card.status,
+          archived: card.archivedAt != null,
+          creditLimitPence: card.creditLimitPence,
+          balancePence: figs.balancePence,
+          debtPence: figs.debtPence,
+          availablePence: figs.availablePence,
+          utilisationBps: figs.utilisationBps,
+          statementDay: card.statementDay,
+          paymentDueDays: card.paymentDueDays,
+          directDebit: card.directDebit,
+          directDebitAmountPence: card.directDebitAmountPence,
+          latestStatement: latestStmt
+            ? {
+                id: latestStmt.id,
+                statementOn: latestStmt.statementOn,
+                dueOn: latestStmt.dueOn,
+                balancePence: latestStmt.balancePence,
+                minimumPence: latestStmt.minimumPence,
+              }
+            : null,
+          payment: progress
+            ? {
+                status: progress.status,
+                remainingPence: progress.remainingPence,
+                minimumRemainingPence: progress.minimumRemainingPence,
+                daysUntilDue: progress.daysUntilDue,
+              }
+            : null,
+          latestSnapshot: latestSnapshot
+            ? {
+                recordedOn: latestSnapshot.recordedOn,
+                balancePence: latestSnapshot.balancePence,
+                source: latestSnapshot.source,
+              }
+            : null,
+        };
+      });
+
+    rows.sort((a, b) => {
+      let cmp = 0;
+      switch (sortBy) {
+        case 'issuer':
+          cmp = compareNullableString(a.issuer, b.issuer, sortDir, true);
+          break;
+        case 'name':
+          cmp = compareNullableString(a.name, b.name, sortDir, true);
+          break;
+        case 'balancePence':
+          cmp = compareNullableNumber(a.balancePence, b.balancePence, sortDir);
+          break;
+        case 'utilisationBps':
+          cmp = compareNullableNumber(a.utilisationBps, b.utilisationBps, sortDir);
+          break;
+        case 'dueOn':
+          cmp = compareNullableString(a.latestStatement?.dueOn, b.latestStatement?.dueOn, sortDir);
+          break;
+      }
+      return cmp || a.id.localeCompare(b.id);
+    });
+
+    const paged = buildListEnvelope(rows, { limit, offset });
+    return c.json({
+      asOf,
+      ...paged,
+      items: paged.items.map((r) => projectFields(r as unknown as Record<string, unknown>, fieldsRes.fields)),
+    });
+  });
+
+  app.get('/api/credit/statements', async (c) => {
+    const { db, userId } = actor(c);
+    const asOfParam = c.req.query('asOf');
+    const asOf = asOfParam ? parseInput(calendarDateSchema, asOfParam) : londonDate();
+    const dueFrom = c.req.query('dueFrom') ? parseInput(calendarDateSchema, c.req.query('dueFrom')) : undefined;
+    const dueTo = c.req.query('dueTo') ? parseInput(calendarDateSchema, c.req.query('dueTo')) : undefined;
+    const statementFrom = c.req.query('statementFrom')
+      ? parseInput(calendarDateSchema, c.req.query('statementFrom'))
+      : undefined;
+    const statementTo = c.req.query('statementTo')
+      ? parseInput(calendarDateSchema, c.req.query('statementTo'))
+      : undefined;
+    const cardIds = new Set(parseMultiValue(c.req.queries('cardId')));
+    const payStatusRes = validateEnumFilter('paymentStatus', c.req.queries('paymentStatus'), [
+      'paid',
+      'minimum_met',
+      'superseded',
+      'overdue',
+      'due_today',
+      'due_soon',
+      'upcoming',
+    ] as const);
+    if (!payStatusRes.ok) {
+      throw new HttpError(400, 'Invalid input', { formErrors: [payStatusRes.error], fieldErrors: {} });
+    }
+    const unpaidOnly =
+      c.req.query('unpaidOnly') !== undefined
+        ? parseInput(booleanParam, c.req.query('unpaidOnly'))
+        : false;
+    const sortBy = parseInput(
+      z.enum(['dueOn', 'statementOn', 'balancePence', 'remainingPence']).default('dueOn'),
+      c.req.query('sortBy')
+    );
+    const sortDir = parseInput(sortDirSchema.default('asc'), c.req.query('sortDir'));
+    const limit = parseInput(listLimitSchema.default(100), c.req.query('limit'));
+    const offset = parseInput(listOffsetSchema.default(0), c.req.query('offset'));
+
+    const [cardRows, entryRows, stmtRows] = await Promise.all([
+      db.select().from(creditCards).where(eq(creditCards.userId, userId)),
+      db.select().from(creditEntries).where(eq(creditEntries.userId, userId)),
+      db.select().from(creditStatements).where(eq(creditStatements.userId, userId)),
+    ]);
+    const parsedCards = cardRows.map(creditCardJson);
+    const cardById = new Map(parsedCards.map((card) => [card.id, card]));
+    const parsedEntries = entryRows.map(creditEntryJson);
+    const parsedStmts = stmtRows.map(creditStatementJson);
+    const statusSet = new Set<string>(payStatusRes.values);
+
+    const inferredFunding = new Map<string, string>();
+    for (const entry of [...parsedEntries].sort(
+      (a, b) => b.postedOn.localeCompare(a.postedOn) || b.id.localeCompare(a.id)
+    )) {
+      if (
+        entry.kind === 'payment' &&
+        entry.status === 'posted' &&
+        entry.fundingAccountId &&
+        !inferredFunding.has(entry.cardId)
+      ) {
+        inferredFunding.set(entry.cardId, entry.fundingAccountId);
+      }
+    }
+
+    const items = parsedStmts
+      .map((stmt) => {
+        const card = cardById.get(stmt.cardId);
+        const progress = creditStatementProgress(stmt, parsedEntries, parsedStmts, asOf);
+        const fundingAccountId = inferredFunding.get(stmt.cardId) ?? null;
+        return {
+          id: stmt.id,
+          cardId: stmt.cardId,
+          cardName: card?.name ?? '',
+          issuer: card?.issuer ?? '',
+          statementOn: stmt.statementOn,
+          dueOn: stmt.dueOn,
+          balancePence: stmt.balancePence,
+          minimumPence: stmt.minimumPence,
+          paidPence: progress.paidPence,
+          onTimePence: progress.onTimePence,
+          remainingPence: progress.remainingPence,
+          minimumRemainingPence: progress.minimumRemainingPence,
+          status: progress.status,
+          late: progress.late,
+          daysUntilDue: progress.daysUntilDue,
+          directDebit: card?.directDebit ?? 'none',
+          directDebitAmountPence: card?.directDebitAmountPence ?? null,
+          fundingAccountId,
+          fundingAccountInferred: fundingAccountId != null,
+        };
+      })
+      .filter((row) => {
+        if (cardIds.size > 0 && !cardIds.has(row.cardId)) return false;
+        if (dueFrom && row.dueOn < dueFrom) return false;
+        if (dueTo && row.dueOn > dueTo) return false;
+        if (statementFrom && row.statementOn < statementFrom) return false;
+        if (statementTo && row.statementOn > statementTo) return false;
+        if (unpaidOnly && (row.status === 'paid' || row.status === 'superseded')) return false;
+        if (statusSet.size > 0 && !statusSet.has(row.status)) return false;
+        return true;
+      });
+
+    items.sort((a, b) => {
+      let cmp = 0;
+      switch (sortBy) {
+        case 'dueOn':
+          cmp = compareNullableString(a.dueOn, b.dueOn, sortDir);
+          break;
+        case 'statementOn':
+          cmp = compareNullableString(a.statementOn, b.statementOn, sortDir);
+          break;
+        case 'balancePence':
+          cmp = compareNullableNumber(a.balancePence, b.balancePence, sortDir);
+          break;
+        case 'remainingPence':
+          cmp = compareNullableNumber(a.remainingPence, b.remainingPence, sortDir);
+          break;
+      }
+      return cmp || a.id.localeCompare(b.id);
+    });
+
+    const byStatus: Record<string, number> = {};
+    let remainingPence = 0;
+    let minimumRemainingPence = 0;
+    for (const row of items) {
+      byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
+      remainingPence += row.remainingPence;
+      minimumRemainingPence += row.minimumRemainingPence;
+    }
+
+    const paged = buildListEnvelope(items, { limit, offset });
+    return c.json({
+      asOf,
+      ...paged,
+      summary: {
+        count: items.length,
+        remainingPence,
+        minimumRemainingPence,
+        byStatus,
+      },
+    });
+  });
+
   app.get('/api/credit', async (c) => {
     const { db, userId } = actor(c);
+    const hasNew = hasAnyParam((k) => c.req.queries(k) ?? [], [
+      'cardId',
+      'status',
+      'includeArchived',
+      'sections',
+      'from',
+      'to',
+      'entryKind',
+      'entryStatus',
+    ]);
     const cards = await db
       .select()
       .from(creditCards)
@@ -214,15 +531,76 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
       .orderBy(desc(creditBalanceSnapshots.recordedOn));
     const cash = await db.select().from(accounts).where(eq(accounts.userId, userId));
     const banks = await db.select().from(providers).where(eq(providers.userId, userId));
-    return c.json({
-      asOf: londonDate(),
-      cards: cards.map(creditCardJson),
-      entries: entries.map(creditEntryJson),
-      statements: statements.map(creditStatementJson),
-      balanceSnapshots: balanceSnapshots.map(creditBalanceSnapshotJson),
-      accounts: cash.map(accountJson),
-      providers: banks.map(providerJson),
-    });
+
+    if (!hasNew) {
+      return c.json({
+        asOf: londonDate(),
+        cards: cards.map(creditCardJson),
+        entries: entries.map(creditEntryJson),
+        statements: statements.map(creditStatementJson),
+        balanceSnapshots: balanceSnapshots.map(creditBalanceSnapshotJson),
+        accounts: cash.map(accountJson),
+        providers: banks.map(providerJson),
+      });
+    }
+
+    const sectionRes = validateEnumFilter('sections', c.req.queries('sections'), CREDIT_SECTIONS);
+    if (!sectionRes.ok) throw new HttpError(400, 'Invalid input', { formErrors: [sectionRes.error], fieldErrors: {} });
+    const statusRes = validateEnumFilter('status', c.req.queries('status'), ['active', 'frozen', 'closed'] as const);
+    if (!statusRes.ok) throw new HttpError(400, 'Invalid input', { formErrors: [statusRes.error], fieldErrors: {} });
+    const from = c.req.query('from') ? parseInput(calendarDateSchema, c.req.query('from')) : undefined;
+    const to = c.req.query('to') ? parseInput(calendarDateSchema, c.req.query('to')) : undefined;
+    const includeArchived =
+      c.req.query('includeArchived') !== undefined
+        ? parseInput(booleanParam, c.req.query('includeArchived'))
+        : true;
+    const cardIds = new Set(parseMultiValue(c.req.queries('cardId')));
+    const entryKinds = new Set(parseMultiValue(c.req.queries('entryKind')));
+    const entryStatuses = new Set(parseMultiValue(c.req.queries('entryStatus')));
+    const statusSet = new Set(statusRes.values);
+    const sections =
+      sectionRes.values.length > 0 ? sectionRes.values : [...CREDIT_SECTIONS];
+
+    const filteredCards = cards
+      .map(creditCardJson)
+      .filter((card) => {
+        if (!includeArchived && card.archivedAt != null) return false;
+        if (cardIds.size > 0 && !cardIds.has(card.id)) return false;
+        if (statusSet.size > 0 && !statusSet.has(card.status)) return false;
+        return true;
+      });
+    const allowedCardIds = new Set(filteredCards.map((card) => card.id));
+
+    const out: Record<string, unknown> = { asOf: londonDate() };
+    for (const section of sections) {
+      if (section === 'cards') out.cards = filteredCards;
+      else if (section === 'entries') {
+        out.entries = entries.map(creditEntryJson).filter((e) => {
+          if (!allowedCardIds.has(e.cardId)) return false;
+          if (from && e.postedOn < from) return false;
+          if (to && e.postedOn > to) return false;
+          if (entryKinds.size > 0 && !entryKinds.has(e.kind)) return false;
+          if (entryStatuses.size > 0 && !entryStatuses.has(e.status)) return false;
+          return true;
+        });
+      } else if (section === 'statements') {
+        out.statements = statements.map(creditStatementJson).filter((s) => {
+          if (!allowedCardIds.has(s.cardId)) return false;
+          if (from && s.statementOn < from) return false;
+          if (to && s.statementOn > to) return false;
+          return true;
+        });
+      } else if (section === 'balanceSnapshots') {
+        out.balanceSnapshots = balanceSnapshots.map(creditBalanceSnapshotJson).filter((s) => {
+          if (!allowedCardIds.has(s.cardId)) return false;
+          if (from && s.recordedOn < from) return false;
+          if (to && s.recordedOn > to) return false;
+          return true;
+        });
+      } else if (section === 'accounts') out.accounts = cash.map(accountJson);
+      else if (section === 'providers') out.providers = banks.map(providerJson);
+    }
+    return c.json(out);
   });
   app.post('/api/credit/balances/bulk', async (c) => {
     const { db, userId } = actor(c);

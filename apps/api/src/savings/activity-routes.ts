@@ -17,10 +17,15 @@ import {
   accountSchema,
   addCalendarDays,
   balanceSnapshotCreateSchema,
+  booleanParam,
+  calendarDateSchema,
   contributionCreateSchema,
   contributionForTransfer,
+  hasAnyParam,
   londonDate,
+  parseMultiValue,
   transferSchema,
+  validateEnumFilter,
   type ActivityEntryInput,
   type TransferInput,
 } from '@finance/shared';
@@ -71,8 +76,17 @@ export async function validateActivityAccount(
 }
 
 export function registerActivityRoutes(app: Hono<ApiEnv>) {
+  const ACTIVITY_SECTIONS = ['accounts', 'providers', 'entries', 'snapshots', 'rates'] as const;
   app.get('/api/activity', async (c) => {
     const { db, userId } = actor(c);
+    const hasNew = hasAnyParam((k) => c.req.queries(k) ?? [], [
+      'from',
+      'to',
+      'accountId',
+      'sections',
+      'kind',
+      'planned',
+    ]);
     const [owned, banks, entries, snapshots, rates, settings] = await Promise.all([
       db.select().from(accounts).where(eq(accounts.userId, userId)).orderBy(asc(accounts.name)),
       db.select().from(providers).where(eq(providers.userId, userId)),
@@ -93,15 +107,62 @@ export function registerActivityRoutes(app: Hono<ApiEnv>) {
         .orderBy(desc(rateHistory.effectiveFrom)),
       db.select().from(userSettings).where(eq(userSettings.userId, userId)),
     ]);
-    return c.json({
-      asOf: londonDate(),
-      dateOfBirth: settings[0]?.dateOfBirth ?? null,
-      accounts: owned.map(accountJson),
-      providers: banks.map(providerJson),
-      entries: entries.map(contributionJson),
-      snapshots: snapshots.map(snapshotJson),
-      rates: rates.map(rateJson),
-    });
+    if (!hasNew) {
+      return c.json({
+        asOf: londonDate(),
+        dateOfBirth: settings[0]?.dateOfBirth ?? null,
+        accounts: owned.map(accountJson),
+        providers: banks.map(providerJson),
+        entries: entries.map(contributionJson),
+        snapshots: snapshots.map(snapshotJson),
+        rates: rates.map(rateJson),
+      });
+    }
+    const from = c.req.query('from') ? parseInput(calendarDateSchema, c.req.query('from')) : undefined;
+    const to = c.req.query('to') ? parseInput(calendarDateSchema, c.req.query('to')) : undefined;
+    const accountIds = new Set(parseMultiValue(c.req.queries('accountId')));
+    const kinds = new Set(parseMultiValue(c.req.queries('kind')));
+    const planned =
+      c.req.query('planned') !== undefined
+        ? parseInput(booleanParam, c.req.query('planned'))
+        : undefined;
+    const sectionRes = validateEnumFilter('sections', c.req.queries('sections'), ACTIVITY_SECTIONS);
+    if (!sectionRes.ok) throw new HttpError(400, 'Invalid input', { formErrors: [sectionRes.error], fieldErrors: {} });
+    const sections = sectionRes.values.length > 0 ? sectionRes.values : [...ACTIVITY_SECTIONS];
+    const out: Record<string, unknown> = { asOf: londonDate() };
+    for (const s of sections) {
+      if (s === 'accounts') {
+        out.accounts = owned
+          .map(accountJson)
+          .filter((a) => accountIds.size === 0 || accountIds.has(a.id));
+      } else if (s === 'providers') {
+        out.providers = banks.map(providerJson);
+      } else if (s === 'entries') {
+        out.entries = entries.map(contributionJson).filter((e) => {
+          if (accountIds.size > 0 && !accountIds.has(e.accountId)) return false;
+          if (from && e.contributedOn < from) return false;
+          if (to && e.contributedOn > to) return false;
+          if (kinds.size > 0 && !kinds.has(e.kind)) return false;
+          if (planned !== undefined && e.isPlanned !== planned) return false;
+          return true;
+        });
+      } else if (s === 'snapshots') {
+        out.snapshots = snapshots.map(snapshotJson).filter((sn) => {
+          if (accountIds.size > 0 && !accountIds.has(sn.accountId)) return false;
+          if (from && sn.recordedOn < from) return false;
+          if (to && sn.recordedOn > to) return false;
+          return true;
+        });
+      } else if (s === 'rates') {
+        out.rates = rates.map(rateJson).filter((r) => {
+          if (accountIds.size > 0 && !accountIds.has(r.accountId)) return false;
+          if (from && r.effectiveFrom < from) return false;
+          if (to && r.effectiveFrom > to) return false;
+          return true;
+        });
+      }
+    }
+    return c.json(out);
   });
 
   app.post('/api/contributions/bulk', async (c) => {
