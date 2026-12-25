@@ -18,9 +18,12 @@ import {
   billAllocationSchema,
   billAttentionSchema,
   billConfigSchema,
+  billDetailQuerySchema,
   billInputSchema,
+  billListQuerySchema,
   billMatches,
   billOccurrences,
+  billOccurrencesQuerySchema,
   billOverrideSchema,
   billSchema,
   billRevisionSchema,
@@ -28,6 +31,12 @@ import {
   billManageInputSchema,
   billQuickInputSchema,
   billCollectionDayInputSchema,
+  billWorkspaceSectionValues,
+  buildBillDetailResponse,
+  buildBillListResponse,
+  buildBillOccurrencesResponse,
+  parseMultiValue,
+  queryRecordFromEntries,
   quickBillConfig,
   billCollectionDay,
   billFromTemplate,
@@ -38,6 +47,8 @@ import {
   londonDate,
   type BillConfig,
   type Bill,
+  type BillGraphData,
+  type BillSourceNameMap,
   type BillsWorkspace,
 } from '@finance/shared';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
@@ -73,6 +84,39 @@ export async function billsBackup(
     billAllocations: billAllocationSchema.array().parse(allocations),
     billAttention: billAttentionSchema.array().parse(attention),
   };
+}
+export async function loadBillSourceNames(
+  db: Pick<FinanceAuthDb, 'select'>,
+  userId: string
+): Promise<BillSourceNameMap> {
+  const [accountRows, cardRows] = await Promise.all([
+    db
+      .select({ id: accounts.id, name: accounts.name })
+      .from(accounts)
+      .where(eq(accounts.userId, userId)),
+    db
+      .select({ id: creditCards.id, name: creditCards.name, issuer: creditCards.issuer })
+      .from(creditCards)
+      .where(eq(creditCards.userId, userId)),
+  ]);
+  return {
+    accounts: new Map(accountRows.map((a) => [a.id, a.name])),
+    cards: new Map(cardRows.map((c) => [c.id, c.name || c.issuer])),
+  };
+}
+function savedToBillGraph(saved: Awaited<ReturnType<typeof billsBackup>>): BillGraphData {
+  return {
+    bills: saved.bills,
+    revisions: saved.billRevisions,
+    overrides: saved.billOccurrences,
+    allocations: saved.billAllocations,
+    attention: saved.billAttention,
+  };
+}
+function readStrictQuery(c: { req: { url: string; queries: (k: string) => string[] | undefined } }) {
+  const url = new URL(c.req.url);
+  const keys = [...new Set(url.searchParams.keys())];
+  return queryRecordFromEntries((k) => c.req.queries(k) ?? [], keys);
 }
 export async function loadBills(
   db: Store,
@@ -1060,11 +1104,116 @@ export function registerBillRoutes(app: Hono<ApiEnv>) {
     );
     return c.json({ saved: true });
   });
+  app.get('/api/bills/occurrences', async (c) => {
+    const { db, userId } = actor(c);
+    const raw = readStrictQuery(c);
+    const [saved, names] = await Promise.all([
+      billsBackup(db, userId),
+      loadBillSourceNames(db, userId),
+    ]);
+    const result = buildBillOccurrencesResponse(savedToBillGraph(saved), raw, names);
+    if (!result.ok) throw new HttpError(400, result.error, result.issues);
+    return c.json(result.data);
+  });
+  app.get('/api/bills/list', async (c) => {
+    const { db, userId } = actor(c);
+    const raw = readStrictQuery(c);
+    const [saved, names] = await Promise.all([
+      billsBackup(db, userId),
+      loadBillSourceNames(db, userId),
+    ]);
+    const result = buildBillListResponse(savedToBillGraph(saved), raw, names);
+    if (!result.ok) throw new HttpError(400, result.error, result.issues);
+    return c.json(result.data);
+  });
   app.get('/api/bills', async (c) => {
     const { db, userId } = actor(c);
     const from = c.req.query('from');
     if (from) parseInput(calendarDateSchema, from);
-    return c.json(await loadBills(db, userId, from));
+    const includeRaw = c.req.queries('include') ?? [];
+    const excludeRaw = c.req.queries('exclude') ?? [];
+    const includeList = parseMultiValue(includeRaw);
+    const excludeList = parseMultiValue(excludeRaw);
+    if (includeList.length > 0 && excludeList.length > 0) {
+      throw new HttpError(400, 'Invalid input', {
+        formErrors: ['Cannot pass both include and exclude.'],
+        fieldErrors: {},
+      });
+    }
+    const allowed = new Set<string>(billWorkspaceSectionValues);
+    for (const s of [...includeList, ...excludeList]) {
+      if (!allowed.has(s)) {
+        throw new HttpError(400, 'Invalid input', {
+          formErrors: [
+            `Unknown section "${s}". Allowed: ${billWorkspaceSectionValues.join(', ')}.`,
+          ],
+          fieldErrors: {},
+        });
+      }
+    }
+    const workspace = await loadBills(db, userId, from);
+    if (includeList.length === 0 && excludeList.length === 0) {
+      return c.json(workspace);
+    }
+    const selected =
+      includeList.length > 0
+        ? billWorkspaceSectionValues.filter((s) => includeList.includes(s))
+        : billWorkspaceSectionValues.filter((s) => !excludeList.includes(s));
+    const out: Record<string, unknown> = {
+      asOf: workspace.asOf,
+      sections: selected,
+    };
+    for (const section of selected) {
+      out[section] = workspace[section];
+      if (section === 'evidence') {
+        out.evidenceTruncated = workspace.evidenceTruncated;
+      }
+    }
+    return c.json(out);
+  });
+  app.get('/api/bills/:id', async (c) => {
+    const { db, userId } = actor(c);
+    const id = c.req.param('id');
+    const raw = readStrictQuery(c);
+    const parsedQuery = parseInput(billDetailQuerySchema, raw);
+    const [saved, names] = await Promise.all([
+      billsBackup(db, userId),
+      loadBillSourceNames(db, userId),
+    ]);
+    let evidence: BillsWorkspace['evidence'] | undefined;
+    let evidenceTruncated = false;
+    if (parsedQuery.includeEvidence) {
+      const ws = await loadBills(db, userId, parsedQuery.from);
+      const billRevIds = new Set(
+        saved.billRevisions.filter((r) => r.billId === id).map((r) => r.id)
+      );
+      const billOverrideIds = new Set(
+        saved.billOccurrences.filter((o) => o.billId === id).map((o) => o.id)
+      );
+      const billAllocIds = new Set(
+        saved.billAllocations
+          .filter((a) => {
+            if (billOverrideIds.has(a.occurrenceId)) return true;
+            const sep = a.occurrenceId.lastIndexOf(':');
+            return sep > 0 && billRevIds.has(a.occurrenceId.slice(0, sep));
+          })
+          .flatMap((a) => [a.transactionId, a.creditEntryId].filter(Boolean))
+      );
+      const filteredEv = ws.evidence.filter((e) => billAllocIds.has(e.id) || e.eligible);
+      evidenceTruncated = filteredEv.length > 500 || ws.evidenceTruncated;
+      evidence = filteredEv.slice(0, 500);
+    }
+    const result = buildBillDetailResponse(
+      savedToBillGraph(saved),
+      id,
+      raw,
+      names,
+      evidence,
+      evidenceTruncated
+    );
+    if (result === null) throw new HttpError(404, 'Bill not found.');
+    if (!result.ok) throw new HttpError(400, result.error, result.issues);
+    return c.json(result.data);
   });
   app.post('/api/bills', async (c) => {
     const { db, userId } = actor(c),
