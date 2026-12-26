@@ -90,6 +90,7 @@ export function CardForm({
       paymentDueDays: 25,
       directDebit: 'none',
       directDebitAmountPence: null,
+      connectionStatus: 'manual',
       status: 'active',
       notes: null,
       archivedAt: null,

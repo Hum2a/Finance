@@ -100,6 +100,10 @@ export const accounts = pgTable(
     status: accountStatusEnum('status').notNull().default('active'),
     source: accountSourceEnum('source').notNull().default('manual'),
     externalId: text('external_id'),
+    syncSource: text('sync_source'),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true, mode: 'date' }),
+    connectionStatus: text('connection_status').notNull().default('manual'),
+    connectionCheckedAt: timestamp('connection_checked_at', { withTimezone: true, mode: 'date' }),
     /** Set when a matured account's money rolled into another of the user's accounts. */
     /** Days before the latest balance counts as stale. Pensions often update quarterly. */
     staleAfterDays: integer('stale_after_days').notNull().default(30),
@@ -141,6 +145,14 @@ export const accounts = pgTable(
     check('accounts_stale_after_days_ck', sql`stale_after_days between 1 and 3660`),
     check('accounts_apr_bps_ck', sql`apr_bps is null or apr_bps between 0 and 100000`),
     check('accounts_monthly_payment_ck', sql`monthly_payment_pence is null or monthly_payment_pence >= 0`),
+    check(
+      'accounts_sync_source_ck',
+      sql`sync_source is null or sync_source in ('emma', 'enable_banking', 'manual', 'api')`,
+    ),
+    check(
+      'accounts_connection_status_ck',
+      sql`connection_status in ('working', 'bank_down', 'needs_renewal', 'manual')`,
+    ),
   ],
 );
 

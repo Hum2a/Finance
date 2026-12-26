@@ -313,6 +313,16 @@ export function buildUpcomingCashflow(
           }
         : null;
 
+      const configuredSource: BillSourceRef | null = card.directDebitAccountId
+        ? {
+            kind: 'account',
+            id: card.directDebitAccountId,
+            name: sourceNames.accounts.get(card.directDebitAccountId) ?? null,
+          }
+        : null;
+      const repaymentSource = configuredSource ?? inferredSource;
+      const sourceInferred = configuredSource == null && inferredSource != null;
+
       const cardStmts = data.cardStatements.filter((s) => s.cardId === card.id);
       let coveredWindow = false;
       for (const stmt of cardStmts) {
@@ -345,8 +355,8 @@ export function buildUpcomingCashflow(
           estimated: q.cardAmount === 'direct_debit' && card.directDebit === 'fixed',
           status: progress.status,
           paid: progress.status === 'paid',
-          source: inferredSource,
-          sourceInferred: inferredSource != null,
+          source: repaymentSource,
+          sourceInferred,
           overdue: progress.status === 'overdue',
         });
       }
@@ -354,18 +364,19 @@ export function buildUpcomingCashflow(
         const suggestedStmtOn = suggestedStatementDate(card, asOf);
         const suggestedDue = suggestedDueDate(suggestedStmtOn, card);
         if (suggestedDue >= from && suggestedDue <= to) {
+          const estAmount = card.expectedMonthlyRepaymentPence ?? null;
           items.push({
             id: `card:${card.id}:${suggestedDue}`,
             kind: 'card_repayment',
             name: `${card.name || card.issuer} repayment (no statement)`,
             dueOn: suggestedDue,
-            amountPence: null,
-            remainingPence: null,
+            amountPence: estAmount,
+            remainingPence: estAmount,
             estimated: true,
             status: 'no_statement',
             paid: false,
-            source: inferredSource,
-            sourceInferred: inferredSource != null,
+            source: repaymentSource,
+            sourceInferred,
             overdue: false,
           });
         }

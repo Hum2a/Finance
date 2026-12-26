@@ -2,6 +2,7 @@ import {
   accounts,
   balanceSnapshots,
   contributions,
+  creditCards,
   providers,
   rateHistory,
   upsertBalanceSnapshot,
@@ -27,6 +28,7 @@ import {
   calendarDateSchema,
   compareNullableNumber,
   compareNullableString,
+  connectionStatusSchema,
   contributionCreateSchema,
   summariseLifetimeIsa,
   contributionUpdateSchema,
@@ -48,6 +50,7 @@ import {
   savingsListQuerySchema,
   sortDirSchema,
   summariseIsaAllowance,
+  syncSourceSchema,
   taxYearEndDate,
   ukTaxYear,
   validateEnumFilter,
@@ -611,6 +614,8 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
           userId,
           ...input,
           archivedAt: asDate(input.archivedAt),
+          lastSyncedAt: asDate(input.lastSyncedAt ?? null),
+          connectionCheckedAt: asDate(input.connectionCheckedAt ?? null),
         })
         .returning()
     );
@@ -644,12 +649,116 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
     const [row] = await write(() =>
       db
         .update(accounts)
-        .set({ ...merged, archivedAt: asDate(merged.archivedAt) })
+        .set({
+          ...merged,
+          archivedAt: asDate(merged.archivedAt),
+          lastSyncedAt: asDate(merged.lastSyncedAt ?? null),
+          connectionCheckedAt: asDate(merged.connectionCheckedAt ?? null),
+        })
         .where(and(eq(accounts.id, id), eq(accounts.userId, userId)))
         .returning()
     );
     if (!row) throw new HttpError(404, 'Account not found');
     return c.json(accountJson(row));
+  });
+
+  app.post('/api/sync/status/bulk', async (c) => {
+    const { db, userId } = actor(c);
+    const items = parseInput(
+      z
+        .array(
+          z
+            .object({
+              kind: z.enum(['account', 'card']),
+              id: z.string().min(1).optional(),
+              externalAccountId: z.string().trim().min(1).max(200).optional(),
+              syncSource: syncSourceSchema.nullable().optional(),
+              lastSyncedAt: z.string().datetime().nullable().optional(),
+              connectionStatus: connectionStatusSchema,
+              connectionCheckedAt: z.string().datetime().nullable().optional(),
+            })
+            .refine((item) => Boolean(item.id || item.externalAccountId), {
+              message: 'Provide either id or externalAccountId.',
+            })
+        )
+        .min(1)
+        .max(200),
+      parseBulkItems(await readJson(c), ['items'])
+    );
+    const now = new Date();
+    const results = await write(() =>
+      db.transaction(async (tx) => {
+        const out: Array<{
+          kind: 'account' | 'card';
+          id: string | null;
+          externalAccountId: string | null;
+          updated: boolean;
+          connectionStatus: string;
+        }> = [];
+        for (const item of items) {
+          const checkedAt = item.connectionCheckedAt ? new Date(item.connectionCheckedAt) : now;
+          const patch = {
+            connectionStatus: item.connectionStatus,
+            connectionCheckedAt: checkedAt,
+            ...(item.syncSource !== undefined ? { syncSource: item.syncSource } : {}),
+            ...(item.lastSyncedAt !== undefined
+              ? { lastSyncedAt: item.lastSyncedAt ? new Date(item.lastSyncedAt) : null }
+              : {}),
+            ...(item.externalAccountId !== undefined
+              ? item.kind === 'account'
+                ? { externalId: item.externalAccountId }
+                : { externalAccountId: item.externalAccountId }
+              : {}),
+          };
+          if (item.kind === 'account') {
+            const whereClause = item.id
+              ? and(eq(accounts.userId, userId), eq(accounts.id, item.id))
+              : and(eq(accounts.userId, userId), eq(accounts.externalId, item.externalAccountId!));
+            const [row] = await tx.update(accounts).set(patch).where(whereClause).returning({ id: accounts.id });
+            out.push({
+              kind: 'account',
+              id: row?.id ?? item.id ?? null,
+              externalAccountId: item.externalAccountId ?? null,
+              updated: Boolean(row),
+              connectionStatus: item.connectionStatus,
+            });
+          } else {
+            const whereClause = item.id
+              ? and(eq(creditCards.userId, userId), eq(creditCards.id, item.id))
+              : and(
+                  eq(creditCards.userId, userId),
+                  eq(creditCards.externalAccountId, item.externalAccountId!)
+                );
+            const [row] = await tx
+              .update(creditCards)
+              .set(patch)
+              .where(whereClause)
+              .returning({ id: creditCards.id });
+            out.push({
+              kind: 'card',
+              id: row?.id ?? item.id ?? null,
+              externalAccountId: item.externalAccountId ?? null,
+              updated: Boolean(row),
+              connectionStatus: item.connectionStatus,
+            });
+          }
+        }
+        await recordAudit(tx as unknown as FinanceAuthDb, {
+          userId,
+          action: 'bulk_update',
+          detail: { operation: 'sync_status_bulk', count: items.length },
+          ip: clientIp(c.req.raw.headers),
+        });
+        return out;
+      })
+    );
+    return c.json({
+      results,
+      summary: {
+        updated: results.filter((r) => r.updated).length,
+        notFound: results.filter((r) => !r.updated).length,
+      },
+    });
   });
 
   app.delete('/api/accounts/:id', async (c) => {

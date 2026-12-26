@@ -43,6 +43,15 @@ export const creditCards = pgTable(
     paymentDueDays: integer('payment_due_days').notNull().default(25),
     directDebit: text('direct_debit').notNull().default('none'),
     directDebitAmountPence: integer('direct_debit_amount_pence'),
+    directDebitAccountId: text('direct_debit_account_id').references(() => accounts.id, {
+      onDelete: 'set null',
+    }),
+    expectedMonthlyRepaymentPence: integer('expected_monthly_repayment_pence'),
+    externalAccountId: text('external_account_id'),
+    syncSource: text('sync_source'),
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true, mode: 'date' }),
+    connectionStatus: text('connection_status').notNull().default('manual'),
+    connectionCheckedAt: timestamp('connection_checked_at', { withTimezone: true, mode: 'date' }),
     status: text('status').notNull().default('active'),
     notes: text('notes'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
@@ -58,6 +67,18 @@ export const creditCards = pgTable(
     check('credit_cards_status_ck', sql`status in ('active','frozen','closed')`),
     check('credit_cards_dates_ck', sql`opening_recorded_on >= opened_on`),
     check('credit_cards_repayment_version_ck', sql`repayment_version > 0`),
+    check(
+      'credit_cards_expected_repayment_ck',
+      sql`expected_monthly_repayment_pence is null or expected_monthly_repayment_pence >= 0`
+    ),
+    check(
+      'credit_cards_sync_source_ck',
+      sql`sync_source is null or sync_source in ('emma', 'enable_banking', 'manual', 'api')`
+    ),
+    check(
+      'credit_cards_connection_status_ck',
+      sql`connection_status in ('working', 'bank_down', 'needs_renewal', 'manual')`
+    ),
     check(
       'credit_cards_repayment_planning_ck',
       sql`repayment_planning is null or jsonb_typeof(repayment_planning) = 'object'`

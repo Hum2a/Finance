@@ -10,6 +10,8 @@ export const creditCardJson = (row: typeof creditCards.$inferSelect) =>
     ...row,
     createdAt: row.createdAt.toISOString(),
     archivedAt: row.archivedAt?.toISOString() ?? null,
+    lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null,
+    connectionCheckedAt: row.connectionCheckedAt?.toISOString() ?? null,
   });
 export const creditEntryJson = (row: typeof creditEntries.$inferSelect) =>
   creditEntrySchema.parse({ ...row, createdAt: row.createdAt.toISOString() });

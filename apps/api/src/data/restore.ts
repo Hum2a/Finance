@@ -362,6 +362,8 @@ export async function replaceUserData(
             userId,
             createdAt: new Date(row.createdAt),
             archivedAt: at(row.archivedAt),
+            lastSyncedAt: at(row.lastSyncedAt ?? null),
+            connectionCheckedAt: at(row.connectionCheckedAt ?? null),
           }))
         );
     if (backup.creditBalanceSnapshots?.length)
