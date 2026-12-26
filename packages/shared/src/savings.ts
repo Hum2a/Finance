@@ -62,6 +62,17 @@ export const pennyChallengeConfigSchema = z.object({
   lengthDays: z.union([z.literal(364), z.literal(365)]),
   incrementPence: z.number().int().min(1).max(100),
   openingBalancePence: z.number().int().min(0).max(2_147_483_647),
+  multiplier: z.number().int().min(1).max(10).optional(),
+  schedule: z
+    .array(
+      z.object({
+        fromDay: z.number().int().min(1).max(365),
+        multiplier: z.number().int().min(1).max(10),
+      }).strict()
+    )
+    .max(24)
+    .optional(),
+  fundingAccountId: z.string().min(1).nullable().optional(),
 }).strict();
 
 /** The cursor is server-managed and is never accepted by configuration endpoints. */
@@ -128,6 +139,7 @@ const accountFields = z.object({
   noticeDays: z.number().int().positive().nullable(),
   monthlyLimitPence: penceSchema.nonnegative().nullable(),
   depositDay: z.number().int().min(1).max(31).nullable(),
+  fundingAccountId: z.string().min(1).nullable().optional(),
   status: accountStatusSchema,
   source: accountSourceSchema,
   externalId: z.string().min(1).nullable(),
@@ -159,6 +171,7 @@ export const accountCreateSchema = accountFields
     noticeDays: z.number().int().positive().nullable().default(null),
     monthlyLimitPence: penceSchema.nonnegative().nullable().default(null),
     depositDay: z.number().int().min(1).max(31).nullable().default(null),
+    fundingAccountId: z.string().min(1).nullable().optional(),
     status: accountStatusSchema.default('active'),
     source: accountSourceSchema.default('manual'),
     externalId: z.string().min(1).nullable().default(null),

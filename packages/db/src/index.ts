@@ -63,6 +63,6 @@ export { referenceRates } from './schema/reference';
 export { forecastSettings, goalAccounts, goals } from './schema/planning';
 export { budgets, categories, categoryRules, importPresets, imports, transactions } from './schema/spending';
 
-export { clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments } from './schema/income';
+export { clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments, incomeReceipts } from './schema/income';
 export { bills, billRevisions, billOccurrencesTable, billAllocations, billAttention } from './schema/bills';
 export { apiTokens } from './schema/api-tokens';

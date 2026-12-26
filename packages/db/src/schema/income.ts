@@ -168,3 +168,32 @@ export const taxPayments = pgTable(
     ),
   ]
 );
+
+export const incomeReceipts = pgTable(
+  'income_receipts',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    receivedOn: date('received_on', { mode: 'string' }).notNull(),
+    amountPence: integer('amount_pence').notNull(),
+    kind: text('kind')
+      .notNull()
+      .$type<'payroll' | 'invoice' | 'reimbursement' | 'transfer_repayment' | 'interest' | 'other'>(),
+    payer: text('payer').notNull(),
+    description: text('description'),
+    transactionId: text('transaction_id'),
+    taxable: boolean('taxable').notNull().default(false),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('income_receipts_user_day_idx').on(t.userId, t.receivedOn),
+    check('income_receipts_amount_ck', sql`${t.amountPence} > 0`),
+    check(
+      'income_receipts_kind_ck',
+      sql`${t.kind} IN ('payroll','invoice','reimbursement','transfer_repayment','interest','other')`
+    ),
+  ]
+);

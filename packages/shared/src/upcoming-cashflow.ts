@@ -405,6 +405,13 @@ export function buildUpcomingCashflow(
         );
         if (!includePaid && paidThisMonth) continue;
         const amt = acc.monthlyLimitPence ?? null;
+        const saverSource: BillSourceRef | null = acc.fundingAccountId
+          ? {
+              kind: 'account',
+              id: acc.fundingAccountId,
+              name: sourceNames.accounts.get(acc.fundingAccountId) ?? null,
+            }
+          : null;
         items.push({
           id: `saver:${acc.id}:${dueOn}`,
           kind: 'regular_saver_deposit',
@@ -415,7 +422,7 @@ export function buildUpcomingCashflow(
           estimated: true,
           status: paidThisMonth ? 'paid' : 'planned',
           paid: paidThisMonth,
-          source: null,
+          source: saverSource,
           sourceInferred: false,
           optional: true,
           ...(q.view === 'full' ? { targetId: acc.id } : {}),
@@ -435,22 +442,49 @@ export function buildUpcomingCashflow(
       const start = from > pc.startOn ? from : pc.startOn;
       const stop = to < endOn ? to : endOn;
       if (start > stop) continue;
+      const pennySource: BillSourceRef = pc.fundingAccountId
+        ? {
+            kind: 'account',
+            id: pc.fundingAccountId,
+            name: sourceNames.accounts.get(pc.fundingAccountId) ?? null,
+          }
+        : { kind: 'account', id: acc.id, name: acc.name };
+      const depositDates = new Set(
+        data.contributions
+          .filter(
+            (c) =>
+              c.accountId === acc.id &&
+              !c.isPlanned &&
+              (c.kind === 'deposit' || c.kind === 'transfer_in')
+          )
+          .map((c) => c.contributedOn)
+      );
       for (let d = start; d <= stop; d = addCalendarDays(d, 1)) {
         const dayNum = calendarDaysBetween(pc.startOn, d) + 1;
-        const amountPence = dayNum * pc.incrementPence;
+        let mult = pc.multiplier ?? 1;
+        if (pc.schedule && pc.schedule.length > 0) {
+          const sorted = [...pc.schedule].sort((a, b) => a.fromDay - b.fromDay);
+          for (const step of sorted) {
+            if (dayNum >= step.fromDay) mult = step.multiplier;
+          }
+        }
+        const amountPence = dayNum * pc.incrementPence * mult;
+        const paid = depositDates.has(d);
+        if (!includePaid && paid) continue;
+        const status = paid ? 'paid' : d < asOf ? 'missed' : 'planned';
         items.push({
           id: `penny:${acc.id}:${d}`,
           kind: 'penny_challenge',
           name: `${acc.name} penny challenge (day ${dayNum})`,
           dueOn: d,
           amountPence,
-          remainingPence: amountPence,
+          remainingPence: paid ? 0 : amountPence,
           estimated: false,
-          status: 'planned',
-          paid: false,
-          source: { kind: 'account', id: acc.id, name: acc.name },
+          status,
+          paid,
+          source: pennySource,
           sourceInferred: false,
-          overdue: d < asOf,
+          overdue: !paid && d < asOf,
         });
       }
     }

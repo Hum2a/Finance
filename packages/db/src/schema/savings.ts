@@ -97,6 +97,9 @@ export const accounts = pgTable(
     noticeDays: integer('notice_days'),
     monthlyLimitPence: integer('monthly_limit_pence'),
     depositDay: integer('deposit_day'),
+    fundingAccountId: text('funding_account_id').references((): AnyPgColumn => accounts.id, {
+      onDelete: 'set null',
+    }),
     status: accountStatusEnum('status').notNull().default('active'),
     source: accountSourceEnum('source').notNull().default('manual'),
     externalId: text('external_id'),
