@@ -104,6 +104,15 @@ export const providerUpdateSchema = providerCreateSchema
   })
   .refine(hasUpdate, { message: 'No fields to update' });
 
+export const SYNC_SOURCES = ['emma', 'enable_banking', 'manual', 'api'] as const;
+export const CONNECTION_STATUSES = ['working', 'bank_down', 'needs_renewal', 'manual'] as const;
+export const syncSourceSchema = z.enum(SYNC_SOURCES);
+export const connectionStatusSchema = z.enum(CONNECTION_STATUSES);
+
+export function isConnectionStale(status: string | null | undefined): boolean {
+  return status === 'bank_down' || status === 'needs_renewal';
+}
+
 const accountFields = z.object({
   id: idSchema,
   userId: idSchema,
@@ -122,6 +131,10 @@ const accountFields = z.object({
   status: accountStatusSchema,
   source: accountSourceSchema,
   externalId: z.string().min(1).nullable(),
+  syncSource: syncSourceSchema.nullable().optional(),
+  lastSyncedAt: z.string().datetime().nullable().optional(),
+  connectionStatus: connectionStatusSchema.default('manual'),
+  connectionCheckedAt: z.string().datetime().nullable().optional(),
   rolledIntoAccountId: z.string().min(1).nullable().default(null),
   staleAfterDays: z.number().int().min(1).max(3660).default(30),
   aprBps: z.number().int().min(0).max(100_000).nullable().default(null),
@@ -149,6 +162,10 @@ export const accountCreateSchema = accountFields
     status: accountStatusSchema.default('active'),
     source: accountSourceSchema.default('manual'),
     externalId: z.string().min(1).nullable().default(null),
+    syncSource: syncSourceSchema.nullable().optional(),
+    lastSyncedAt: z.string().datetime().nullable().optional(),
+    connectionStatus: connectionStatusSchema.default('manual'),
+    connectionCheckedAt: z.string().datetime().nullable().optional(),
     rolledIntoAccountId: z.string().min(1).nullable().default(null),
     sortOrder: z.number().int().nonnegative().default(0),
     notes: z.string().nullable().default(null),

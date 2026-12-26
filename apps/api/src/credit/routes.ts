@@ -10,6 +10,7 @@ import {
   type FinanceAuthDb,
 } from '@finance/db';
 import {
+  addCalendarDays,
   booleanParam,
   buildListEnvelope,
   calendarDateSchema,
@@ -27,6 +28,7 @@ import {
   creditTransferSchema,
   creditPlanningSaveSchema,
   hasAnyParam,
+  isConnectionStale,
   listLimitSchema,
   listOffsetSchema,
   londonDate,
@@ -293,6 +295,10 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
           archived: card.archivedAt != null,
           creditLimitPence: card.creditLimitPence,
           balancePence: figs.balancePence,
+          postedBalancePence: figs.balancePence,
+          pendingPence: figs.pendingPence,
+          effectiveBalancePence:
+            figs.balancePence !== null ? figs.balancePence + figs.pendingPence : null,
           debtPence: figs.debtPence,
           availablePence: figs.availablePence,
           utilisationBps: figs.utilisationBps,
@@ -300,6 +306,14 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
           paymentDueDays: card.paymentDueDays,
           directDebit: card.directDebit,
           directDebitAmountPence: card.directDebitAmountPence,
+          directDebitAccountId: card.directDebitAccountId ?? null,
+          expectedMonthlyRepaymentPence: card.expectedMonthlyRepaymentPence ?? null,
+          externalAccountId: card.externalAccountId ?? null,
+          syncSource: card.syncSource ?? null,
+          lastSyncedAt: card.lastSyncedAt ?? null,
+          connectionStatus: card.connectionStatus,
+          connectionCheckedAt: card.connectionCheckedAt ?? null,
+          connectionStale: isConnectionStale(card.connectionStatus),
           latestStatement: latestStmt
             ? {
                 id: latestStmt.id,
@@ -759,6 +773,10 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
             userId,
             ...card,
             archivedAt: card.archivedAt ? new Date(card.archivedAt) : null,
+            lastSyncedAt: card.lastSyncedAt ? new Date(card.lastSyncedAt) : null,
+            connectionCheckedAt: card.connectionCheckedAt
+              ? new Date(card.connectionCheckedAt)
+              : null,
           })
           .returning();
         if (!row) throw new Error('Card was not saved');
@@ -813,7 +831,14 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
           );
         const [row] = await tx
           .update(creditCards)
-          .set({ ...card, archivedAt: card.archivedAt ? new Date(card.archivedAt) : null })
+          .set({
+            ...card,
+            archivedAt: card.archivedAt ? new Date(card.archivedAt) : null,
+            lastSyncedAt: card.lastSyncedAt ? new Date(card.lastSyncedAt) : null,
+            connectionCheckedAt: card.connectionCheckedAt
+              ? new Date(card.connectionCheckedAt)
+              : null,
+          })
           .where(and(eq(creditCards.userId, userId), eq(creditCards.id, id)))
           .returning();
         await recordAudit(tx, {
@@ -983,6 +1008,58 @@ export function registerCreditRoutes(app: Hono<ApiEnv>) {
           action: 'bulk_update',
           entity: 'credit_statement',
           entityId: row.id,
+        });
+        return row;
+      })
+    );
+    return c.json(creditStatementJson(saved));
+  });
+  app.post('/api/credit/cards/:id/statements', async (c) => {
+    const { db, userId } = actor(c);
+    const cardId = c.req.param('id');
+    const card = await ownedCard(db, userId, cardId);
+    const input = parseInput(
+      z
+        .object({
+          statementOn: calendarDateSchema,
+          dueOn: calendarDateSchema.optional(),
+          balancePence: z.number().int().min(-2_147_483_647).max(2_147_483_647),
+          minimumPence: z.number().int().min(0).max(2_147_483_647).default(0),
+          note: z.string().trim().max(2000).nullable().optional(),
+        })
+        .strict(),
+      await readJson(c)
+    );
+    if (input.statementOn > londonDate() || input.statementOn < card.openedOn)
+      throw new HttpError(400, 'Choose a statement closing date between opening and today.');
+    const dueOn = input.dueOn ?? addCalendarDays(input.statementOn, card.paymentDueDays);
+    if (dueOn < input.statementOn)
+      throw new HttpError(400, 'Due date cannot be before statement closing date.');
+    const statementData = {
+      cardId,
+      statementOn: input.statementOn,
+      dueOn,
+      balancePence: input.balancePence,
+      minimumPence: input.minimumPence,
+      note: input.note ?? null,
+    };
+    const saved = await write(() =>
+      db.transaction(async (tx) => {
+        const [row] = await tx
+          .insert(creditStatements)
+          .values({ id: crypto.randomUUID(), userId, ...statementData })
+          .onConflictDoUpdate({
+            target: [creditStatements.cardId, creditStatements.statementOn],
+            set: statementData,
+          })
+          .returning();
+        if (!row) throw new Error('Statement was not saved');
+        await recordAudit(tx, {
+          userId,
+          action: 'bulk_update',
+          entity: 'credit_statement',
+          entityId: row.id,
+          detail: { cardId, statementOn: input.statementOn, dueOn },
         });
         return row;
       })

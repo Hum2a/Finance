@@ -218,6 +218,13 @@
       "when": 1798236498627,
       "tag": "0030_bright_zodiak",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798243204165,
+      "tag": "0031_big_grey_gargoyle",
+      "breakpoints": true
     }
   ]
 }

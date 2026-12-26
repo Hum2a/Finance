@@ -59,7 +59,16 @@ export function registerRolloverRoutes(app: Hono<ApiEnv>): void {
           const { aerBps, ...fields } = input.newAccount;
           const account = parseInput(accountCreateSchema, { ...fields, openedOn: input.movedOn });
           destinationId = crypto.randomUUID();
-          await tx.insert(accounts).values({ id: destinationId, userId, ...account, archivedAt: null });
+          await tx.insert(accounts).values({
+            id: destinationId,
+            userId,
+            ...account,
+            archivedAt: null,
+            lastSyncedAt: account.lastSyncedAt ? new Date(account.lastSyncedAt) : null,
+            connectionCheckedAt: account.connectionCheckedAt
+              ? new Date(account.connectionCheckedAt)
+              : null,
+          });
           if (aerBps != null)
             await tx
               .insert(rateHistory)
