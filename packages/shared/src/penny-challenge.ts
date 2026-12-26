@@ -8,17 +8,41 @@ export function pennyChallengeEligible(account: Pick<SavingsAccount, 'type' | 'i
     account.status === 'active' && account.archivedAt == null;
 }
 
-/** Day 1 = increment pence, day 2 = twice the increment. No instant/timezone arithmetic. */
+export function pennyChallengeMultiplierForDay(config: PennyChallengeConfig, day: number): number {
+  let mult = config.multiplier ?? 1;
+  if (config.schedule && config.schedule.length > 0) {
+    const sorted = [...config.schedule].sort((a, b) => a.fromDay - b.fromDay);
+    for (const step of sorted) {
+      if (day >= step.fromDay) mult = step.multiplier;
+    }
+  }
+  return mult;
+}
+
+export function pennyChallengeDayAmountPence(config: PennyChallengeConfig, day: number): number {
+  return day * config.incrementPence * pennyChallengeMultiplierForDay(config, day);
+}
+
+/** Day 1 = increment pence * multiplier(1). No instant/timezone arithmetic. */
 export function pennyChallengeSummary(config: PennyChallengeConfig, asOf: string) {
   const endOn = addCalendarDays(config.startOn, config.lengthDays - 1);
   const elapsedDays = Math.max(0, Math.min(config.lengthDays, calendarDaysBetween(config.startOn, asOf) + 1));
-  const sum = (n: number) => Number(BigInt(n) * BigInt(n + 1) * BigInt(config.incrementPence) / 2n);
+  const sum = (n: number) => {
+    if (!config.schedule || config.schedule.length === 0) {
+      const mult = config.multiplier ?? 1;
+      return Number((BigInt(n) * BigInt(n + 1) * BigInt(config.incrementPence) * BigInt(mult)) / 2n);
+    }
+    let total = 0;
+    for (let d = 1; d <= n; d += 1) total += pennyChallengeDayAmountPence(config, d);
+    return total;
+  };
   return {
     endOn,
     elapsedDays,
     expectedPence: sum(elapsedDays),
     targetPence: sum(config.lengthDays),
-    todayPence: asOf >= config.startOn && asOf <= endOn ? elapsedDays * config.incrementPence : 0,
+    todayPence:
+      asOf >= config.startOn && asOf <= endOn ? pennyChallengeDayAmountPence(config, elapsedDays) : 0,
     complete: asOf >= endOn,
   };
 }
@@ -32,7 +56,7 @@ export function pennyChallengeCatchUp(config: PennyChallengeConfig, processedThr
   if (!config.enabled || first > through || asOf < config.startOn) return entries;
   for (let date = first; date <= through; date = addCalendarDays(date, 1)) {
     const day = calendarDaysBetween(config.startOn, date) + 1;
-    entries.push({ date, day, amountPence: day * config.incrementPence });
+    entries.push({ date, day, amountPence: pennyChallengeDayAmountPence(config, day) });
   }
   return entries;
 }

@@ -225,6 +225,13 @@
       "when": 1798243204165,
       "tag": "0031_big_grey_gargoyle",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798286297265,
+      "tag": "0032_hot_dormammu",
+      "breakpoints": true
     }
   ]
 }

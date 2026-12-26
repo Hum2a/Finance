@@ -1,6 +1,7 @@
-import { businessExpenses, clients, invoices, taxPayments } from '@finance/db';
+import { businessExpenses, clients, incomeReceipts, invoices, taxPayments } from '@finance/db';
 import {
   accountCategory,
+  calendarDateSchema,
   clientInputSchema,
   clientSchema,
   expenseInputSchema,
@@ -17,16 +18,115 @@ import {
   taxYearSchema,
   ukTaxYear,
 } from '@finance/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import type { Hono } from 'hono';
+import { z } from 'zod';
 import type { ApiEnv } from '../app';
 import { recordAudit } from '../audit';
 import { loadReminderContext } from '../notifications/service';
 import { actor, HttpError, parseInput, readJson, write } from '../savings/http';
 import { registerPayrollRoutes } from './payroll-routes';
 
+const incomeReceiptKindSchema = z.enum([
+  'payroll',
+  'invoice',
+  'reimbursement',
+  'transfer_repayment',
+  'interest',
+  'other',
+]);
+
+const incomeReceiptCreateSchema = z
+  .object({
+    receivedOn: calendarDateSchema,
+    amountPence: z.number().int().positive().max(2_147_483_647),
+    kind: incomeReceiptKindSchema,
+    payer: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(500).nullable().optional(),
+    transactionId: z.string().min(1).nullable().optional(),
+    taxable: z.boolean().optional(),
+    notes: z.string().trim().max(2000).nullable().optional(),
+  })
+  .strict();
+
+function defaultTaxableForKind(kind: z.infer<typeof incomeReceiptKindSchema>): boolean {
+  return kind !== 'reimbursement' && kind !== 'transfer_repayment';
+}
+
 export function registerIncomeRoutes(app: Hono<ApiEnv>) {
   registerPayrollRoutes(app);
+  app.get('/api/income/receipts', async (c) => {
+    const { db, userId } = actor(c);
+    const from = c.req.query('from');
+    const to = c.req.query('to');
+    const type = c.req.query('type');
+    if (from) parseInput(calendarDateSchema, from);
+    if (to) parseInput(calendarDateSchema, to);
+    const kind = type ? parseInput(incomeReceiptKindSchema, type) : undefined;
+    const filters = [eq(incomeReceipts.userId, userId)];
+    if (from) filters.push(gte(incomeReceipts.receivedOn, from));
+    if (to) filters.push(lte(incomeReceipts.receivedOn, to));
+    if (kind) filters.push(eq(incomeReceipts.kind, kind));
+    const rows = await db
+      .select()
+      .from(incomeReceipts)
+      .where(and(...filters))
+      .orderBy(desc(incomeReceipts.receivedOn), desc(incomeReceipts.createdAt));
+    const items = rows.map((r) => ({
+      ...r,
+      createdAt: r.createdAt.toISOString(),
+    }));
+    const taxableTotalPence = items.filter((r) => r.taxable).reduce((s, r) => s + r.amountPence, 0);
+    const excludedTotalPence = items
+      .filter((r) => !r.taxable)
+      .reduce((s, r) => s + r.amountPence, 0);
+    return c.json({
+      items,
+      totals: {
+        count: items.length,
+        totalPence: taxableTotalPence + excludedTotalPence,
+        taxableTotalPence,
+        excludedTotalPence,
+      },
+    });
+  });
+  app.post('/api/income/receipts', async (c) => {
+    const { db, userId } = actor(c);
+    const input = parseInput(incomeReceiptCreateSchema, await readJson(c));
+    if (input.receivedOn > londonDate()) {
+      throw new HttpError(400, 'Record receipts when actually received.');
+    }
+    const taxable =
+      input.kind === 'reimbursement' || input.kind === 'transfer_repayment'
+        ? false
+        : (input.taxable ?? defaultTaxableForKind(input.kind));
+    const [row] = await write(() =>
+      db
+        .insert(incomeReceipts)
+        .values({
+          id: crypto.randomUUID(),
+          userId,
+          receivedOn: input.receivedOn,
+          amountPence: input.amountPence,
+          kind: input.kind,
+          payer: input.payer,
+          description: input.description ?? null,
+          transactionId: input.transactionId ?? null,
+          taxable,
+          notes: input.notes ?? null,
+        })
+        .returning()
+    );
+    if (!row) throw new Error('Receipt was not saved.');
+    await recordAudit(db, {
+      userId,
+      action: 'bulk_update',
+      entity: 'income_receipt',
+      entityId: row.id,
+      detail: { kind: row.kind, amountPence: row.amountPence, taxable: row.taxable },
+    });
+    return c.json({ ...row, createdAt: row.createdAt.toISOString() }, 201);
+  });
   app.get('/api/income', async (c) => {
     const { db, userId } = actor(c),
       today = londonDate();
