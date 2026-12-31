@@ -10,19 +10,19 @@
     "typecheck": "tsc -b --pretty"
   },
   "dependencies": {
-    "@better-auth/drizzle-adapter": "^1.7.31",
-    "@better-auth/passkey": "^1.7.31",
+    "@better-auth/drizzle-adapter": "^1.7.32",
+    "@better-auth/passkey": "^1.7.32",
     "@finance/db": "*",
     "@finance/shared": "*",
     "better-auth": "^1.7.7",
     "drizzle-orm": "^0.45.4",
-    "hono": "^5.0.4",
+    "hono": "^5.0.6",
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261217.1",
-    "@electric-sql/pglite": "^0.6.3",
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@electric-sql/pglite": "^0.6.4",
     "typescript": "^5.9.2",
-    "wrangler": "^4.176.1"
+    "wrangler": "^4.177.0"
   }
 }
