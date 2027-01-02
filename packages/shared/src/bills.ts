@@ -290,6 +290,9 @@ export type BillOccurrence = {
   refundsPence: number;
   reimbursementsPence: number;
   remainingPence: number | null;
+  /** Usage-based bills only: configured monthly budget vs actual allocated total. */
+  usageBudgetPence?: number | null;
+  usageActualPence?: number;
   status:
     | 'upcoming'
     | 'due'
@@ -300,7 +303,8 @@ export type BillOccurrence = {
     | 'waived'
     | 'failed'
     | 'unpaid'
-    | 'superseded';
+    | 'superseded'
+    | 'no_charge';
 };
 
 /** Generate from the original anchor, never from the last clamped date. */
@@ -477,16 +481,32 @@ export function billOccurrences(
         (occurrence.amountPence != null &&
           occurrence.paidPence >= occurrence.amountPence));
     const disposition = override?.disposition;
+    // Usage-based bills (PRJ-2525): several charges may land inside the
+    // window. Once the cycle closes (dueOn + windowDays has passed) the
+    // occurrence settles at its actual total, or as no_charge when nothing
+    // was charged, instead of building a permanent needs_confirmation backlog.
+    const usage = occurrence.config.billingModel === 'usage_variable';
+    const usageClosed =
+      usage && addCalendarDays(occurrence.dueOn, occurrence.config.windowDays) < today;
+    if (usage) {
+      occurrence.usageBudgetPence = occurrence.config.monthlyBudgetPence ?? null;
+      occurrence.usageActualPence = occurrence.paidPence;
+    }
+    const usageSettled = usageClosed && occurrence.paidPence > 0;
+    const usageNoCharge =
+      usageClosed && occurrence.paidPence === 0 && (!disposition || disposition === 'normal');
     occurrence.remainingPence =
-      free || paid || disposition === 'skipped' || disposition === 'waived'
+      free || paid || usageClosed || disposition === 'skipped' || disposition === 'waived'
         ? 0
         : occurrence.amountPence == null
         ? null
         : Math.max(0, occurrence.amountPence - occurrence.paidPence);
-    occurrence.status = paid
+    occurrence.status = paid || usageSettled
       ? 'paid'
       : disposition && disposition !== 'normal'
       ? disposition
+      : usageNoCharge
+      ? 'no_charge'
       : free
       ? 'waived'
       : occurrence.paidPence
@@ -507,10 +527,10 @@ export function billOccurrences(
 export function billSummary(rows: readonly BillOccurrence[]) {
   return {
     expectedPence: rows
-      .filter((r) => !['skipped', 'waived'].includes(r.status))
+      .filter((r) => !['skipped', 'waived', 'no_charge'].includes(r.status))
       .reduce((s, r) => s + (r.amountPence ?? 0), 0),
     expectedUnknownCount: rows.filter(
-      (r) => r.amountPence == null && !['skipped', 'waived'].includes(r.status)
+      (r) => r.amountPence == null && !['skipped', 'waived', 'no_charge'].includes(r.status)
     ).length,
     paidPence: rows.reduce((s, r) => s + r.paidPence, 0),
     remainingPence: rows.reduce((s, r) => s + (r.remainingPence ?? 0), 0),

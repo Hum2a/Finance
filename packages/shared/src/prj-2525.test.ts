@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   accountSchema,
   billConfigSchema,
+  billOccurrences,
+  billSummary,
   buildUpcomingCashflow,
   pennyChallengeConfigSchema,
   pennyChallengeDayAmountPence,
@@ -201,5 +203,39 @@ describe('PRJ-2525 penny challenge multipliers, regular saver funding, usage-bas
     expect(cfg.billingModel).toBe('usage_variable');
     expect(cfg.monthlyBudgetPence).toBe(5000);
     expect(cfg.allowMultipleCharges).toBe(true);
+  });
+  it('settles usage-based cycles at actual total or no_charge after the window', () => {
+    const data = {
+      bills: [{ id: 'b', userId: 'u', name: 'Cursor', type: 'subscription' as const, version: 1, archivedAt: null }],
+      revisions: [{
+        id: 'r', userId: 'u', billId: 'b', effectiveFrom: '2026-01-01',
+        config: billConfigSchema.parse({
+          anchorOn: '2026-01-01', frequency: 'months', interval: 1, variable: true,
+          billingModel: 'usage_variable', monthlyBudgetPence: 5000,
+          allowMultipleCharges: true, windowDays: 5, amountPence: null,
+        }),
+      }],
+      overrides: [],
+      allocations: [
+        { id: 'a1', userId: 'u', occurrenceId: 'r:0', transactionId: 't1', creditEntryId: null, reconciledOnly: false, amountPence: 1200, kind: 'payment' as const },
+        { id: 'a2', userId: 'u', occurrenceId: 'r:0', transactionId: 't2', creditEntryId: null, reconciledOnly: false, amountPence: 800, kind: 'payment' as const },
+      ],
+    };
+    // 2026-02-20: January cycle closed with two charges; February cycle closed with none.
+    const rows = billOccurrences(data, '2026-01-01', '2026-02-28', '2026-02-20');
+    const jan = rows.find((r) => r.dueOn === '2026-01-01')!;
+    const feb = rows.find((r) => r.dueOn === '2026-02-01')!;
+    expect(jan.status).toBe('paid');
+    expect(jan.usageActualPence).toBe(2000);
+    expect(jan.usageBudgetPence).toBe(5000);
+    expect(jan.remainingPence).toBe(0);
+    expect(feb.status).toBe('no_charge');
+    expect(feb.remainingPence).toBe(0);
+    // Paid January cycle has unknown configured amount (counted, per existing
+    // billSummary semantics); the no_charge February cycle is excluded.
+    expect(billSummary(rows).expectedUnknownCount).toBe(1);
+    // Inside the window an uncharged cycle still needs confirmation.
+    const open = billOccurrences(data, '2026-02-01', '2026-02-28', '2026-02-03');
+    expect(open[0]?.status).toBe('needs_confirmation');
   });
 });

@@ -17,6 +17,7 @@ import { useReducedMotion } from '../hooks/use-reduced-motion';
 export const billStatusLabel = (s: string) =>
   ({
     needs_confirmation: 'Needs confirmation',
+    no_charge: 'No charge',
     partial: 'Partially paid',
     unpaid: 'Confirmed unpaid',
     due: 'Due today',

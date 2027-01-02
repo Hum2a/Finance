@@ -51,3 +51,5 @@ Filtered CSV exports preserve exact dates, pounds and pence, categories, notes a
 ## Publishing
 
 Apply pending migrations in journal order before publishing the updated app and API, including `0026_lean_madelyne_pryor.sql` for repayment planning/version fields and `0028_naive_pixie.sql` for balance snapshots. Local verification uses an isolated database and does not migrate production.
+
+Cashflow source groups (`GET /api/cashflow/upcoming`) carry the funding source's `connectionStatus`, a derived `connectionStale` flag (`bank_down` / `needs_renewal`) and `staleSources` listing the source id when stale; account overview rows carry `connectionStale` too.

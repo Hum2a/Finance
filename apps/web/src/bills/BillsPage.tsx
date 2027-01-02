@@ -94,6 +94,7 @@ const TABS = [
 const statusLabel = (s: string) =>
   ({
     needs_confirmation: 'Needs confirmation',
+  no_charge: 'No charge',
     partial: 'Partially paid',
     unpaid: 'Confirmed unpaid',
     all: 'All states',
