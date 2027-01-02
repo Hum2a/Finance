@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom';
 import { request } from '../sheet/api';
 
 /** Unified attention centre (PRJ-2090): current reminders of every type,
- * bills awaiting confirmation and credit-card data gaps, from /api/attention.
+ * bills awaiting confirmation and data-quality gaps (bill setup/duplicates,
+ * card, payroll, planning), from /api/attention.
  * Renders nothing when there is nothing to act on. */
 export function AttentionPanel() {
   const query = useQuery({

@@ -429,4 +429,80 @@ describe('attention centre', () => {
     });
     expect(muted.some((i) => i.type === 'invoiceOverdue')).toBe(false);
   });
+
+  it('flags bill setup gaps, possible duplicates, card DD/promo, payroll and planning gaps', async () => {
+    const { buildAttentionItems, billDuplicateKey, DEFAULT_NOTIFICATION_SETTINGS } =
+      await import('./reminders');
+    expect(billDuplicateKey('Google AI Pro (business)')).toBe(
+      billDuplicateKey('google ai-pro')
+    );
+    const ctx = context('2027-01-02', {
+      payrollPayments: [
+        { id: 'p1', paidOn: '2026-12-31', netPence: 100, grossPence: null, payePence: null },
+        { id: 'p2', paidOn: '2026-11-30', netPence: 100, grossPence: 200, payePence: 20 },
+        { id: 'p3', paidOn: '2027-02-01', netPence: 100, grossPence: null, payePence: null },
+      ] as never,
+    });
+    const items = buildAttentionItems({
+      context: ctx,
+      settings: DEFAULT_NOTIFICATION_SETTINGS,
+      billSetups: [
+        { id: 'b1', name: 'Google AI Pro', method: 'card', hasSource: true },
+        { id: 'b2', name: 'Google AI Pro (business)', method: 'card', hasSource: true },
+        { id: 'b3', name: 'PureGym', method: 'unknown', hasSource: true },
+        { id: 'b4', name: 'Three', method: 'direct_debit', hasSource: false },
+        { id: 'b5', name: 'Cursor', method: 'card', hasSource: true },
+      ],
+      cards: [
+        {
+          id: 'c1', name: 'Chase', statementDay: 1, purchaseAprBps: 2990,
+          balanceTransferAprBps: null, archivedAt: null, directDebit: 'none',
+          purchasePromoAprBps: 0, purchasePromoEndsOn: null,
+          transferPromoAprBps: null, transferPromoEndsOn: null,
+        },
+        {
+          id: 'c2', name: 'Lloyds', statementDay: 2, purchaseAprBps: 2990,
+          balanceTransferAprBps: null, archivedAt: null, directDebit: 'full',
+          purchasePromoAprBps: 0, purchasePromoEndsOn: '2027-06-01',
+        },
+      ],
+      planning: { goalCount: 0, forecastMonthlyPence: 0, hasForecastDestination: false },
+    });
+    const byType = (type: string) => items.filter((i) => i.type === type);
+    expect(byType('billDuplicateReview')).toHaveLength(1);
+    expect(byType('billDuplicateReview')[0]?.detail).toContain('never cancels');
+    expect(byType('billSetupIncomplete')[0]?.title).toContain('2 bills');
+    expect(byType('billSetupIncomplete')[0]?.detail).toContain('PureGym');
+    expect(byType('cardDirectDebitMissing')[0]?.detail).toContain('Chase');
+    expect(byType('cardDirectDebitMissing')[0]?.detail).not.toContain('Lloyds');
+    expect(byType('cardPromoEndMissing')).toHaveLength(1);
+    // Only the received, incomplete payment counts; future pay is excluded.
+    expect(byType('payrollIncomplete')[0]?.title).toContain('1 payroll payment');
+    expect(byType('planningSetupIncomplete')).toHaveLength(1);
+    expect(items.every((i) => i.urgency === 'review')).toBe(true);
+  });
+
+  it('stays silent for annual-mode payroll and a partial planning setup', async () => {
+    const { buildAttentionItems, DEFAULT_NOTIFICATION_SETTINGS } =
+      await import('./reminders');
+    const ctx = context('2027-01-02', {
+      salaryRecordModeByYear: { '2026/27': 'annual' },
+      payrollPayments: [
+        { id: 'p1', paidOn: '2026-12-31', netPence: 100, grossPence: null, payePence: null },
+      ] as never,
+    });
+    const items = buildAttentionItems({
+      context: ctx,
+      settings: DEFAULT_NOTIFICATION_SETTINGS,
+      billSetups: [{ id: 'b1', name: 'Cursor', method: 'card', hasSource: true }],
+      planning: { goalCount: 1, forecastMonthlyPence: 0, hasForecastDestination: false },
+    });
+    expect(items.filter((i) => i.source !== 'reminder')).toEqual([]);
+    const noDestination = buildAttentionItems({
+      context: context('2027-01-02'),
+      settings: DEFAULT_NOTIFICATION_SETTINGS,
+      planning: { goalCount: 1, forecastMonthlyPence: 10000, hasForecastDestination: false },
+    });
+    expect(noDestination.filter((i) => i.source !== 'reminder').map((i) => i.type)).toEqual(['planningSetupIncomplete']);
+  });
 });
