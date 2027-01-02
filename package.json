@@ -33,7 +33,8 @@
     "agents:sync": "node scripts/agents-sync.mjs",
     "web:icons": "node scripts/pwa-icons.mjs",
     "agents:check": "node scripts/agents-check.mjs",
-    "git:unlock": "node scripts/git-unlock.mjs"
+    "git:unlock": "node scripts/git-unlock.mjs",
+    "vapid:generate": "tsx scripts/generate-vapid.ts"
   },
   "devDependencies": {
     "@neon/config": "^1.8.3",

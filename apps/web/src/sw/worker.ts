@@ -1,16 +1,36 @@
 // Service worker entry. Built to /sw.js as a classic script (no imports remain
 // after bundling). The version placeholder is replaced at build time.
-import { OFFLINE_URL, SHELL_URLS, cacheName, isCacheable, staleCaches, swStrategy } from './routes';
+import { OFFLINE_URL, SHELL_URLS, cacheName, isCacheable, parsePushPayload, staleCaches, swStrategy } from './routes';
 
 type ExtendableEventLike = Event & { waitUntil(promise: Promise<unknown>): void };
 type FetchEventLike = ExtendableEventLike & { request: Request; respondWith(response: Promise<Response>): void };
+type PushEventLike = ExtendableEventLike & {
+  data: { json(): unknown; text(): string } | null;
+};
+type NotificationClickEventLike = ExtendableEventLike & {
+  notification: { close(): void; data?: unknown };
+};
+type WindowClientLike = {
+  url: string;
+  focus(): Promise<unknown>;
+  navigate(url: string): Promise<unknown>;
+};
 type WorkerScope = {
   location: Location;
   skipWaiting(): Promise<void>;
-  clients: { claim(): Promise<void> };
+  registration: {
+    showNotification(title: string, options: Record<string, unknown>): Promise<void>;
+  };
+  clients: {
+    claim(): Promise<void>;
+    matchAll(options: { type: 'window'; includeUncontrolled: boolean }): Promise<WindowClientLike[]>;
+    openWindow(url: string): Promise<unknown>;
+  };
   addEventListener(type: 'install' | 'activate', listener: (event: ExtendableEventLike) => void): void;
   addEventListener(type: 'fetch', listener: (event: FetchEventLike) => void): void;
   addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+  addEventListener(type: 'push', listener: (event: PushEventLike) => void): void;
+  addEventListener(type: 'notificationclick', listener: (event: NotificationClickEventLike) => void): void;
 };
 
 const scope = self as unknown as WorkerScope;
@@ -51,5 +71,48 @@ scope.addEventListener('fetch', (event) => {
           return response;
         }),
     ),
+  );
+});
+
+scope.addEventListener('push', (event) => {
+  let payload: unknown = null;
+  try {
+    payload = event.data?.json() ?? null;
+  } catch {
+    payload = null;
+  }
+  const notification = parsePushPayload(payload);
+  event.waitUntil(
+    scope.registration.showNotification(notification.title, {
+      body: notification.body,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: 'finance-attention',
+      data: { path: notification.path },
+    }),
+  );
+});
+
+scope.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const data = event.notification.data;
+  const path =
+    data && typeof data === 'object' && 'path' in data
+      ? parsePushPayload({ path: (data as { path: unknown }).path }).path
+      : '/dashboard';
+  const target = new URL(path, scope.location.origin).href;
+  event.waitUntil(
+    scope.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then(async (clients) => {
+        const existing = clients.find(
+          (client) => new URL(client.url).origin === scope.location.origin,
+        );
+        if (existing) {
+          await existing.navigate(target).catch(() => undefined);
+          return existing.focus();
+        }
+        return scope.clients.openWindow(target);
+      }),
   );
 });

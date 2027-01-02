@@ -4,6 +4,7 @@ import {
   auditEvents,
   notificationLog,
   providers,
+  pushSubscriptions,
   schema,
   user,
   userSettings,
@@ -29,6 +30,7 @@ import { app as authenticatedApp } from '../app';
 import type { ApiBindings, ApiEnv, AppDeps } from '../app';
 import { registerDataRoutes } from '../data/routes';
 import { HttpError } from '../savings/http';
+import { encodeBase64Url } from './push';
 import { registerNotificationRoutes } from './routes';
 import { createScheduled } from './scheduled';
 import {
@@ -126,6 +128,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await db.delete(notificationLog);
+  await db.delete(pushSubscriptions);
   await db.delete(userSettings);
   await db.delete(auditEvents);
   await db.insert(userSettings).values({
@@ -376,5 +379,160 @@ describe('authenticated settings and exports', () => {
     const backup = await (await routes.request('/api/backup')).json();
     expect(backup).not.toHaveProperty('notificationLog');
     expect(JSON.stringify(backup)).not.toContain('own-delivery');
+  });
+});
+
+describe('PWA push subscriptions (PRJ-2090)', () => {
+  async function browserKeys() {
+    const pair = await crypto.subtle.generateKey(
+      { name: 'ECDH', namedCurve: 'P-256' },
+      true,
+      ['deriveBits']
+    );
+    const point = new Uint8Array(
+      await crypto.subtle.exportKey('raw', pair.publicKey)
+    );
+    return {
+      p256dh: encodeBase64Url(point),
+      auth: encodeBase64Url(crypto.getRandomValues(new Uint8Array(16))),
+    };
+  }
+  const subscribe = (app: typeof routes, endpoint: string, keys: unknown) =>
+    app.request('/api/notifications/push/subscriptions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint, keys }),
+    });
+
+  it('reports unconfigured, stores/upserts own subscriptions and never leaks endpoints', async () => {
+    const status = await routes.request('/api/notifications/push');
+    expect(await status.json()).toEqual({
+      configured: false,
+      publicKey: null,
+      subscriptionCount: 0,
+    });
+    const keys = await browserKeys();
+    const endpoint = 'https://fcm.googleapis.com/fcm/send/device-1';
+    const created = await subscribe(routes, endpoint, keys);
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({
+      subscribed: true,
+      subscriptionCount: 1,
+    });
+    // Same browser re-subscribing upserts instead of duplicating.
+    const again = await subscribe(routes, endpoint, await browserKeys());
+    expect((await again.json()).subscriptionCount).toBe(1);
+    // Another user's subscription is invisible and undeletable from here.
+    await db.insert(pushSubscriptions).values({
+      id: 'other-sub',
+      userId: 'other',
+      endpoint,
+      p256dh: keys.p256dh,
+      authSecret: keys.auth,
+    });
+    const after = await routes.request('/api/notifications/push');
+    const afterBody = await after.json();
+    expect(afterBody.subscriptionCount).toBe(1);
+    expect(JSON.stringify(afterBody)).not.toContain('fcm.googleapis.com');
+    const removed = await routes.request(
+      '/api/notifications/push/subscriptions',
+      {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint }),
+      }
+    );
+    expect((await removed.json()).subscriptionCount).toBe(0);
+    const remaining = await db.select().from(pushSubscriptions);
+    expect(remaining.map((row) => row.userId)).toEqual(['other']);
+    // Disallowed push hosts and malformed keys are rejected.
+    expect(
+      (await subscribe(routes, 'https://example.com/push', keys)).status
+    ).toBe(400);
+    expect(
+      (
+        await subscribe(routes, endpoint, {
+          p256dh: 'A'.repeat(87),
+          auth: keys.auth,
+        })
+      ).status
+    ).toBe(400);
+    // Test push is honest while VAPID is unconfigured.
+    const test = await routes.request('/api/notifications/push/test', {
+      method: 'POST',
+    });
+    expect(test.status).toBe(409);
+  });
+
+  it('sends a test push when configured and prunes gone subscriptions', async () => {
+    const vapidPair = await crypto.subtle.generateKey(
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      true,
+      ['sign', 'verify']
+    );
+    const vapidJwk = await crypto.subtle.exportKey(
+      'jwk',
+      vapidPair.privateKey
+    );
+    const vapid = {
+      publicKey: encodeBase64Url(
+        new Uint8Array(
+          await crypto.subtle.exportKey('raw', vapidPair.publicKey)
+        )
+      ),
+      privateKey: vapidJwk.d!,
+    };
+    const pushFetch = vi.fn(async (url: string) =>
+      url.includes('gone')
+        ? new Response(null, { status: 410 })
+        : new Response(null, { status: 201 })
+    );
+    const configured = new Hono<ApiEnv>();
+    configured.use('*', async (c, next) => {
+      c.set('db', db as never);
+      c.set('user', { id: 'owner', email: 'owner@example.com', name: 'Owner' });
+      await next();
+    });
+    configured.onError((error, c) =>
+      c.json(
+        { error: error.message },
+        error instanceof HttpError ? error.status : 500
+      )
+    );
+    registerNotificationRoutes(
+      configured,
+      () =>
+        ({
+          resendApiKey: 're_test',
+          webOrigin: env.WEB_ORIGIN!,
+          vapid,
+          pushFetch,
+        } as AppDeps)
+    );
+    const keys = await browserKeys();
+    await subscribe(
+      configured,
+      'https://fcm.googleapis.com/fcm/send/live',
+      keys
+    );
+    await subscribe(
+      configured,
+      'https://fcm.googleapis.com/fcm/send/gone',
+      keys
+    );
+    const status = await configured.request('/api/notifications/push');
+    expect(await status.json()).toEqual({
+      configured: true,
+      publicKey: vapid.publicKey,
+      subscriptionCount: 2,
+    });
+    const test = await configured.request('/api/notifications/push/test', {
+      method: 'POST',
+    });
+    expect(test.status).toBe(200);
+    expect(await test.json()).toEqual({ sent: 1, failed: 0, pruned: 1 });
+    const remaining = await db.select().from(pushSubscriptions);
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]!.endpoint).toContain('/live');
   });
 });

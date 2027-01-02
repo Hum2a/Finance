@@ -90,7 +90,7 @@
 
 - Secrets stay out of git, out of the client bundle, and out of Cursor context.
 - Personal import inputs and account mappings stay in ignored `imports/private/`, protected by the generated Git/Cursor/Aider ignores. Never force-add real exports or use them as tracked fixtures. The Emma CLI keeps sign-in codes/cookies in memory only.
-- `DATABASE_URL`, `RESEND_API_KEY`, and `BETTER_AUTH_SECRET` are Worker secrets.
+- `DATABASE_URL`, `RESEND_API_KEY`, and `BETTER_AUTH_SECRET` are Worker secrets. `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` are optional Worker secrets for Web Push; `secrets:sync` uploads them only when present.
 - Never read/print secret files into agent context or commit `.env`, `.dev.vars` or Neon credentials. Document names in example files; report missing names without values and preserve generated ignore protections.
 - Postgres row security is forced, including for the table owner. The Neon SQL editor sees no financial rows until `select set_config('app.user_id', '<id>', false)`.
 - Keep `SECURITY_HEADERS`, static `_headers` and Worker responses consistent: self-only scripts, no third-party script hosts, HSTS, frame denial and no-referrer. Inline styles are currently permitted for React styles; do not casually weaken CSP.
@@ -139,7 +139,7 @@
 - `OTP_TEST_HOOK=1` works only when `WEB_ORIGIN` is `http://` and is not `finance.humza.website`.
 - Do not set that flag in production `wrangler.toml`.
 - The route is `GET /api/auth/test/otp` and it returns 404 whenever the gate is off.
-- `user_settings` stores extensible per-user preferences; `notification_log` stores email delivery keys unique on `(user_id, key)`.
+- `user_settings` stores extensible per-user preferences; `notification_log` stores email delivery keys unique on `(user_id, key)`; `push_subscriptions` stores per-browser Web Push endpoints/keys unique on `(user_id, endpoint)` and is operational state excluded from backups, CSV exports and audit detail.
 - Every query filters by `user_id`.
 - Export delivery history in CSV, exclude it from JSON savings backups and restores.
 - Never log email bodies.
@@ -375,7 +375,7 @@
 - Weekly digests run on Sunday.
 - Planned entries never count as paid deposits or logged interest.
 - Reuse established stable delivery keys and retry semantics for FSCS, PSA, LISA and income checks; edits/failures must not produce duplicate successful sends. Escape dynamic email content.
-- The in-app attention centre is `GET /api/attention` (shared `buildAttentionItems` in `reminders.ts`, dashboard `AttentionPanel`): current enabled reminders plus bills awaiting confirmation and credit-card data gaps (missing statement day, APR above 100%). It is current state, not email de-duplication, and needs overview/bills/credit/settings read for API tokens. Push notifications are not implemented.
+- The in-app attention centre is `GET /api/attention` (shared `buildAttentionItems` in `reminders.ts`, dashboard `AttentionPanel`): current enabled reminders plus bills awaiting confirmation and credit-card data gaps (missing statement day, APR above 100%). It is current state, not email de-duplication, and needs overview/bills/credit/settings read for API tokens. PWA push (PRJ-2090) is implemented: `push_subscriptions` store (forced RLS, capability endpoints never exported/logged, known push hosts only), RFC 8292 VAPID + RFC 8291 aes128gcm sender in `notifications/push.ts`, Settings opt-in/test push, service-worker `push`/`notificationclick` handlers with same-origin paths only. It stays off until the owner runs `npm run vapid:generate` (writes keys to local secret files, never prints them; rotation invalidates subscriptions) and `secrets:sync`; the dormant scheduled handler sends push alongside new daily reminders if a schedule is ever re-enabled, and 404/410 responses prune subscriptions.
 - Older feature docs may describe a daily job as active. The empty production Cron configuration is authoritative; correct such wording when editing those docs. Retaining scheduled tests does not authorize adding a schedule.
 
 ## 250 - Browser data state and interactions

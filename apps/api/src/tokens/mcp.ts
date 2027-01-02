@@ -19,6 +19,7 @@ Permissions are per resource (overview, accounts, bills, credit, spending, incom
 
 Recommended filtered/compact endpoints:
 - Unified attention centre (current reminders, bills awaiting confirmation, card data gaps): GET /api/attention (requires overview, bills, credit and settings read).
+- PWA push: GET /api/notifications/push (settings read) reports configured/publicKey/subscriptionCount; POST /api/notifications/push/test (settings admin) sends an attention-summary push to the owner's subscribed devices. Subscription endpoints/keys are never returned.
 - Upcoming payments by source account & shortfalls: GET /api/cashflow/upcoming?from=YYYY-MM-DD&to=YYYY-MM-DD (requires overview, bills, accounts and credit read).
 - Bill occurrences (compact, filtered, sorted, paginated): GET /api/bills/occurrences?from=YYYY-MM-DD&to=YYYY-MM-DD&unpaidOnly=true.
 - Compact bill list: GET /api/bills/list; single bill: GET /api/bills/:id; full workspace without evidence: GET /api/bills?exclude=evidence.

@@ -12,7 +12,7 @@ alwaysApply: true
 - `OTP_TEST_HOOK=1` works only when `WEB_ORIGIN` is `http://` and is not `finance.humza.website`.
 - Do not set that flag in production `wrangler.toml`.
 - The route is `GET /api/auth/test/otp` and it returns 404 whenever the gate is off.
-- `user_settings` stores extensible per-user preferences; `notification_log` stores email delivery keys unique on `(user_id, key)`.
+- `user_settings` stores extensible per-user preferences; `notification_log` stores email delivery keys unique on `(user_id, key)`; `push_subscriptions` stores per-browser Web Push endpoints/keys unique on `(user_id, endpoint)` and is operational state excluded from backups, CSV exports and audit detail.
 - Every query filters by `user_id`.
 - Export delivery history in CSV, exclude it from JSON savings backups and restores.
 - Never log email bodies.

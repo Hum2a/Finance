@@ -1,5 +1,8 @@
+import { sql } from 'drizzle-orm';
 import {
+  check,
   date,
+  index,
   jsonb,
   pgTable,
   text,
@@ -52,3 +55,43 @@ export const userSettings = pgTable('user_settings', {
   }),
   notificationLeaseToken: text('notification_lease_token'),
 });
+
+/**
+ * Browser Web Push subscriptions (PRJ-2090). The endpoint is a capability
+ * URL and the keys encrypt to one browser, so rows are operational state:
+ * never in JSON backups, CSV exports or audit detail. A 404/410 from the
+ * push service deletes the row.
+ */
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    authSecret: text('auth_secret').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('push_subscriptions_user_endpoint_unique').on(
+      table.userId,
+      table.endpoint
+    ),
+    index('push_subscriptions_user_idx').on(table.userId),
+    check(
+      'push_subscriptions_endpoint_ck',
+      sql`endpoint like 'https://%' and char_length(endpoint) <= 2048`
+    ),
+    check(
+      'push_subscriptions_keys_ck',
+      sql`char_length(p256dh) between 80 and 120 and char_length(auth_secret) between 20 and 30`
+    ),
+  ]
+);

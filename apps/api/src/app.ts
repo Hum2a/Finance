@@ -62,6 +62,7 @@ import { registerMcpRoutes } from './tokens/mcp';
 import { hashToken } from './tokens/crypto';
 import { hasPermission, matchEndpoint, normalisePermissions, type ApiPermissions } from '@finance/shared';
 import type { NotificationEmail } from './notifications/email';
+import { vapidFromEnv, type VapidKeys } from './notifications/push';
 
 export type ApiBindings = {
   DATABASE_URL: string;
@@ -72,6 +73,9 @@ export type ApiBindings = {
   /** Optional comma-separated previous encryption keys accepted during rewrap windows. */
   TOKEN_ENCRYPTION_KEY_PREVIOUS?: string;
   WEB_ORIGIN?: string;
+  /** Optional Web Push VAPID pair (PRJ-2090); push stays off until both are set. */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
   OTP_TEST_HOOK?: string;
   RATE_LIMIT?: KVNamespace;
 };
@@ -110,6 +114,10 @@ export type AppDeps = {
     email: NotificationEmail,
     idempotencyKey: string
   ) => Promise<void>;
+  /** Null/absent when VAPID secrets are not configured; push routes report that honestly. */
+  vapid?: VapidKeys | null;
+  /** Injectable push-service fetch for tests. */
+  pushFetch?: typeof fetch;
   /** Local http only. Production createApp leaves this off. */
   testOtpHook?: boolean;
 };
@@ -564,6 +572,7 @@ export const app = createApp((env) => {
     secureCookies: webOrigin.startsWith('https://'),
     rateLimit,
     sendEmail: (message) => sendLoginEmail(env.RESEND_API_KEY, message),
+    vapid: vapidFromEnv(env),
     testOtpHook: testOtpHookEnabled(env),
   };
 });

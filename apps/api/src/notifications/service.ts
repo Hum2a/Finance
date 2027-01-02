@@ -44,7 +44,7 @@ import {
 
 export type NotificationDb = Pick<
   PgDatabase<PgQueryResultHKT>,
-  'select' | 'selectDistinctOn' | 'insert' | 'update'
+  'select' | 'selectDistinctOn' | 'insert' | 'update' | 'delete'
 >;
 export type NotificationSender = (
   email: NotificationEmail,
@@ -262,7 +262,7 @@ export async function sendDailyReminders(
   settings: NotificationSettings,
   origin: string,
   send: NotificationSender
-): Promise<void> {
+): Promise<number> {
   const candidates: Reminder[] = [];
   for (const { type, check } of REMINDER_CHECKS) {
     if (!settings[type]) continue;
@@ -277,7 +277,7 @@ export async function sendDailyReminders(
     .from(notificationLog)
     .where(eq(notificationLog.userId, userId));
   const fresh = newReminders(candidates, sent, context.asOf);
-  if (!fresh.length) return;
+  if (!fresh.length) return 0;
   await deliver(
     db,
     userId,
@@ -287,6 +287,7 @@ export async function sendDailyReminders(
     renderDailyEmail(fresh, origin),
     send
   );
+  return fresh.length;
 }
 export async function sendWeeklyDigest(
   db: NotificationDb,
