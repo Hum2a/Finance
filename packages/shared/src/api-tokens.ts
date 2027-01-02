@@ -75,7 +75,7 @@ export function resourceForPath(path: string): ApiResource {
 export function actionForEndpoint(method: string, path: string): ApiAction {
   const m = method.toUpperCase();
   if (path.startsWith('/api/tokens') && m !== 'GET') return 'admin';
-  if (path === '/api/backup/restore' || path === '/api/backup/restore/preview' || path === '/api/notifications/test') return 'admin';
+  if (path === '/api/backup/restore' || path === '/api/backup/restore/preview' || path === '/api/notifications/test' || path === '/api/notifications/push/test') return 'admin';
   if (m === 'GET' || m === 'HEAD') {
     if (path === '/api/backup' || path.startsWith('/api/export/') || path === '/api/audit' || path === '/api/settings') return 'admin';
     return 'read';
@@ -200,6 +200,10 @@ const ENDPOINT_TUPLES: [string, string][] = [
   ['GET', '/api/me'],
   ['GET', '/api/net-worth/history'],
   ['POST', '/api/notifications/test'],
+  ['GET', '/api/notifications/push'],
+  ['POST', '/api/notifications/push/subscriptions'],
+  ['DELETE', '/api/notifications/push/subscriptions'],
+  ['POST', '/api/notifications/push/test'],
   ['DELETE', '/api/payroll/payments/:id'],
   ['PATCH', '/api/payroll/payments/:id'],
   ['POST', '/api/payroll/payments/bulk'],

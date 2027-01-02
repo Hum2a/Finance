@@ -16,6 +16,7 @@ import { RateSettings } from './RateSettings';
 import { ForecastSettings } from './ForecastSettings';
 import { ProviderLicences } from './ProviderLicences';
 import { PasskeySettings } from './PasskeySettings';
+import { PushSettings } from './PushSettings';
 import { IsaSettings } from './IsaSettings';
 import { TaxSettings } from './TaxSettings';
 import { TokenSettings } from './TokenSettings';
@@ -271,6 +272,7 @@ export function SettingsPage() {
         <ForecastSettings />
         <ProviderLicences />
         <TaxSettings />
+        <PushSettings />
         <PasskeySettings />
         <TokenSettings />
       </div>

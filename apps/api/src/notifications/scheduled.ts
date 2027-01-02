@@ -1,7 +1,9 @@
-import { createAuthDb, user, type RlsContext } from '@finance/db';
+import { createAuthDb, pushSubscriptions, user, type RlsContext } from '@finance/db';
 import { londonNotificationSchedule } from '@finance/shared';
 import type { ApiBindings } from '../app';
+import { and, eq } from 'drizzle-orm';
 import { sendNotificationEmail } from './email';
+import { sendPush, vapidFromEnv } from './push';
 import { refreshReferenceRates } from '../reference/routes';
 import {
   getNotificationSettings,
@@ -77,10 +79,53 @@ async function remindUser(
     const send = (email: Parameters<typeof sendNotificationEmail>[2], key: string) =>
       sendNotificationEmail(env.RESEND_API_KEY, owner.email, email, key);
     // Independent failures: a broken reminder must not suppress Sunday's digest.
+    let freshReminders = 0;
     try {
-      await sendDailyReminders(db, owner.id, context, settings, origin, send);
+      freshReminders = await sendDailyReminders(
+        db,
+        owner.id,
+        context,
+        settings,
+        origin,
+        send
+      );
     } catch (error) {
       notificationFailure('daily', error);
+    }
+    // Push mirrors the daily email only when something new fired. No cron
+    // invokes this in production (rule 240); it is ready if Humza re-enables
+    // a schedule, and the manual test push covers delivery meanwhile.
+    const vapid = vapidFromEnv(env);
+    if (vapid && freshReminders > 0) {
+      try {
+        const subscriptions = await db
+          .select()
+          .from(pushSubscriptions)
+          .where(eq(pushSubscriptions.userId, owner.id));
+        if (subscriptions.length > 0) {
+          const result = await sendPush(
+            vapid,
+            subscriptions,
+            {
+              title: 'Finance',
+              body: `${freshReminders} new reminder${freshReminders === 1 ? '' : 's'} need attention.`,
+              path: '/dashboard',
+            },
+            { subject: origin }
+          );
+          for (const id of result.goneIds)
+            await db
+              .delete(pushSubscriptions)
+              .where(
+                and(
+                  eq(pushSubscriptions.userId, owner.id),
+                  eq(pushSubscriptions.id, id)
+                )
+              );
+        }
+      } catch (error) {
+        notificationFailure('push', error);
+      }
     }
     if (schedule.weekly && settings.weeklyDigest) {
       try {

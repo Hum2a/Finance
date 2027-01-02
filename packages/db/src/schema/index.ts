@@ -1,7 +1,7 @@
 import { bills, billRevisions, billOccurrencesTable, billAllocations, billAttention } from './bills';
 import { clients, invoices, businessExpenses, taxPayments, payrollSources, payrollPayments } from './income';
 import { auditEvents } from './audit';
-import { notificationLog, userSettings } from './notifications';
+import { notificationLog, pushSubscriptions, userSettings } from './notifications';
 import { creditBalanceSnapshots, creditCards, creditEntries, creditStatements } from './credit';
 import { authSchema } from './auth';
 import {
@@ -28,6 +28,7 @@ export const schema = {
   contributions,
   auditEvents,
   notificationLog,
+  pushSubscriptions,
   userSettings,
   creditCards,
   creditEntries,

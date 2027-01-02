@@ -49,3 +49,35 @@ export function cacheName(version: string): string {
 export function staleCaches(keys: readonly string[], version: string): string[] {
   return keys.filter((key) => key.startsWith(CACHE_PREFIX) && key !== cacheName(version));
 }
+
+export type PushNotification = { title: string; body: string; path: string };
+
+/**
+ * Parses a Web Push payload for display. Anything malformed falls back to a
+ * generic Finance notification, and the click target is always a
+ * same-origin path so a payload can never send the user off-site.
+ */
+export function parsePushPayload(value: unknown): PushNotification {
+  const fallback: PushNotification = {
+    title: 'Finance',
+    body: 'Something needs your attention.',
+    path: '/dashboard',
+  };
+  if (!value || typeof value !== 'object') return fallback;
+  const record = value as Record<string, unknown>;
+  const title =
+    typeof record.title === 'string' && record.title.trim()
+      ? record.title.slice(0, 120)
+      : fallback.title;
+  const body =
+    typeof record.body === 'string' && record.body.trim()
+      ? record.body.slice(0, 300)
+      : fallback.body;
+  const path =
+    typeof record.path === 'string' &&
+    /^\/(?!\/)/.test(record.path) &&
+    !record.path.startsWith('/api/')
+      ? record.path.slice(0, 200)
+      : fallback.path;
+  return { title, body, path };
+}

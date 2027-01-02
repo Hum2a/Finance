@@ -8,3 +8,9 @@ WEB_ORIGIN=http://127.0.0.1:5173
 # Dev only. Ignored unless WEB_ORIGIN is http:// and is not finance.humza.website.
 # Never set this in production wrangler.toml.
 OTP_TEST_HOOK=1
+
+# Optional Web Push (PRJ-2090). Generate with `npm run vapid:generate`
+# (writes real values to .env/.dev.vars without printing them), then
+# `npm run secrets:sync`. Push stays off until both are set.
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=

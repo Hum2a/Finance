@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cacheName, isCacheable, staleCaches, swStrategy } from './routes';
+import { cacheName, isCacheable, parsePushPayload, staleCaches, swStrategy } from './routes';
 
 const origin = 'https://finance.humza.website';
 const get = (path: string, mode = 'cors') => ({ url: `${origin}${path}`, method: 'GET', mode });
@@ -39,5 +39,23 @@ describe('caching rules', () => {
 
   it('deletes caches from older deploys only', () => {
     expect(staleCaches(['finance-shell-old', cacheName('new'), 'other-app'], 'new')).toEqual(['finance-shell-old']);
+  });
+});
+
+describe('parsePushPayload', () => {
+  it('renders a well-formed payload', () => {
+    expect(parsePushPayload({ title: 'Finance', body: '2 items', path: '/bills' })).toEqual({
+      title: 'Finance',
+      body: '2 items',
+      path: '/bills',
+    });
+  });
+
+  it('falls back safely for malformed or off-site payloads', () => {
+    expect(parsePushPayload(null).path).toBe('/dashboard');
+    expect(parsePushPayload('nope').title).toBe('Finance');
+    expect(parsePushPayload({ title: 'x', body: 'y', path: '//evil.example' }).path).toBe('/dashboard');
+    expect(parsePushPayload({ title: 'x', body: 'y', path: 'https://evil.example' }).path).toBe('/dashboard');
+    expect(parsePushPayload({ title: 'x', body: 'y', path: '/api/accounts' }).path).toBe('/dashboard');
   });
 });

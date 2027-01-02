@@ -232,6 +232,13 @@
       "when": 1798286297265,
       "tag": "0032_hot_dormammu",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798891700367,
+      "tag": "0033_lush_brother_voodoo",
+      "breakpoints": true
     }
   ]
 }

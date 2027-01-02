@@ -1,4 +1,4 @@
-import { accounts, creditCards, userSettings } from '@finance/db';
+import { accounts, creditCards, pushSubscriptions, userSettings } from '@finance/db';
 import {
   accountCategory,
   addCalendarDays,
@@ -7,6 +7,8 @@ import {
   buildAttentionItems,
   hasPermission,
   londonDate,
+  pushSubscriptionInputSchema,
+  pushUnsubscribeInputSchema,
   userSettingsUpdateSchema,
 } from '@finance/shared';
 import { and, eq, sql } from 'drizzle-orm';
@@ -15,6 +17,7 @@ import type { ApiBindings, ApiEnv, AppDeps } from '../app';
 import { actor, HttpError, parseInput, readJson } from '../savings/http';
 import { loadBills } from '../bills/routes';
 import { sendNotificationEmail } from './email';
+import { isValidSubscriptionKeys, sendPush } from './push';
 import {
   getNotificationSettings,
   loadReminderContext,
@@ -50,6 +53,47 @@ export function registerNotificationRoutes(
       taxBandByYear: row?.taxBandByYear ?? {},
       otherIncomePenceByYear: row?.otherIncomePenceByYear ?? {},
     };
+  }
+
+  async function attentionItems(
+    db: ReturnType<typeof actor>['db'],
+    userId: string,
+    today: string
+  ) {
+    const [context, settings, billsData, cardRows] = await Promise.all([
+      loadReminderContext(db, userId, today),
+      getNotificationSettings(db, userId),
+      loadBills(db, userId, addCalendarDays(today, -62)),
+      db.select().from(creditCards).where(eq(creditCards.userId, userId)),
+    ]);
+    const billName = new Map(billsData.bills.map((bill) => [bill.id, bill.name]));
+    const bills = billOccurrences(
+      billsData,
+      addCalendarDays(today, -62),
+      today,
+      today
+    )
+      .filter((occurrence) => occurrence.status === 'needs_confirmation')
+      .map((occurrence) => ({
+        id: occurrence.id,
+        name: billName.get(occurrence.billId) ?? 'Bill',
+        dueOn: occurrence.dueOn,
+        amountPence: occurrence.remainingPence ?? occurrence.amountPence,
+        status: occurrence.status,
+      }));
+    return buildAttentionItems({
+      context,
+      settings,
+      bills,
+      cards: cardRows.map((card) => ({
+        id: card.id,
+        name: card.name,
+        statementDay: card.statementDay,
+        purchaseAprBps: card.purchaseAprBps,
+        balanceTransferAprBps: card.balanceTransferAprBps,
+        archivedAt: card.archivedAt?.toISOString() ?? null,
+      })),
+    });
   }
   app.get('/api/settings', async (c) => {
     const { db, userId } = actor(c);
@@ -151,43 +195,144 @@ export function registerNotificationRoutes(
     }
     const { db, userId } = actor(c);
     const today = londonDate();
-    const [context, settings, billsData, cardRows] = await Promise.all([
-      loadReminderContext(db, userId, today),
-      getNotificationSettings(db, userId),
-      loadBills(db, userId, addCalendarDays(today, -62)),
-      db.select().from(creditCards).where(eq(creditCards.userId, userId)),
-    ]);
-    const billName = new Map(billsData.bills.map((bill) => [bill.id, bill.name]));
-    const bills = billOccurrences(
-      billsData,
-      addCalendarDays(today, -62),
-      today,
-      today
-    )
-      .filter((occurrence) => occurrence.status === 'needs_confirmation')
-      .map((occurrence) => ({
-        id: occurrence.id,
-        name: billName.get(occurrence.billId) ?? 'Bill',
-        dueOn: occurrence.dueOn,
-        amountPence: occurrence.remainingPence ?? occurrence.amountPence,
-        status: occurrence.status,
-      }));
-    const items = buildAttentionItems({
-      context,
-      settings,
-      bills,
-      cards: cardRows.map((card) => ({
-        id: card.id,
-        name: card.name,
-        statementDay: card.statementDay,
-        purchaseAprBps: card.purchaseAprBps,
-        balanceTransferAprBps: card.balanceTransferAprBps,
-        archivedAt: card.archivedAt?.toISOString() ?? null,
-      })),
-    });
+    const items = await attentionItems(db, userId, today);
     return c.json(attentionResponse(today, items), 200, {
       'Cache-Control': 'no-store',
     });
+  });
+
+  // PWA Web Push (PRJ-2090). Subscriptions are per browser; the endpoint is
+  // a capability URL, so responses carry counts only, never endpoints/keys.
+  async function pushSubscriptionCount(
+    db: ReturnType<typeof actor>['db'],
+    userId: string
+  ): Promise<number> {
+    const rows = await db
+      .select({ id: pushSubscriptions.id })
+      .from(pushSubscriptions)
+      .where(eq(pushSubscriptions.userId, userId));
+    return rows.length;
+  }
+  app.get('/api/notifications/push', async (c) => {
+    const { db, userId } = actor(c);
+    const vapid = getDeps(c.env).vapid ?? null;
+    return c.json(
+      {
+        configured: vapid !== null,
+        publicKey: vapid?.publicKey ?? null,
+        subscriptionCount: await pushSubscriptionCount(db, userId),
+      },
+      200,
+      { 'Cache-Control': 'no-store' }
+    );
+  });
+  app.post('/api/notifications/push/subscriptions', async (c) => {
+    const { db, userId } = actor(c);
+    const input = parseInput(pushSubscriptionInputSchema, await readJson(c));
+    if (!isValidSubscriptionKeys(input.keys.p256dh, input.keys.auth))
+      throw new HttpError(400, 'Invalid push subscription keys.');
+    const now = new Date();
+    await db
+      .insert(pushSubscriptions)
+      .values({
+        id: crypto.randomUUID(),
+        userId,
+        endpoint: input.endpoint,
+        p256dh: input.keys.p256dh,
+        authSecret: input.keys.auth,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [pushSubscriptions.userId, pushSubscriptions.endpoint],
+        set: {
+          p256dh: input.keys.p256dh,
+          authSecret: input.keys.auth,
+          updatedAt: now,
+        },
+      });
+    return c.json(
+      {
+        subscribed: true as const,
+        subscriptionCount: await pushSubscriptionCount(db, userId),
+      },
+      201,
+      { 'Cache-Control': 'no-store' }
+    );
+  });
+  app.delete('/api/notifications/push/subscriptions', async (c) => {
+    const { db, userId } = actor(c);
+    const input = parseInput(pushUnsubscribeInputSchema, await readJson(c));
+    await db
+      .delete(pushSubscriptions)
+      .where(
+        and(
+          eq(pushSubscriptions.userId, userId),
+          eq(pushSubscriptions.endpoint, input.endpoint)
+        )
+      );
+    return c.json(
+      {
+        subscribed: false,
+        subscriptionCount: await pushSubscriptionCount(db, userId),
+      },
+      200,
+      { 'Cache-Control': 'no-store' }
+    );
+  });
+  app.post('/api/notifications/push/test', async (c) => {
+    const { db, userId } = actor(c);
+    const deps = getDeps(c.env);
+    const vapid = deps.vapid ?? null;
+    if (!vapid)
+      throw new HttpError(
+        409,
+        'Push is not configured yet: VAPID keys need generating and syncing first.'
+      );
+    const subscriptions = await db
+      .select()
+      .from(pushSubscriptions)
+      .where(eq(pushSubscriptions.userId, userId));
+    if (subscriptions.length === 0)
+      throw new HttpError(
+        409,
+        'No push subscription on this account yet. Enable push on a device first.'
+      );
+    const items = await attentionItems(db, userId, londonDate());
+    const result = await sendPush(
+      vapid,
+      subscriptions,
+      {
+        title: 'Finance',
+        body:
+          items.length === 0
+            ? 'Test push works. Nothing needs attention right now.'
+            : `Test push works. ${items.length} item${items.length === 1 ? '' : 's'} need attention.`,
+        path: '/dashboard',
+      },
+      {
+        subject: deps.webOrigin,
+        ...(deps.pushFetch ? { fetchFn: deps.pushFetch } : {}),
+      }
+    );
+    for (const id of result.goneIds)
+      await db
+        .delete(pushSubscriptions)
+        .where(
+          and(
+            eq(pushSubscriptions.userId, userId),
+            eq(pushSubscriptions.id, id)
+          )
+        );
+    return c.json(
+      {
+        sent: result.sent,
+        failed: result.failed,
+        pruned: result.goneIds.length,
+      },
+      200,
+      { 'Cache-Control': 'no-store' }
+    );
   });
   app.post('/api/notifications/test', async (c) => {
     const { db, userId } = actor(c);
