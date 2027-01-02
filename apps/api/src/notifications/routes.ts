@@ -1,4 +1,11 @@
-import { accounts, creditCards, pushSubscriptions, userSettings } from '@finance/db';
+import {
+  accounts,
+  creditCards,
+  forecastSettings,
+  goals,
+  pushSubscriptions,
+  userSettings,
+} from '@finance/db';
 import {
   accountCategory,
   addCalendarDays,
@@ -60,12 +67,18 @@ export function registerNotificationRoutes(
     userId: string,
     today: string
   ) {
-    const [context, settings, billsData, cardRows] = await Promise.all([
-      loadReminderContext(db, userId, today),
-      getNotificationSettings(db, userId),
-      loadBills(db, userId, addCalendarDays(today, -62)),
-      db.select().from(creditCards).where(eq(creditCards.userId, userId)),
-    ]);
+    const [context, settings, billsData, cardRows, goalRows, forecastRows] =
+      await Promise.all([
+        loadReminderContext(db, userId, today),
+        getNotificationSettings(db, userId),
+        loadBills(db, userId, addCalendarDays(today, -62)),
+        db.select().from(creditCards).where(eq(creditCards.userId, userId)),
+        db.select().from(goals).where(eq(goals.userId, userId)),
+        db
+          .select()
+          .from(forecastSettings)
+          .where(eq(forecastSettings.userId, userId)),
+      ]);
     const billName = new Map(billsData.bills.map((bill) => [bill.id, bill.name]));
     const bills = billOccurrences(
       billsData,
@@ -81,10 +94,48 @@ export function registerNotificationRoutes(
         amountPence: occurrence.remainingPence ?? occurrence.amountPence,
         status: occurrence.status,
       }));
+    // Current setup of each active recurring bill (latest revision in force
+    // today), for unknown-method/source and possible-duplicate items.
+    // Templates, one-offs, ended and confirmed-cancelled bills are excluded;
+    // detection only flags for review and never cancels anything.
+    const billSetups = billsData.bills.flatMap((bill) => {
+      if (bill.archivedAt || bill.type === 'one_off') return [];
+      const revision = billsData.revisions
+        .filter(
+          (row) => row.billId === bill.id && row.effectiveFrom <= today
+        )
+        .sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom))[0];
+      if (!revision) return [];
+      const { config } = revision;
+      if (
+        config.template ||
+        config.cancellation === 'confirmed' ||
+        (config.endOn != null && config.endOn < today) ||
+        (config.pauseFrom != null &&
+          config.pauseFrom <= today &&
+          (config.pauseUntil == null || config.pauseUntil >= today))
+      )
+        return [];
+      return [
+        {
+          id: bill.id,
+          name: bill.name,
+          method: config.method,
+          hasSource: config.source != null,
+        },
+      ];
+    });
+    const forecast = forecastRows[0];
     return buildAttentionItems({
       context,
       settings,
       bills,
+      billSetups,
+      planning: {
+        goalCount: goalRows.filter((goal) => !goal.archivedAt).length,
+        forecastMonthlyPence: forecast?.monthlyPence ?? 0,
+        hasForecastDestination: forecast?.monthlyAccountId != null,
+      },
       cards: cardRows.map((card) => ({
         id: card.id,
         name: card.name,
@@ -92,6 +143,11 @@ export function registerNotificationRoutes(
         purchaseAprBps: card.purchaseAprBps,
         balanceTransferAprBps: card.balanceTransferAprBps,
         archivedAt: card.archivedAt?.toISOString() ?? null,
+        directDebit: card.directDebit,
+        purchasePromoAprBps: card.purchasePromoAprBps,
+        purchasePromoEndsOn: card.purchasePromoEndsOn,
+        transferPromoAprBps: card.transferPromoAprBps,
+        transferPromoEndsOn: card.transferPromoEndsOn,
       })),
     });
   }
@@ -183,7 +239,7 @@ export function registerNotificationRoutes(
   app.get('/api/attention', async (c) => {
     const apiToken = c.get('apiToken');
     if (apiToken) {
-      const missing = (['overview', 'bills', 'credit', 'settings'] as const).filter(
+      const missing = (['overview', 'bills', 'credit', 'settings', 'income', 'planning'] as const).filter(
         (res) => !hasPermission(apiToken.permissions, res, 'read')
       );
       if (missing.length > 0)

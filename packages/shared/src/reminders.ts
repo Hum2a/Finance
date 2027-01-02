@@ -496,7 +496,7 @@ export function newReminders(
  * already-emailed items still show until the underlying thing is fixed. */
 export type AttentionItem = {
   key: string;
-  source: 'reminder' | 'bill' | 'credit';
+  source: 'reminder' | 'bill' | 'credit' | 'income' | 'planning';
   type: string;
   urgency: Reminder['urgency'];
   title: string;
@@ -506,7 +506,7 @@ export type AttentionItem = {
 };
 export const attentionItemSchema = z.object({
   key: z.string(),
-  source: z.enum(['reminder', 'bill', 'credit']),
+  source: z.enum(['reminder', 'bill', 'credit', 'income', 'planning']),
   type: z.string(),
   urgency: z.enum(['overdue', 'today', 'upcoming', 'review']),
   title: z.string(),
@@ -540,7 +540,38 @@ export type AttentionCard = {
   purchaseAprBps: number;
   balanceTransferAprBps: number | null;
   archivedAt: string | null;
+  /** 'none' when no Direct Debit is recorded (PRJ-2068). */
+  directDebit?: string;
+  purchasePromoAprBps?: number | null;
+  purchasePromoEndsOn?: string | null;
+  transferPromoAprBps?: number | null;
+  transferPromoEndsOn?: string | null;
 };
+/** One active bill's current setup, for data-quality attention items
+ * (PRJ-2069 unknown method/source, PRJ-2070 possible duplicates). */
+export type AttentionBillSetup = {
+  id: string;
+  name: string;
+  method: string;
+  hasSource: boolean;
+};
+/** Planning setup state (PRJ-2075): goals and forecast destination. */
+export type AttentionPlanning = {
+  goalCount: number;
+  forecastMonthlyPence: number;
+  hasForecastDestination: boolean;
+};
+/** Normalise a bill name for duplicate detection: case, punctuation and a
+ * trailing parenthetical qualifier are ignored, so "Google AI Pro" and
+ * "Google AI Pro (business)" group together. Detection only ever flags for
+ * review; nothing is cancelled or merged automatically. */
+export function billDuplicateKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\([^)]*\)\s*$/, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
 /** Above 100% APR is treated as a data-entry error to review, never silently
  * used: the live Chase balance-transfer rate read 209.90% (PRJ-2068). */
 export const IMPLAUSIBLE_APR_BPS = 10_000;
@@ -549,6 +580,8 @@ export function buildAttentionItems(input: {
   settings: NotificationSettings;
   bills?: readonly AttentionBill[];
   cards?: readonly AttentionCard[];
+  billSetups?: readonly AttentionBillSetup[];
+  planning?: AttentionPlanning;
 }): AttentionItem[] {
   const { context, settings } = input;
   const items: AttentionItem[] = [];
@@ -605,6 +638,130 @@ export function buildAttentionItems(input: {
         path: '/cards',
       });
   }
+  // Bill setup gaps (PRJ-2069) and possible duplicates (PRJ-2070), aggregated
+  // so the centre stays readable however many bills are incomplete.
+  const setups = input.billSetups ?? [];
+  const incomplete = setups.filter(
+    (bill) => bill.method === 'unknown' || !bill.hasSource
+  );
+  if (incomplete.length > 0)
+    items.push({
+      key: 'bill-setup-incomplete',
+      source: 'bill',
+      type: 'billSetupIncomplete',
+      urgency: 'review',
+      title: `${incomplete.length} bill${incomplete.length === 1 ? '' : 's'} missing payment method or funding source`,
+      detail: `${incomplete.map((bill) => bill.name).join(', ')}. Add how each is paid and what it is paid from so matching and cashflow stop guessing; nothing is inferred for you.`,
+      dueOn: null,
+      path: '/bills',
+    });
+  const byDuplicateKey = new Map<string, AttentionBillSetup[]>();
+  for (const bill of setups) {
+    const key = billDuplicateKey(bill.name);
+    if (!key) continue;
+    byDuplicateKey.set(key, [...(byDuplicateKey.get(key) ?? []), bill]);
+  }
+  for (const [key, group] of byDuplicateKey) {
+    if (group.length < 2) continue;
+    items.push({
+      key: `bill-duplicate:${key}`,
+      source: 'bill',
+      type: 'billDuplicateReview',
+      urgency: 'review',
+      title: `Possible duplicate bills: ${group.map((bill) => bill.name).join(' / ')}`,
+      detail:
+        'These active bills look like the same subscription recorded twice. Check whether both should keep running; Finance never cancels anything automatically.',
+      dueOn: null,
+      path: '/bills',
+    });
+  }
+  // Card repayment setup (PRJ-2068): no Direct Debit recorded, or a promo
+  // rate with no end date, aggregated per gap kind.
+  const activeCards = (input.cards ?? []).filter((card) => !card.archivedAt);
+  const noDirectDebit = activeCards.filter(
+    (card) => card.directDebit === 'none'
+  );
+  if (noDirectDebit.length > 0)
+    items.push({
+      key: 'card-direct-debit-missing',
+      source: 'credit',
+      type: 'cardDirectDebitMissing',
+      urgency: 'review',
+      title: `${noDirectDebit.length} card${noDirectDebit.length === 1 ? '' : 's'} with no Direct Debit recorded`,
+      detail: `${noDirectDebit.map((card) => card.name).join(', ')}. Record the Direct Debit type, amount and account (or confirm there is none) so repayment planning is honest.`,
+      dueOn: null,
+      path: '/cards',
+    });
+  for (const card of activeCards) {
+    const promos = (
+      [
+        ['purchase', card.purchasePromoAprBps, card.purchasePromoEndsOn],
+        ['balance-transfer', card.transferPromoAprBps, card.transferPromoEndsOn],
+      ] as const
+    ).filter(([, bps, endsOn]) => bps != null && !endsOn);
+    for (const [kind] of promos)
+      items.push({
+        key: `card-promo-end:${card.id}:${kind}`,
+        source: 'credit',
+        type: 'cardPromoEndMissing',
+        urgency: 'review',
+        title: `${card.name} ${kind} promo has no end date`,
+        detail:
+          'A promotional rate is recorded without the date it ends, so the jump to the standard rate is invisible. Add the promo end date from the card terms.',
+        dueOn: null,
+        path: '/cards',
+      });
+  }
+  // Payroll completeness (PRJ-2067): received payments in records-mode tax
+  // years that are missing gross or PAYE understate income, PSA, the tax
+  // report and the set-aside. Net pay is never treated as gross.
+  const modes = {
+    ...(context.incomePreferences?.salaryRecordModeByYear ?? {}),
+    ...(context.salaryRecordModeByYear ?? {}),
+  };
+  const incompletePayroll = (context.payrollPayments ?? []).filter(
+    (payment) =>
+      payment.paidOn <= context.asOf &&
+      (payment.grossPence == null || payment.payePence == null) &&
+      modes[ukTaxYear(payment.paidOn)] !== 'annual'
+  );
+  if (incompletePayroll.length > 0)
+    items.push({
+      key: 'payroll-incomplete',
+      source: 'income',
+      type: 'payrollIncomplete',
+      urgency: 'review',
+      title: `${incompletePayroll.length} payroll payment${incompletePayroll.length === 1 ? '' : 's'} missing gross pay or PAYE`,
+      detail:
+        'Income, PSA, the tax report and the set-aside use known subtotals only until the payslip gross and PAYE are added (or the tax year is switched to annual totals). Net pay is never treated as gross pay.',
+      dueOn: null,
+      path: '/income',
+    });
+  // Planning setup (PRJ-2075): only flag a wholly empty setup, or a monthly
+  // forecast amount with nowhere for it to go. Having goals but no forecast
+  // (or the reverse) is a legitimate choice and stays silent.
+  const planning = input.planning;
+  if (
+    planning &&
+    ((planning.goalCount === 0 && planning.forecastMonthlyPence === 0) ||
+      (planning.forecastMonthlyPence > 0 && !planning.hasForecastDestination))
+  )
+    items.push({
+      key: 'planning-setup-incomplete',
+      source: 'planning',
+      type: 'planningSetupIncomplete',
+      urgency: 'review',
+      title:
+        planning.forecastMonthlyPence > 0
+          ? 'Forecast saving has no destination account'
+          : 'No savings goal or forecast set up',
+      detail:
+        planning.forecastMonthlyPence > 0
+          ? 'A monthly forecast amount is set but no destination account is chosen, so freed cash is not redirected anywhere.'
+          : 'Add a goal and a forecast destination so cash freed when bills end is redirected on purpose instead of drifting.',
+      dueOn: null,
+      path: '/goals',
+    });
   const urgency = { overdue: 0, today: 1, upcoming: 2, review: 3 };
   const seen = new Set<string>();
   return items
