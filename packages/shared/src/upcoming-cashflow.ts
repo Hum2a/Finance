@@ -22,7 +22,7 @@ import {
   type CreditEntry,
   type CreditStatement,
 } from './credit';
-import { calendarDateSchema, type Contribution, type SavingsAccount } from './savings';
+import { calendarDateSchema, isConnectionStale, type Contribution, type SavingsAccount } from './savings';
 import { londonDate } from './tax-year';
 
 export const upcomingIncludeValues = [
@@ -88,6 +88,11 @@ export type UpcomingSourceGroup = {
   balancePence: number | null;
   balanceRecordedOn: string | null;
   balanceStale: boolean;
+  /** Sync provenance of the funding source (PRJ-2524). */
+  connectionStatus: string | null;
+  connectionStale: boolean;
+  /** Source ids whose bank connection is down / needs renewal. */
+  staleSources: string[];
   items: UpcomingItem[];
   count: number;
   duePence: number;
@@ -607,12 +612,14 @@ export function buildUpcomingCashflow(
     let balancePence: number | null = null;
     let balanceRecordedOn: string | null = null;
     let balanceStale = false;
+    let connectionStatus: string | null = null;
     if (source?.kind === 'account') {
       const info = accountById.get(source.id);
       if (info) {
         balancePence = info.balancePence;
         balanceRecordedOn = info.balanceRecordedOn;
         balanceStale = info.balanceStale;
+        connectionStatus = info.account.connectionStatus ?? null;
       }
     } else if (source?.kind === 'card') {
       const card = cardById.get(source.id);
@@ -620,8 +627,10 @@ export function buildUpcomingCashflow(
         const figs = creditCardFigures(card, data.cardEntries, data.cardStatements, asOf, data.cardSnapshots);
         balancePence = figs.debtPence;
         balanceRecordedOn = figs.latestStatement?.statementOn ?? null;
+        connectionStatus = card.connectionStatus ?? null;
       }
     }
+    const connectionStale = isConnectionStale(connectionStatus);
 
     const duePence = groupItems
       .filter((i) => !i.paid && !i.optional && i.kind !== 'penny_challenge' && i.remainingPence != null)
@@ -658,6 +667,9 @@ export function buildUpcomingCashflow(
       balancePence,
       balanceRecordedOn,
       balanceStale,
+      connectionStatus,
+      connectionStale,
+      staleSources: connectionStale && source ? [source.id] : [],
       items: groupItems,
       count: groupItems.length,
       duePence,

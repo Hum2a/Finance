@@ -107,3 +107,4 @@ The five tables use user-scoped queries, forced RLS and composite ownership fore
   - `GET /api/bills/occurrences/duplicates?from&to&windowDays` lists same-bill occurrences from different revisions within `windowDays`.
   - `POST /api/bills/occurrences/duplicates/resolve` moves allocations to `keepId` and marks `removeIds` as `disposition: 'superseded'` so they are excluded from `/api/bills/occurrences` and `/api/cashflow/upcoming`.
 
+Usage-based bills (`billingModel: 'usage_variable'`, optional `monthlyBudgetPence` / `allowMultipleCharges`) may take several charges inside `windowDays`. Once the cycle closes, an occurrence with charges settles as `paid` at its actual total (`usageActualPence` vs `usageBudgetPence`); one with no charge becomes `no_charge` instead of staying in `needs_confirmation`.

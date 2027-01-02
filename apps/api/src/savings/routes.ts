@@ -35,6 +35,7 @@ import {
   countsAsSavings,
   hasAnyParam,
   isBalanceStale,
+  isConnectionStale,
   isaAllowanceQuerySchema,
   listLimitSchema,
   listOffsetSchema,
@@ -307,6 +308,7 @@ export function registerSavingsRoutes(app: Hono<ApiEnv>) {
         provider: providerJson(row.provider),
         ...figures,
         latestBalancePence,
+        connectionStale: isConnectionStale(row.account.connectionStatus),
         deltaPence:
           latestBalancePence != null && figures.previousBalancePence != null
             ? latestBalancePence - figures.previousBalancePence

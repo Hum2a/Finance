@@ -76,6 +76,7 @@ describe('PRJ-2524 sync provenance, connection status, and card repayment fundin
       status: 'active',
       source: 'manual',
       externalId: null,
+      connectionStatus: 'bank_down',
       sortOrder: 0,
       notes: null,
       createdAt: '2025-01-01T00:00:00.000Z',
@@ -121,5 +122,9 @@ describe('PRJ-2524 sync provenance, connection status, and card repayment fundin
     expect(item?.sourceInferred).toBe(false);
     expect(item?.amountPence).toBe(18000);
     expect(item?.estimated).toBe(true);
+    const group = result.data.groups.find((g) => g.source?.id === 'acc-hsbc');
+    expect(group?.connectionStatus).toBe('bank_down');
+    expect(group?.connectionStale).toBe(true);
+    expect(group?.staleSources).toEqual(['acc-hsbc']);
   });
 });

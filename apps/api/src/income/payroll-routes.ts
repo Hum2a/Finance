@@ -47,7 +47,21 @@ export function registerPayrollRoutes(app: Hono<ApiEnv>) {
   });
   app.post('/api/payroll/payments/bulk', async (c) => {
     const { db, userId } = actor(c);
-    const input = parseInput(payrollBulkInputSchema, await readJson(c));
+    // PRJ-2523: accept a raw array or { items } as well as { requestId, payments }.
+    // A raw array has nowhere to carry a requestId, so derive a deterministic
+    // one from the payload hash: retrying the same array stays idempotent.
+    const rawBody: unknown = await readJson(c);
+    let body: unknown = rawBody;
+    if (Array.isArray(rawBody)) {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(rawBody)));
+      const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+      body = { requestId: uuid, payments: rawBody };
+    } else if (rawBody && typeof rawBody === 'object' && 'items' in rawBody && !('payments' in rawBody)) {
+      const { items, ...rest } = rawBody as Record<string, unknown>;
+      body = { ...rest, payments: items };
+    }
+    const input = parseInput(payrollBulkInputSchema, body);
     const saved = await write(() => db.transaction(async (tx) => {
       // Lock in a stable order; a unique source/month constraint also protects concurrent saves.
       const sources = await tx.select().from(payrollSources).where(eq(payrollSources.userId, userId)).orderBy(payrollSources.id).for('update');

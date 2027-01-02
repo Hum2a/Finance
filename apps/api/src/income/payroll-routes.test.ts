@@ -205,4 +205,15 @@ describe('multiple payrolls, contracts and income compatibility', () => {
     expect((await send('/api/income/contract-payment', { requestId: crypto.randomUUID(), clientId: null, clientName: 'Failing studio', paidOn: '2026-09-15', amountPence: 10000, notes: null })).status).toBe(500);
     expect(await db.select().from(clients)).toHaveLength(0); expect(await db.select().from(invoices)).toHaveLength(0);
   });
+  it('accepts raw array and {items} bulk bodies idempotently (PRJ-2523)', async () => {
+    const role = await source();
+    const raw = [payment(role.id)];
+    expect((await send('/api/payroll/payments/bulk', raw)).status).toBe(201);
+    // Same raw array again: deterministic requestId makes the retry a no-op.
+    expect((await send('/api/payroll/payments/bulk', raw)).status).toBe(201);
+    expect(await db.select().from(payrollPayments)).toHaveLength(1);
+    const sept = payment(role.id, { paidOn: '2026-09-30', periodMonth: '2026-09' });
+    expect((await send('/api/payroll/payments/bulk', { requestId: crypto.randomUUID(), items: [sept] })).status).toBe(201);
+    expect(await db.select().from(payrollPayments)).toHaveLength(2);
+  });
 });
