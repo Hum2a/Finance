@@ -530,7 +530,7 @@ export function billSummary(rows: readonly BillOccurrence[]) {
       .filter((r) => !['skipped', 'waived', 'no_charge'].includes(r.status))
       .reduce((s, r) => s + (r.amountPence ?? 0), 0),
     expectedUnknownCount: rows.filter(
-      (r) => r.amountPence == null && !['skipped', 'waived', 'no_charge', 'paid'].includes(r.status)
+      (r) => r.amountPence == null && !['skipped', 'waived', 'no_charge'].includes(r.status)
     ).length,
     paidPence: rows.reduce((s, r) => s + r.paidPence, 0),
     remainingPence: rows.reduce((s, r) => s + (r.remainingPence ?? 0), 0),

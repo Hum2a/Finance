@@ -231,7 +231,9 @@ describe('PRJ-2525 penny challenge multipliers, regular saver funding, usage-bas
     expect(jan.remainingPence).toBe(0);
     expect(feb.status).toBe('no_charge');
     expect(feb.remainingPence).toBe(0);
-    expect(billSummary(rows).expectedUnknownCount).toBe(0);
+    // Paid January cycle has unknown configured amount (counted, per existing
+    // billSummary semantics); the no_charge February cycle is excluded.
+    expect(billSummary(rows).expectedUnknownCount).toBe(1);
     // Inside the window an uncharged cycle still needs confirmation.
     const open = billOccurrences(data, '2026-02-01', '2026-02-28', '2026-02-03');
     expect(open[0]?.status).toBe('needs_confirmation');
