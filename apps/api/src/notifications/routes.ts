@@ -1,9 +1,19 @@
-import { accounts, userSettings } from '@finance/db';
-import { accountCategory, londonDate, userSettingsUpdateSchema } from '@finance/shared';
+import { accounts, creditCards, userSettings } from '@finance/db';
+import {
+  accountCategory,
+  addCalendarDays,
+  attentionResponse,
+  billOccurrences,
+  buildAttentionItems,
+  hasPermission,
+  londonDate,
+  userSettingsUpdateSchema,
+} from '@finance/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import type { ApiBindings, ApiEnv, AppDeps } from '../app';
 import { actor, HttpError, parseInput, readJson } from '../savings/http';
+import { loadBills } from '../bills/routes';
 import { sendNotificationEmail } from './email';
 import {
   getNotificationSettings,
@@ -123,6 +133,61 @@ export function registerNotificationRoutes(
       200,
       { 'Cache-Control': 'no-store' }
     );
+  });
+  // Unified attention centre (PRJ-2090): current reminders of every type,
+  // bills awaiting confirmation and credit-card data gaps in one list.
+  app.get('/api/attention', async (c) => {
+    const apiToken = c.get('apiToken');
+    if (apiToken) {
+      const missing = (['overview', 'bills', 'credit', 'settings'] as const).filter(
+        (res) => !hasPermission(apiToken.permissions, res, 'read')
+      );
+      if (missing.length > 0)
+        throw new HttpError(
+          403,
+          `This token is missing read permission for: ${missing.join(', ')}.`,
+          { missing }
+        );
+    }
+    const { db, userId } = actor(c);
+    const today = londonDate();
+    const [context, settings, billsData, cardRows] = await Promise.all([
+      loadReminderContext(db, userId, today),
+      getNotificationSettings(db, userId),
+      loadBills(db, userId, addCalendarDays(today, -62)),
+      db.select().from(creditCards).where(eq(creditCards.userId, userId)),
+    ]);
+    const billName = new Map(billsData.bills.map((bill) => [bill.id, bill.name]));
+    const bills = billOccurrences(
+      billsData,
+      addCalendarDays(today, -62),
+      today,
+      today
+    )
+      .filter((occurrence) => occurrence.status === 'needs_confirmation')
+      .map((occurrence) => ({
+        id: occurrence.id,
+        name: billName.get(occurrence.billId) ?? 'Bill',
+        dueOn: occurrence.dueOn,
+        amountPence: occurrence.remainingPence ?? occurrence.amountPence,
+        status: occurrence.status,
+      }));
+    const items = buildAttentionItems({
+      context,
+      settings,
+      bills,
+      cards: cardRows.map((card) => ({
+        id: card.id,
+        name: card.name,
+        statementDay: card.statementDay,
+        purchaseAprBps: card.purchaseAprBps,
+        balanceTransferAprBps: card.balanceTransferAprBps,
+        archivedAt: card.archivedAt?.toISOString() ?? null,
+      })),
+    });
+    return c.json(attentionResponse(today, items), 200, {
+      'Cache-Control': 'no-store',
+    });
   });
   app.post('/api/notifications/test', async (c) => {
     const { db, userId } = actor(c);

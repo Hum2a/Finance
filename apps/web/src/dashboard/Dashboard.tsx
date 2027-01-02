@@ -48,6 +48,7 @@ import { PsaPanel } from './PsaPanel';
 import { NetWorthPanel } from './NetWorthPanel';
 import { RolloverDialog } from '../rollover/RolloverDialog';
 import { ForecastPanel } from '../planning/ForecastPanel';
+import { AttentionPanel } from './AttentionPanel';
 import { usePlanningInputs } from '../planning/usePlanningInputs';
 
 const SPANS = [
@@ -209,6 +210,7 @@ export function Dashboard() {
           </Button>
         </div>
       </header>
+      <AttentionPanel />
       <SavingsSummary rows={accounts} />
       <DebtSummary overview={overview.data} />
       <BillsSummary />

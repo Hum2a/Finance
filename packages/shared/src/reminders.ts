@@ -490,6 +490,150 @@ export function newReminders(
     );
 }
 
+/** Unified in-app attention centre (PRJ-2090): every current reminder type in
+ * one list, plus bill occurrences awaiting confirmation and credit-card data
+ * gaps. Unlike the daily email this is current state, not "not yet sent", so
+ * already-emailed items still show until the underlying thing is fixed. */
+export type AttentionItem = {
+  key: string;
+  source: 'reminder' | 'bill' | 'credit';
+  type: string;
+  urgency: Reminder['urgency'];
+  title: string;
+  detail: string;
+  dueOn: string | null;
+  path: string;
+};
+export const attentionItemSchema = z.object({
+  key: z.string(),
+  source: z.enum(['reminder', 'bill', 'credit']),
+  type: z.string(),
+  urgency: z.enum(['overdue', 'today', 'upcoming', 'review']),
+  title: z.string(),
+  detail: z.string(),
+  dueOn: calendarDateSchema.nullable(),
+  path: z.string(),
+});
+export const attentionResponseSchema = z.object({
+  asOf: calendarDateSchema,
+  items: attentionItemSchema.array(),
+  counts: z.object({
+    total: z.number().int().nonnegative(),
+    overdue: z.number().int().nonnegative(),
+    today: z.number().int().nonnegative(),
+    upcoming: z.number().int().nonnegative(),
+    review: z.number().int().nonnegative(),
+  }),
+});
+export type AttentionResponse = z.infer<typeof attentionResponseSchema>;
+export type AttentionBill = {
+  id: string;
+  name: string;
+  dueOn: string;
+  amountPence: number | null;
+  status: string;
+};
+export type AttentionCard = {
+  id: string;
+  name: string;
+  statementDay: number | null;
+  purchaseAprBps: number;
+  balanceTransferAprBps: number | null;
+  archivedAt: string | null;
+};
+/** Above 100% APR is treated as a data-entry error to review, never silently
+ * used: the live Chase balance-transfer rate read 209.90% (PRJ-2068). */
+export const IMPLAUSIBLE_APR_BPS = 10_000;
+export function buildAttentionItems(input: {
+  context: ReminderContext;
+  settings: NotificationSettings;
+  bills?: readonly AttentionBill[];
+  cards?: readonly AttentionCard[];
+}): AttentionItem[] {
+  const { context, settings } = input;
+  const items: AttentionItem[] = [];
+  for (const { type, check } of REMINDER_CHECKS) {
+    if (!settings[type]) continue;
+    for (const reminder of check(context))
+      items.push({ ...reminder, source: 'reminder' });
+  }
+  for (const bill of input.bills ?? []) {
+    if (bill.status !== 'needs_confirmation') continue;
+    items.push({
+      key: `bill-needs-confirmation:${bill.id}`,
+      source: 'bill',
+      type: 'billNeedsConfirmation',
+      urgency: bill.dueOn < context.asOf ? 'overdue' : 'today',
+      title: `${bill.name} needs confirmation`,
+      detail:
+        bill.amountPence == null
+          ? `Due ${bill.dueOn}; confirm whether it was paid and for how much.`
+          : `${formatPence(bill.amountPence)} due ${bill.dueOn} is not confirmed as paid.`,
+      dueOn: bill.dueOn,
+      path: '/bills',
+    });
+  }
+  for (const card of input.cards ?? []) {
+    if (card.archivedAt) continue;
+    const implausible = (
+      [
+        ['purchase', card.purchaseAprBps],
+        ['balance-transfer', card.balanceTransferAprBps],
+      ] as const
+    ).filter(([, bps]) => bps != null && bps > IMPLAUSIBLE_APR_BPS);
+    for (const [kind, bps] of implausible)
+      items.push({
+        key: `card-apr:${card.id}:${kind}`,
+        source: 'credit',
+        type: 'cardAprReview',
+        urgency: 'review',
+        title: `${card.name} ${kind} APR looks wrong`,
+        detail: `Recorded as ${((bps as number) / 100).toFixed(2)}% APR, above 100%. Check the card terms and correct it before relying on interest estimates.`,
+        dueOn: null,
+        path: '/cards',
+      });
+    if (card.statementDay == null)
+      items.push({
+        key: `card-statement-day:${card.id}`,
+        source: 'credit',
+        type: 'cardStatementDayMissing',
+        urgency: 'review',
+        title: `${card.name} has no statement day`,
+        detail:
+          'Add the statement day (and Direct Debit amount if you have one) so due dates and repayment planning can be worked out.',
+        dueOn: null,
+        path: '/cards',
+      });
+  }
+  const urgency = { overdue: 0, today: 1, upcoming: 2, review: 3 };
+  const seen = new Set<string>();
+  return items
+    .filter((item) => !seen.has(item.key) && seen.add(item.key))
+    .sort(
+      (a, b) =>
+        urgency[a.urgency] - urgency[b.urgency] ||
+        (a.dueOn ?? '9999-12-31').localeCompare(b.dueOn ?? '9999-12-31') ||
+        a.key.localeCompare(b.key)
+    );
+}
+export function attentionResponse(
+  asOf: string,
+  items: AttentionItem[]
+): AttentionResponse {
+  const count = (urgency: AttentionItem['urgency']) =>
+    items.filter((item) => item.urgency === urgency).length;
+  return {
+    asOf,
+    items,
+    counts: {
+      total: items.length,
+      overdue: count('overdue'),
+      today: count('today'),
+      upcoming: count('upcoming'),
+      review: count('review'),
+    },
+  };
+}
 export function weeklyDigestFigures(context: ReminderContext) {
   const accounts = context.accounts.filter(
     (account) =>
