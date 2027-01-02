@@ -2,6 +2,8 @@
 
 > Research from 1 October 2026. There is still no bank feed. Any valid email can sign in, and each person sees only their own rows.
 
+> Update 2 January 2027 (PRJ-2150): the Emma sheet sync now supplies daily balances for most accounts and cards (4 of 5 cards fresh on 2 Jan 2027), which covers the original balance-freshness need at no extra consent or cost. Recommendation recorded: keep Emma as the primary feed, stay manual for the rest, and only build Enable Banking (Monzo) or Trading 212 valuation sync if Emma coverage lapses or a valuation gap actually bites. Both remain credential/consent-gated owner steps (PRJ-2091, PRJ-2092); no feed is implemented by this note.
+
 Status: research only. No code. Checked 1 October 2026.
 
 This note assumed one person tracking their own savings. The question is whether a UK account-information aggregator, or a provider's own API, can fill `balance_snapshots` without a commercial Open Banking contract.

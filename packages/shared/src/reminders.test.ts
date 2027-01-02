@@ -385,3 +385,48 @@ describe('weekly savings digest', () => {
     expect(figures.isa.overall.remainingPence).toBe(2000000);
   });
 });
+describe('attention centre', () => {
+  it('unifies overdue invoices, unconfirmed bills and card data gaps, honouring toggles', async () => {
+    const { buildAttentionItems, attentionResponse, DEFAULT_NOTIFICATION_SETTINGS } =
+      await import('./reminders');
+    const ctx = context('2027-01-02', {
+      invoices: [
+        {
+          id: 'inv1',
+          number: 'INV-1',
+          status: 'sent',
+          dueOn: '2026-12-01',
+          amountPence: 50000,
+        } as never,
+      ],
+    });
+    const items = buildAttentionItems({
+      context: ctx,
+      settings: DEFAULT_NOTIFICATION_SETTINGS,
+      bills: [
+        { id: 'b1', name: 'UC Repayment', dueOn: '2027-01-01', amountPence: 500, status: 'needs_confirmation' },
+        { id: 'b2', name: 'Paid bill', dueOn: '2026-12-01', amountPence: 100, status: 'paid' },
+      ],
+      cards: [
+        { id: 'c1', name: 'Chase credit card', statementDay: null, purchaseAprBps: 2990, balanceTransferAprBps: 20990, archivedAt: null },
+        { id: 'c2', name: 'Archived card', statementDay: null, purchaseAprBps: 99999, balanceTransferAprBps: null, archivedAt: '2026-01-01T00:00:00Z' },
+      ],
+    });
+    expect(items.map((i) => i.key)).toContain('invoice-overdue:inv1:2026-12-01');
+    expect(items.find((i) => i.key === 'bill-needs-confirmation:b1')).toMatchObject({
+      urgency: 'overdue',
+      path: '/bills',
+    });
+    expect(items.some((i) => i.key.includes('b2'))).toBe(false);
+    expect(items.find((i) => i.type === 'cardAprReview')?.detail).toContain('209.90%');
+    expect(items.some((i) => i.key.includes('c2'))).toBe(false);
+    const response = attentionResponse('2027-01-02', items);
+    expect(response.counts.total).toBe(items.length);
+    expect(response.counts.overdue).toBeGreaterThanOrEqual(2);
+    const muted = buildAttentionItems({
+      context: ctx,
+      settings: { ...DEFAULT_NOTIFICATION_SETTINGS, invoiceOverdue: false },
+    });
+    expect(muted.some((i) => i.type === 'invoiceOverdue')).toBe(false);
+  });
+});

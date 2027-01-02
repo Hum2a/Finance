@@ -64,7 +64,7 @@ const RESOURCE_PREFIXES: [string, ApiResource][] = [
   ['/api/reports', 'reports'], ['/api/reference-rates', 'reference'],
   ['/api/settings', 'settings'], ['/api/notifications', 'settings'],
   ['/api/audit', 'data'], ['/api/export', 'data'], ['/api/backup', 'data'],
-  ['/api/me', 'overview'], ['/api/net-worth', 'overview'], ['/api/isa', 'overview'],
+  ['/api/attention', 'overview'], ['/api/me', 'overview'], ['/api/net-worth', 'overview'], ['/api/isa', 'overview'],
   ['/api/interest', 'overview'], ['/api/psa', 'overview'],
 ];
 export function resourceForPath(path: string): ApiResource {
@@ -196,6 +196,7 @@ const ENDPOINT_TUPLES: [string, string][] = [
   ['PATCH', '/api/invoices/:id'],
   ['POST', '/api/invoices/:id/paid'],
   ['GET', '/api/isa/allowance'],
+  ['GET', '/api/attention'],
   ['GET', '/api/me'],
   ['GET', '/api/net-worth/history'],
   ['POST', '/api/notifications/test'],

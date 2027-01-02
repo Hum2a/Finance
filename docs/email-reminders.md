@@ -12,6 +12,8 @@ The digest uses authoritative statement balances plus posted activity, reports i
 
 Employment calculations use the selected received-payroll or yearly-total basis. Missing payroll gross/PAYE details suppress amount-based tax and tax-pot reminders; filing and MTD date reminders remain. See [Payroll and contract payments](payroll.md).
 
+The in-app attention centre (`GET /api/attention`, dashboard panel) shows current state regardless of email delivery: every enabled reminder type above, bill occurrences awaiting confirmation, and credit-card data gaps (missing statement day, APR above 100% flagged for review). It needs overview, bills, credit and settings read for API tokens. Push notifications are not implemented; they would need VAPID keys and a subscription store.
+
 Bill and subscription cancellation reminders use in-app deadlines and calendar exports, with independent controls, chosen-date snoozing and restoration. They do not join this email handler. See [Bills and subscriptions](bills-and-subscriptions.md).
 
 ## Going live

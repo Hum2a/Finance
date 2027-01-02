@@ -16,4 +16,5 @@ alwaysApply: true
 - Weekly digests run on Sunday.
 - Planned entries never count as paid deposits or logged interest.
 - Reuse established stable delivery keys and retry semantics for FSCS, PSA, LISA and income checks; edits/failures must not produce duplicate successful sends. Escape dynamic email content.
+- The in-app attention centre is `GET /api/attention` (shared `buildAttentionItems` in `reminders.ts`, dashboard `AttentionPanel`): current enabled reminders plus bills awaiting confirmation and credit-card data gaps (missing statement day, APR above 100%). It is current state, not email de-duplication, and needs overview/bills/credit/settings read for API tokens. Push notifications are not implemented.
 - Older feature docs may describe a daily job as active. The empty production Cron configuration is authoritative; correct such wording when editing those docs. Retaining scheduled tests does not authorize adding a schedule.

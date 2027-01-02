@@ -18,6 +18,7 @@ Tools:
 Permissions are per resource (overview, accounts, bills, credit, spending, income, planning, reports, reference, settings, data, tokens) at read / write / admin. Most GETs need read, creates/updates need write; DELETE, backup/export/audit/settings reads, backup restore, test emails and token management need admin. Token creation, edits, reveals, rotations and revocations require a signed-in browser session (even tokens:admin Bearer tokens cannot manage tokens). A 403 names the missing resource and action; ask the owner to tick it in Settings → API tokens rather than retrying.
 
 Recommended filtered/compact endpoints:
+- Unified attention centre (current reminders, bills awaiting confirmation, card data gaps): GET /api/attention (requires overview, bills, credit and settings read).
 - Upcoming payments by source account & shortfalls: GET /api/cashflow/upcoming?from=YYYY-MM-DD&to=YYYY-MM-DD (requires overview, bills, accounts and credit read).
 - Bill occurrences (compact, filtered, sorted, paginated): GET /api/bills/occurrences?from=YYYY-MM-DD&to=YYYY-MM-DD&unpaidOnly=true.
 - Compact bill list: GET /api/bills/list; single bill: GET /api/bills/:id; full workspace without evidence: GET /api/bills?exclude=evidence.
